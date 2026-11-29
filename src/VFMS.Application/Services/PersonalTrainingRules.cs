@@ -26,11 +26,11 @@ public static class PersonalTrainingRules
 
     public const int MakeUpGraceDays = 14;
 
-    /// <summary>Any future start date is allowed; generated sessions also require 24 hours' notice.</summary>
+    /// <summary>Registration must be completed before the session date in Vietnam (UTC+7).</summary>
     public static bool CanStartOn(DateOnly start, DateOnly today) => start > today;
 
-    public static bool HasBookingNotice(DateOnly date, TimeOnly startTime, DateTime nowUtc) =>
-        date.ToDateTime(startTime, DateTimeKind.Utc).AddHours(-7) >= nowUtc.AddHours(24);
+    public static bool HasBookingNotice(DateOnly date, DateTime nowUtc) =>
+        date > DateOnly.FromDateTime(nowUtc.AddHours(7));
 
     /// <summary>GBR-14: make-up units can be used until 14 days after the contract end date.</summary>
     public static DateOnly MakeUpDeadline(DateOnly endDate) => endDate.AddDays(MakeUpGraceDays);

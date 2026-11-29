@@ -31,7 +31,7 @@ public sealed record PTBookingPreview(int PackageId, string TrainerId, DateOnly 
 {
     /// <summary>GBR-12: busy dates that were skipped; their sessions moved to the end of the schedule.</summary>
     public IReadOnlyList<PTCalendarSlot> Skipped { get; init; } = [];
-    /// <summary>Dates in the first week that are less than 24 hours away; that weekday starts one week later.</summary>
+    /// <summary>Dates in the first week excluded by the booking notice policy (Vietnam calendar date).</summary>
     public IReadOnlyList<PTCalendarSlot> Deferred { get; init; } = [];
 }
 public sealed record PTCheckoutResponse(int ContractId, string OrderNumber, string Status, decimal AmountDue,

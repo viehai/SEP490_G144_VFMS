@@ -26,7 +26,7 @@ public sealed partial class PersonalTrainingService
         var now = Now;
         var today = DateOnly.FromDateTime(now.AddHours(7));
         if (!PersonalTrainingRules.CanStartOn(request.StartDate, today))
-            return Invalid<Booking>("Chọn ngày bắt đầu trong tương lai và đăng ký trước buổi tập đầu tiên ít nhất 24 giờ.");
+            return Invalid<Booking>("Chọn ngày bắt đầu từ ngày mai trở đi và đăng ký chậm nhất vào ngày trước buổi tập đầu tiên (giờ Việt Nam).");
         if (request.TemplateIds.Length == 0 ||
             request.TemplateIds.Distinct().Count() != request.TemplateIds.Length)
             return Invalid<Booking>("Ngày bắt đầu hoặc mẫu lịch không hợp lệ.");
@@ -56,27 +56,27 @@ public sealed partial class PersonalTrainingService
             dates = candidates.Take(count).ToArray();
         if (dates.Length < count || count <= 0)
             return Invalid<Booking>("Không thể xếp đủ số buổi từ ngày bắt đầu đã chọn.");
-        if (!PersonalTrainingRules.HasBookingNotice(dates[0].Date, dates[0].StartTime, now))
-            return Invalid<Booking>("Cần đăng ký trước buổi tập đầu tiên ít nhất 24 giờ.");
+        if (!PersonalTrainingRules.HasBookingNotice(dates[0].Date, now))
+            return Invalid<Booking>("Cần đăng ký chậm nhất vào ngày trước buổi tập đầu tiên (giờ Việt Nam).");
         return Result<Booking>.Success(new(new(package.Id, request.TrainerId, dates[^1].Date, package.Price, dates)
         { Skipped = skipped, Deferred = ProposedDates(request.StartDate, pattern, pattern.Length)
-            .Where(slot => !PersonalTrainingRules.HasBookingNotice(slot.Date, slot.StartTime, now)).ToArray() },
+            .Where(slot => !PersonalTrainingRules.HasBookingNotice(slot.Date, now)).ToArray() },
             package, profile, trainer, pattern));
     }
 
     // UC 4.2 / GBR-12: a slot busy in the start week cannot be used (another schedule holds it). A later busy date is
     // skipped and the session moves to the next free occurrence of the pattern after the last session.
     // shortcut: looks ahead at most twice the session count; a pattern busy more often than that cannot be booked.
-    // A date that is less than 24 hours away is not offered: that day's first session moves to the next week's occurrence.
+    // Only session dates after today in Vietnam are offered, regardless of the number of hours remaining.
     private static PTCalendarSlot[] Candidates(DateOnly start, PTAvailability[] pattern, int count, DateTime now) =>
         count <= 0 ? [] : ProposedDates(start, pattern, count * 2 + pattern.Length)
-            .Where(slot => PersonalTrainingRules.HasBookingNotice(slot.Date, slot.StartTime, now)).Take(count * 2).ToArray();
+            .Where(slot => PersonalTrainingRules.HasBookingNotice(slot.Date, now)).Take(count * 2).ToArray();
 
     private static (PTCalendarSlot[] Dates, PTCalendarSlot[] Skipped) Schedule(DateOnly start, PTCalendarSlot[] candidates,
         IReadOnlySet<PTCalendarSlot> busy, int count)
     {
         var dates = candidates.Where(slot => !busy.Contains(slot)).Take(count).ToArray();
-        // The start week ends on Sunday, even if the 24-hour notice moves its first session into the following week.
+        // The start week ends on Sunday.
         var startWeekEnds = start.DayNumber + 7 - (((int)start.DayOfWeek + 6) % 7);
         if (count <= 0 || dates.Length < count || candidates.Any(slot => slot.Date.DayNumber < startWeekEnds && busy.Contains(slot)))
             return ([], []);
@@ -102,8 +102,8 @@ public sealed partial class PersonalTrainingService
         var dates = booking.Preview.Sessions;
         if (dates.Count != booking.Package.Components.Single().SessionCount || dates.Any(s =>
                 !InHours(booking.TrainerUser.Gym, s.StartTime, s.EndTime) ||
-                !PersonalTrainingRules.HasBookingNotice(s.Date, s.StartTime, now)))
-            return Conflict<bool>("Không đủ số buổi hợp lệ, có ca ngoài giờ gym hoặc chưa đủ 24 giờ trước buổi tập đầu tiên.");
+                !PersonalTrainingRules.HasBookingNotice(s.Date, now)))
+            return Conflict<bool>("Không đủ số buổi hợp lệ, có ca ngoài giờ gym hoặc không còn trước ngày có buổi tập đầu tiên (giờ Việt Nam).");
         if (await HasConflict(booking.Preview.TrainerId, actor, dates, now, ct))
             return await HasMemberBookingConflict(actor, dates, now, ct)
                 ? Result<bool>.Failure("Lịch dự kiến trùng lịch PT hoặc Yoga của bạn.", "PT_MEMBER_SCHEDULE_CONFLICT", 409)
@@ -136,7 +136,7 @@ public sealed partial class PersonalTrainingService
     public async Task<Result<PTWeeklySlot[]>> BookingSlots(string actor, PTBookingSlotsRequest request, CancellationToken ct)
     {
         if (!PersonalTrainingRules.CanStartOn(request.StartDate, Today))
-            return Invalid<PTWeeklySlot[]>("Chọn ngày bắt đầu trong tương lai và đăng ký trước buổi tập đầu tiên ít nhất 24 giờ.");
+            return Invalid<PTWeeklySlot[]>("Chọn ngày bắt đầu từ ngày mai trở đi và đăng ký chậm nhất vào ngày trước buổi tập đầu tiên (giờ Việt Nam).");
         var member = await Purchaser(actor, ct);
         if (member is null)
             return Forbidden<PTWeeklySlot[]>();
@@ -174,12 +174,12 @@ public sealed partial class PersonalTrainingService
             var proposed = pattern.Where(s => s.TemplateId == slot.Id).ToArray();
             // A slot that can still complete the schedule is available; its busy dates are moved to the end.
             if (pattern.Length > 0 &&
-                PersonalTrainingRules.HasBookingNotice(pattern[0].Date, pattern[0].StartTime, now) && proposed.All(s =>
+                PersonalTrainingRules.HasBookingNotice(pattern[0].Date, now) && proposed.All(s =>
                     InHours(trainer.Gym, s.StartTime, s.EndTime)))
                 return new PTWeeklySlot(slot.Id, slot.DayOfWeek!.Value, slot.StartTime, slot.EndTime, null);
             proposed = candidates[slot.Id].Take(count).Where(s => s.TemplateId == slot.Id).ToArray();
             var reason = proposed.Length == 0 || proposed.Any(s =>
-                !InHours(trainer.Gym, s.StartTime, s.EndTime) || !PersonalTrainingRules.HasBookingNotice(s.Date, s.StartTime, now))
+                !InHours(trainer.Gym, s.StartTime, s.EndTime) || !PersonalTrainingRules.HasBookingNotice(s.Date, now))
                 ? "Không khả dụng"
                 : proposed.Any(d => trainerBusy.Any(s => s.SessionStatus != PTSessionStatus.CheckoutHold &&
                     s.SessionDate == d.Date && PersonalTrainingRules.Overlaps(d.StartTime, d.EndTime, s.StartTime, s.EndTime)))

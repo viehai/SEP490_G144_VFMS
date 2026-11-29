@@ -101,10 +101,10 @@ public sealed partial class MembershipPurchaseApiTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PTSchedulePolicySkipsNextMondayBusyAfterAWednesdayStart(bool deferFirstOccurrence)
+    public async Task PTSchedulePolicySkipsNextMondayBusyAfterAWednesdayStart(bool lateRegistration)
     {
-        // Tuesday 18:00 in Vietnam: Wednesday's first occurrence is exactly 24 hours away.
-        _clock.Now = new DateTimeOffset(2026, 12, 1, 11, 0, 0, TimeSpan.Zero).AddSeconds(deferFirstOccurrence ? 1 : 0);
+        // Both Tuesday 18:00 and 23:59:59 in Vietnam allow Wednesday's first occurrence.
+        _clock.Now = new DateTimeOffset(2026, 12, 1, 11, 0, 0, TimeSpan.Zero).AddSeconds(lateRegistration ? 21599 : 0);
         var request = await PreparePTCheckout(4);
         using var member = Client("member", "Member");
         var template = (await member.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/buyer/weekly-template"))!;
@@ -122,14 +122,12 @@ public sealed partial class MembershipPurchaseApiTests
         using var previewResponse = await member.PostAsJsonAsync("/api/pt/schedule/preview", request);
         Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
         var preview = (await previewResponse.Content.ReadFromJsonAsync<PTBookingPreview>())!;
-        DateOnly[] expected = deferFirstOccurrence
-            ? [new(2026, 12, 9), new(2026, 12, 14), new(2026, 12, 16), new(2026, 12, 21)]
-            : [new(2026, 12, 2), new(2026, 12, 9), new(2026, 12, 14), new(2026, 12, 16)];
+        DateOnly[] expected = [new(2026, 12, 2), new(2026, 12, 9), new(2026, 12, 14), new(2026, 12, 16)];
         Assert.Equal(expected, preview.Sessions.Select(session => session.Date));
         Assert.Equal(new DateOnly(2026, 12, 7), Assert.Single(preview.Skipped).Date);
-        Assert.Equal(deferFirstOccurrence ? 1 : 0, preview.Deferred.Count);
+        Assert.Empty(preview.Deferred);
         Assert.Equal(expected[^1], preview.ExpiresOn);
-        Assert.All(preview.Sessions, session => Assert.True(LocalTime(session.Date, session.StartTime) >= _clock.Now.AddHours(24)));
+        Assert.All(preview.Sessions, session => Assert.True(session.Date > DateOnly.FromDateTime(_clock.Now.AddHours(7).DateTime)));
 
         using var held = await member.PostAsJsonAsync("/api/pt/purchases", request);
         Assert.True(held.StatusCode == HttpStatusCode.Created, await held.Content.ReadAsStringAsync());
