@@ -87,7 +87,11 @@ public sealed class YogaClassService : IYogaClassService
     public async Task<Result<IReadOnlyList<YogaClassResponse>>> GetClassesAsync(CancellationToken cancellationToken = default)
     {
         var classes = await _repository.GetClassesAsync(cancellationToken);
-        return Result<IReadOnlyList<YogaClassResponse>>.Success(classes.Select(ClassResponse).ToArray());
+        var localNow = YogaTime.LocalNow(_clock);
+        var runs = classes.ToLookup(c => c.RootId);
+        return Result<IReadOnlyList<YogaClassResponse>>.Success(classes
+            .Select(c => ClassResponse(c, IsFinished(c, localNow) && !HasNewerRun(c, runs[c.RootId])))
+            .ToArray());
     }
 
     public async Task<Result<YogaClassResponse>> GetClassAsync(int id, CancellationToken cancellationToken = default)
@@ -96,8 +100,57 @@ public sealed class YogaClassService : IYogaClassService
         return yogaClass is null ? ClassNotFound<YogaClassResponse>() : Result<YogaClassResponse>.Success(ClassResponse(yogaClass));
     }
 
-    public async Task<Result<YogaClassResponse>> CreateClassAsync(
-        YogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default)
+    public Task<Result<YogaClassResponse>> CreateClassAsync(
+        YogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default) =>
+        CreateClassAsync(request, null, actorUserId, ipAddress, cancellationToken);
+
+    /// <summary>
+    /// GBR-149: a Manager reopens a completed class as a new run. The source class (stored Completed, or Open/Full with every
+    /// session over) must be the newest run that was not cancelled. The new run is a Draft created from the Manager's form
+    /// through the normal create rules and linked to the first run, so all runs share one set of reviews; the old run,
+    /// its bookings and its attendance stay as they are. The Manager then adds sessions and publishes (GBR-77).
+    /// </summary>
+    public async Task<Result<YogaClassResponse>> ReopenClassAsync(
+        int id, YogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default)
+    {
+        Result<YogaClassResponse>? result = null;
+        await _repository.ExecuteInTransactionAsync(async () =>
+        {
+            var source = await _repository.GetClassAsync(id, cancellationToken);
+            if (source is null || source.IsTemplate)
+            {
+                result = ClassNotFound<YogaClassResponse>();
+                return;
+            }
+            await _repository.LockClassRunsAsync(source.RootId, cancellationToken);
+            if (!IsFinished(source, YogaTime.LocalNow(_clock)))
+            {
+                result = Result<YogaClassResponse>.Failure(
+                    "Chỉ mở lại được lớp đã kết thúc (mọi buổi học đã qua).", "YOGA_CLASS_NOT_FINISHED", 409);
+                return;
+            }
+            if (HasNewerRun(source, await _repository.GetClassRunsAsync(source.RootId, cancellationToken)))
+            {
+                result = Result<YogaClassResponse>.Failure(
+                    "Lớp này đã được mở lại. Hãy dùng đợt mới nhất trong danh sách lớp.", "YOGA_CLASS_ALREADY_REOPENED", 409);   // MSG-64
+                return;
+            }
+            result = await CreateClassAsync(request, source.RootId, actorUserId, ipAddress, cancellationToken);
+        }, cancellationToken);
+        return result!;
+    }
+
+    /// <summary>Stored Completed, or published with every non-cancelled session over.</summary>
+    private static bool IsFinished(YogaClass c, DateTime localNow) =>
+        c.ClassStatus == YogaClassStatus.Completed ||
+        c.ClassStatus is YogaClassStatus.Open or YogaClassStatus.Full && IsCompleted(c, localNow);
+
+    /// <summary>Another run of the class was created after this one and not cancelled.</summary>
+    private static bool HasNewerRun(YogaClass c, IEnumerable<YogaClass> runs) =>
+        runs.Any(r => r.Id > c.Id && r.ClassStatus != YogaClassStatus.Cancelled);
+
+    private async Task<Result<YogaClassResponse>> CreateClassAsync(
+        YogaClassRequest request, int? originalClassId, string actorUserId, string? ipAddress, CancellationToken cancellationToken)
     {
         var check = await ValidateClassReferencesAsync(request, cancellationToken);
         if (check is not null)
@@ -105,7 +158,7 @@ public sealed class YogaClassService : IYogaClassService
         if (request.StartDate < YogaTime.Today(_clock))
             return Result<YogaClassResponse>.Failure("Ngày bắt đầu không được ở trong quá khứ.", "YOGA_CLASS_START_PAST");
 
-        var yogaClass = new YogaClass { ClassStatus = YogaClassStatus.Draft };
+        var yogaClass = new YogaClass { ClassStatus = YogaClassStatus.Draft, OriginalClassId = originalClassId };
         Apply(yogaClass, request);
         var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Create, ClassEntity, ipAddress, newValue: Describe(yogaClass));
         await AuditedWriter.SaveNewAsync(_repository, yogaClass, audit, null, cancellationToken);
@@ -332,6 +385,10 @@ public sealed class YogaClassService : IYogaClassService
         var yogaClass = await _repository.GetClassAsync(classId, cancellationToken);
         if (yogaClass is null)
             return ClassNotFound<YogaWeeklySessionsResponse>();
+        // GBR-150: once a published class has started its weekly pattern is fixed; the Manager changes single sessions instead.
+        if (yogaClass.ClassStatus is YogaClassStatus.Open or YogaClassStatus.Full && HasStarted(yogaClass, YogaTime.LocalNow(_clock)))
+            return Result<YogaWeeklySessionsResponse>.Failure(
+                "Lớp đang diễn ra nên không đổi được thứ học trong tuần. Hãy sửa hoặc hủy từng buổi.", "YOGA_CLASS_IN_PROGRESS", 409);   // MSG-66
         if (request.Days.Distinct().Count() != yogaClass.SessionsPerWeek)   // the class says how many sessions a week it has
             return Result<YogaWeeklySessionsResponse>.Failure(
                 $"Lớp này có {yogaClass.SessionsPerWeek} buổi/tuần: hãy chọn đúng {yogaClass.SessionsPerWeek} ngày trong tuần.",
@@ -416,9 +473,15 @@ public sealed class YogaClassService : IYogaClassService
     }
 
     /// <summary>GBR-76: a cancelled session no longer holds its studio or instructor; booked members are notified.</summary>
+    /// <summary>GBR-151: the Manager gives a reason, stored on the session and sent to the booked members.</summary>
     public async Task<Result<YogaSessionResponse>> CancelSessionAsync(
-        int id, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default)
+        int id, CancelYogaSessionRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default)
     {
+        var reason = request.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason))
+            return Result<YogaSessionResponse>.Failure("Hãy nhập lý do hủy buổi học.", "YOGA_SESSION_REASON_REQUIRED");   // MSG-65
+        if (reason.Length > 500)
+            return Result<YogaSessionResponse>.Failure("Lý do hủy tối đa 500 ký tự.", "YOGA_SESSION_REASON_TOO_LONG");
         var session = await _repository.GetSessionAsync(id, cancellationToken);
         if (session is null)
             return SessionNotFound();
@@ -427,9 +490,10 @@ public sealed class YogaClassService : IYogaClassService
 
         var before = Describe(session);
         MarkCancelled(session, DateTime.UtcNow);
+        session.CancellationReason = reason;
         var notifications = ConfirmedMembers(session.YogaClass).Select(memberId => AuditedWriter.Notify(memberId, actorUserId,
             "Buổi học yoga đã bị hủy",
-            $"Buổi học {session.YogaClass.ClassName} lúc {session.StartTime:HH\\:mm} ngày {session.ScheduledDate:dd/MM/yyyy} đã bị phòng tập hủy.",
+            $"Buổi học {session.YogaClass.ClassName} lúc {session.StartTime:HH\\:mm} ngày {session.ScheduledDate:dd/MM/yyyy} đã bị phòng tập hủy. Lý do: {reason}",
             SessionEntity, NotificationType.YogaSessionCancelled)).ToArray();
         var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, SessionEntity, ipAddress, before, Describe(session));
         await AuditedWriter.SaveChangedAsync(_repository, session, audit, notifications, cancellationToken);
@@ -454,7 +518,13 @@ public sealed class YogaClassService : IYogaClassService
             .Where(s => Matches(s, query))
             .ToArray();
         var names = await _repository.GetUserNamesAsync(sessions.Select(s => InstructorOf(s, s.YogaClass)), cancellationToken);
-        return Result<IReadOnlyList<YogaSessionResponse>>.Success(sessions.Select(s => ToResponse(s, s.YogaClass, names)).ToArray());
+        // Ratings are kept against the first run of a class (GBR-149).
+        var ratings = await _repository.GetClassRatingsAsync(sessions.Select(s => s.YogaClass.RootId).Distinct().ToArray(), cancellationToken);
+        return Result<IReadOnlyList<YogaSessionResponse>>.Success(sessions
+            .Select(s => ToResponse(s, s.YogaClass, names) is var r && ratings.TryGetValue(s.YogaClass.RootId, out var rating)
+                ? r with { AverageRating = rating.Average, ReviewCount = rating.Count }
+                : r)
+            .ToArray());
     }
 
     public async Task<Result<IReadOnlyList<MyYogaCancelledClassResponse>>> GetAssignedCancelledClassesAsync(
@@ -636,19 +706,34 @@ public sealed class YogaClassService : IYogaClassService
 
     private static YogaClassTypeResponse ToResponse(YogaClassType t) => new(t.Id, t.TypeName, t.Description);
 
-    private YogaClassResponse ClassResponse(YogaClass c) => new(
+    private YogaClassResponse ClassResponse(YogaClass c) => ClassResponse(c, false);
+
+    private YogaClassResponse ClassResponse(YogaClass c, bool canReopen) => new(
         c.Id, c.YogaClassTypeId, c.YogaClassType?.TypeName ?? string.Empty, c.ClassName, c.Description,
         c.InstructorUserId, c.Instructor?.FullName ?? string.Empty, c.DifficultyLevel, c.SessionsPerWeek,
         c.MinParticipants, c.MaxParticipants, c.DurationMinutes, c.RegistrationDeadline, c.StartDate, c.EndDate,
         c.ClassStatus.ToString(), c.ImageUrl, c.Schedules.Count(s => s.ScheduleStatus != YogaScheduleStatus.Cancelled),
         Phase(c),
-        c.CancellationReason);
+        c.CancellationReason,
+        c.OriginalClassId,
+        canReopen);
 
-    private string? Phase(YogaClass c) =>
+    private string? Phase(YogaClass c) => PhaseOf(c, YogaTime.LocalNow(_clock));
+
+    /// <summary>Phase of an Open/Full class (GBR-146) at gym-local <paramref name="localNow"/>; null for other statuses.</summary>
+    public static string? PhaseOf(YogaClass c, DateTime localNow) =>
         c.ClassStatus is not (YogaClassStatus.Open or YogaClassStatus.Full) ? null
-        : HasStarted(c, YogaTime.LocalNow(_clock)) ? YogaClassPhase.InProgress
+        : IsCompleted(c, localNow) ? YogaClassPhase.Completed
+        : HasStarted(c, localNow) ? YogaClassPhase.InProgress
         : c.Bookings.Count(b => b.BookingStatus == YogaBookingStatus.Confirmed) >= c.MinParticipants ? YogaClassPhase.NotStarted
         : YogaClassPhase.Published;
+
+    /// <summary>True once the last session that is not cancelled has ended (gym-local time).</summary>
+    public static bool IsCompleted(YogaClass yogaClass, DateTime localNow)
+    {
+        var active = yogaClass.Schedules.Where(s => s.ScheduleStatus != YogaScheduleStatus.Cancelled).ToArray();
+        return active.Length > 0 && active.All(s => s.ScheduledDate.ToDateTime(s.EndTime) <= localNow);
+    }
 
     private static YogaSessionResponse ToResponse(YogaClassSchedule s, YogaClass c, IReadOnlyDictionary<string, string> names)
     {
@@ -661,18 +746,21 @@ public sealed class YogaClassService : IYogaClassService
             s.ScheduledDate, s.StartTime, s.EndTime, s.ScheduleStatus.ToString(), c.ClassStatus.ToString(),
             c.MaxParticipants, confirmed, Math.Max(0, c.MaxParticipants - confirmed),
             s.AttendanceSubmittedAt, YogaAttendanceService.SubmittedLate(s),
-            DateTime.SpecifyKind(c.RegistrationDeadline, DateTimeKind.Utc));
+            DateTime.SpecifyKind(c.RegistrationDeadline, DateTimeKind.Utc),
+            CancellationReason: s.CancellationReason);
     }
 
     private static string Describe(YogaClass c) =>
         $"Name={c.ClassName}; Type={c.YogaClassTypeId}; Instructor={c.InstructorUserId}; Difficulty={c.DifficultyLevel}; " +
         $"Participants={c.MinParticipants}-{c.MaxParticipants}; Duration={c.DurationMinutes}; " +
         $"Dates={c.StartDate:yyyy-MM-dd}..{c.EndDate:yyyy-MM-dd}; Deadline={c.RegistrationDeadline:O}; Status={c.ClassStatus}" +
+        (c.OriginalClassId is null ? "" : $"; ReopenedFrom={c.OriginalClassId}") +
         (c.CancellationReason is null ? "" : $"; Reason={c.CancellationReason}");
 
     private static string Describe(YogaClassSchedule s) =>
         $"Class={s.YogaClassId}; Studio={s.YogaStudioId}; Date={s.ScheduledDate:yyyy-MM-dd}; " +
-        $"Time={s.StartTime:HH\\:mm}-{s.EndTime:HH\\:mm}; Instructor={s.InstructorUserId ?? "(class)"}; Status={s.ScheduleStatus}";
+        $"Time={s.StartTime:HH\\:mm}-{s.EndTime:HH\\:mm}; Instructor={s.InstructorUserId ?? "(class)"}; Status={s.ScheduleStatus}" +
+        (s.CancellationReason is null ? "" : $"; Reason={s.CancellationReason}");
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 

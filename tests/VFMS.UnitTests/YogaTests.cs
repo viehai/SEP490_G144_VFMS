@@ -223,14 +223,49 @@ public sealed partial class YogaTests
         repo.Sessions.Add(session);
         var service = new YogaClassService(repo, Clock);
 
-        var result = await service.CancelSessionAsync(10, "manager", null);
+        var result = await service.CancelSessionAsync(10, new CancelYogaSessionRequest("  HLV ốm  "), "manager", null);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(YogaScheduleStatus.Cancelled, session.ScheduleStatus);
+        Assert.Equal("HLV ốm", session.CancellationReason);   // GBR-151: stored trimmed
         Assert.Equal(YogaBookingStatus.Confirmed, yogaClass.Bookings.First().BookingStatus);
         var notification = Assert.Single(repo.Notifications);
         Assert.Equal("m1", notification.RecipientUserId);
         Assert.Equal(nameof(NotificationType.YogaSessionCancelled), notification.NotificationType);
+        Assert.EndsWith("Lý do: HLV ốm", notification.Message);
+    }
+
+    [Theory]   // GBR-151 / MSG-65: no reason, no cancel
+    [InlineData(null, "YOGA_SESSION_REASON_REQUIRED")]
+    [InlineData("   ", "YOGA_SESSION_REASON_REQUIRED")]
+    [InlineData("x501", "YOGA_SESSION_REASON_TOO_LONG")]
+    public async Task CancellingSessionNeedsAReason(string? reason, string code)
+    {
+        var repo = Seeded(out var yogaClass, out var studio);
+        var session = Session(10, studio, yogaClass, Today.AddDays(9), new(9, 0), new(10, 0));
+        repo.Sessions.Add(session);
+        var service = new YogaClassService(repo, Clock);
+
+        var result = await service.CancelSessionAsync(10, new CancelYogaSessionRequest(reason == "x501" ? new string('x', 501) : reason), "manager", null);
+
+        Assert.Equal(code, result.ErrorCode);
+        Assert.Equal(YogaScheduleStatus.Scheduled, session.ScheduleStatus);
+        Assert.Empty(repo.Notifications);
+    }
+
+    [Fact]   // GBR-150: a running class keeps its weekdays; only single sessions change
+    public async Task WeeklySessionsAreRefusedOnceThePublishedClassHasStarted()
+    {
+        var repo = Seeded(out var yogaClass, out var studio);
+        yogaClass.ClassStatus = YogaClassStatus.Open;
+        yogaClass.Schedules.Add(Session(10, studio, yogaClass, Today.AddDays(-1), new(9, 0), new(10, 0)));
+        var service = new YogaClassService(repo, Clock);
+
+        var result = await service.CreateWeeklySessionsAsync(yogaClass.Id,
+            new YogaWeeklySessionsRequest(studio.Id, [DayOfWeek.Monday], new(9, 0)), "manager", null);
+
+        Assert.Equal(("YOGA_CLASS_IN_PROGRESS", 409), (result.ErrorCode, result.StatusCode));
+        Assert.Single(yogaClass.Schedules);
     }
 
     [Fact]
@@ -337,6 +372,81 @@ public sealed partial class YogaTests
         var session = Assert.Single(result.Data!);
         Assert.Equal(10, session.Id);
         Assert.Equal(yogaClass.MaxParticipants - 1, session.FreeSeats);
+    }
+
+    // ── GBR-149 reopen a completed class as a new run ────────────
+
+    [Fact]
+    public async Task FinishedClassIsReopenedAsADraftLinkedToTheFirstRun()
+    {
+        var repo = Seeded(out var yogaClass, out var studio);
+        yogaClass.ClassStatus = YogaClassStatus.Open;
+        yogaClass.Schedules.Add(Session(10, studio, yogaClass, Today.AddDays(-3), new(9, 0), new(10, 0)));
+        var service = new YogaClassService(repo, Clock);
+
+        Assert.True(Assert.Single((await service.GetClassesAsync()).Data!).CanReopen);
+        var reopened = await service.ReopenClassAsync(yogaClass.Id, ClassRequest(), "manager", null);
+
+        Assert.Equal(201, reopened.StatusCode);
+        Assert.Equal(("Draft", yogaClass.Id), (reopened.Data!.Status, reopened.Data.OriginalClassId));
+        Assert.Equal(YogaClassStatus.Open, yogaClass.ClassStatus);   // the old run is left as it was
+        Assert.All((await service.GetClassesAsync()).Data!, c => Assert.False(c.CanReopen));   // old run has a newer run; new run not finished
+        Assert.Contains(repo.Audits, a => a.NewValue!.Contains($"ReopenedFrom={yogaClass.Id}"));
+    }
+
+    [Fact]
+    public async Task ClassStillRunningOrCancelledCannotBeReopened()
+    {
+        var repo = Seeded(out var yogaClass, out var studio);
+        yogaClass.ClassStatus = YogaClassStatus.Open;
+        yogaClass.Schedules.Add(Session(10, studio, yogaClass, Today.AddDays(-3), new(9, 0), new(10, 0)));
+        yogaClass.Schedules.Add(Session(11, studio, yogaClass, Today.AddDays(3), new(9, 0), new(10, 0)));
+        var service = new YogaClassService(repo, Clock);
+
+        var running = await service.ReopenClassAsync(yogaClass.Id, ClassRequest(), "manager", null);
+        yogaClass.ClassStatus = YogaClassStatus.Cancelled;
+        var cancelled = await service.ReopenClassAsync(yogaClass.Id, ClassRequest(), "manager", null);
+
+        Assert.Equal("YOGA_CLASS_NOT_FINISHED", running.ErrorCode);
+        Assert.Equal("YOGA_CLASS_NOT_FINISHED", cancelled.ErrorCode);
+        Assert.Single(repo.Classes);
+    }
+
+    [Fact]
+    public async Task OnlyTheNewestRunCanBeReopenedAndEveryRunPointsAtTheFirst()
+    {
+        var repo = Seeded(out var first, out _);
+        first.ClassStatus = YogaClassStatus.Completed;   // stored Completed, like class 16 in the local database
+        var service = new YogaClassService(repo, Clock);
+
+        var second = (await service.ReopenClassAsync(first.Id, ClassRequest(), "manager", null)).Data!;
+        var again = await service.ReopenClassAsync(first.Id, ClassRequest(), "manager", null);
+        repo.Classes.Single(c => c.Id == second.Id).ClassStatus = YogaClassStatus.Completed;
+        var third = await service.ReopenClassAsync(second.Id, ClassRequest(), "manager", null);
+
+        Assert.Equal(409, again.StatusCode);
+        Assert.Equal("YOGA_CLASS_ALREADY_REOPENED", again.ErrorCode);
+        Assert.Equal(first.Id, third.Data!.OriginalClassId);   // the root, not the run it was copied from
+    }
+
+    [Fact]
+    public async Task ScheduleShowsTheClassAverageRatingOnlyForReviewedClasses()   // GBR-148
+    {
+        var repo = Seeded(out var yogaClass, out var studio);
+        yogaClass.ClassStatus = YogaClassStatus.Open;
+        var session = Session(10, studio, yogaClass, Today.AddDays(1), new(9, 0), new(10, 0));
+        yogaClass.Schedules.Add(session);
+        repo.Sessions.Add(session);
+        var service = new YogaClassService(repo, Clock);
+
+        var before = Assert.Single((await service.GetPublishedScheduleAsync(new YogaScheduleQuery())).Data!);
+        repo.Ratings[yogaClass.Id] = (4.5, 2);
+        var after = Assert.Single((await service.GetPublishedScheduleAsync(new YogaScheduleQuery())).Data!);
+
+        Assert.Null(before.AverageRating);
+        Assert.Equal(0, before.ReviewCount);
+        Assert.Equal(4.5, after.AverageRating);
+        Assert.Equal(2, after.ReviewCount);
     }
 
     [Fact]
@@ -503,6 +613,9 @@ public sealed partial class YogaTests
             Task.FromResult<IReadOnlyList<YogaClass>>(Published.Where(c => c.RegistrationDeadline <= nowUtc).ToList());
         public Task<DateTime?> GetNextRegistrationDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default) =>
             Task.FromResult(Published.Where(c => c.RegistrationDeadline > nowUtc).Select(c => (DateTime?)c.RegistrationDeadline).Min());
+        public Task<IReadOnlyList<YogaClass>> GetClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<YogaClass>>(Classes.Where(c => c.Id == rootClassId || c.OriginalClassId == rootClassId).ToArray());
+        public Task LockClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<IReadOnlyList<YogaClass>> GetCancelledClassesForInstructorAsync(string instructorUserId, DateOnly today, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<YogaClass>>(Classes.Where(c => c.ClassStatus == YogaClassStatus.Cancelled && c.EndDate >= today &&
                 (c.InstructorUserId == instructorUserId || c.Schedules.Any(s => s.InstructorUserId == instructorUserId))).ToList());
@@ -522,6 +635,9 @@ public sealed partial class YogaTests
         }
         public Task<IReadOnlyList<YogaClassSchedule>> GetSessionsAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<YogaClassSchedule>>(Sessions.Where(s => s.ScheduledDate >= from && s.ScheduledDate <= to).ToArray());
+        public Dictionary<int, (double Average, int Count)> Ratings { get; } = [];
+        public Task<IReadOnlyDictionary<int, (double Average, int Count)>> GetClassRatingsAsync(IReadOnlyCollection<int> classIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<int, (double Average, int Count)>>(Ratings.Where(r => classIds.Contains(r.Key)).ToDictionary(r => r.Key, r => r.Value));
 
         public Task<IReadOnlyList<ApplicationUser>> GetUsersInRoleAsync(string roleName, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ApplicationUser>>(

@@ -111,6 +111,13 @@ public sealed class YogaClassesController : ControllerBase
             ? this.ToActionResult(await _service.PublishClassAsync(id, userId, ClientIp, cancellationToken))
             : Unauthorized();
 
+    /// <summary>GBR-149: body = the create-class form as the Manager reviewed it. Creates the next run as a Draft.</summary>
+    [HttpPost("classes/{id:int}/reopen")]
+    public async Task<IActionResult> ReopenClass(int id, [FromBody] YogaClassRequest request, CancellationToken cancellationToken) =>
+        User.GetUserId() is { } userId
+            ? this.ToActionResult(await _service.ReopenClassAsync(id, request, userId, ClientIp, cancellationToken))
+            : Unauthorized();
+
     [HttpPost("classes/{id:int}/cancel")]
     public async Task<IActionResult> CancelClass(int id, [FromBody] CancelYogaClassRequest request, CancellationToken cancellationToken) =>
         User.GetUserId() is { } userId
@@ -140,9 +147,9 @@ public sealed class YogaClassesController : ControllerBase
             : Unauthorized();
 
     [HttpPost("sessions/{id:int}/cancel")]
-    public async Task<IActionResult> CancelSession(int id, CancellationToken cancellationToken) =>
+    public async Task<IActionResult> CancelSession(int id, [FromBody] CancelYogaSessionRequest request, CancellationToken cancellationToken) =>
         User.GetUserId() is { } userId
-            ? this.ToActionResult(await _service.CancelSessionAsync(id, userId, ClientIp, cancellationToken))
+            ? this.ToActionResult(await _service.CancelSessionAsync(id, request, userId, ClientIp, cancellationToken))
             : Unauthorized();
 
     /// <summary>UC-37 View Yoga Schedule: public timetable with free seats.</summary>

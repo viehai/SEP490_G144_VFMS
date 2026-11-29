@@ -29,6 +29,14 @@ public class YogaClass : BaseEntity
     public string? ImageUrl { get; set; }
     /// <summary>Why the class was cancelled (GBR-146 Manager reason, GBR-81 too few members); shown to members.</summary>
     public string? CancellationReason { get; set; }
+    /// <summary>
+    /// GBR-149: set on a class reopened from a completed one; always the first run (the root), so every run of the class
+    /// shares one set of reviews (GBR-148). Null on the first run.
+    /// </summary>
+    public int? OriginalClassId { get; set; }
+
+    /// <summary>The first run of this class: reviews are kept against it.</summary>
+    public int RootId => OriginalClassId ?? Id;
 
     // ── Navigation Properties ──────────────────────────────────
     public YogaClassType YogaClassType { get; set; } = null!;

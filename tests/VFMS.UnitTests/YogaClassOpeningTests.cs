@@ -321,6 +321,9 @@ public sealed partial class YogaClassOpeningTests
             Task.FromResult<IReadOnlyList<YogaClass>>(Published.Where(c => c.RegistrationDeadline <= nowUtc).ToList());
         public Task<DateTime?> GetNextRegistrationDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default) =>
             Task.FromResult(Published.Where(c => c.RegistrationDeadline > nowUtc).Select(c => (DateTime?)c.RegistrationDeadline).Min());
+        public Task<IReadOnlyList<YogaClass>> GetClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task LockClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<YogaClass>> GetCancelledClassesForInstructorAsync(string instructorUserId, DateOnly today, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<YogaClass>>(Classes.Where(c => c.ClassStatus == YogaClassStatus.Cancelled && c.EndDate >= today &&
                 (c.InstructorUserId == instructorUserId || c.Schedules.Any(s => s.InstructorUserId == instructorUserId))).ToList());
@@ -332,6 +335,8 @@ public sealed partial class YogaClassOpeningTests
             throw new NotSupportedException();
         public Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<YogaClassSchedule>> GetSessionsAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<int, (double Average, int Count)>> GetClassRatingsAsync(IReadOnlyCollection<int> classIds, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<ApplicationUser>> GetUsersInRoleAsync(string roleName, CancellationToken cancellationToken = default) =>
