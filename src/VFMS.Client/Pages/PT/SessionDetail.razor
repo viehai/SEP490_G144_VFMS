@@ -68,12 +68,13 @@
                     <fieldset class="trainer-grid" disabled="@_busy">
                         <label>Ngày tập mới<input class="trainer-input" type="date" min="@Today.ToString("yyyy-MM-dd")" @bind="_makeUpDate" /></label>
                         <label>Giờ bắt đầu
-                            <select class="trainer-input" @bind="_makeUpHour">
-                                @foreach (var hour in ContractPanel.MakeUpStartHours(_contract)) { <option value="@hour">@($"{hour:00}:00")</option> }
+                            <select class="trainer-input" @bind="_makeUpStart">
+                                <option value="">Chọn giờ bắt đầu</option>
+                                @foreach (var slot in ContractPanel.MakeUpSlotsOn(_template, _makeUpDate)) { <option value="@slot.StartTime.ToString("HH:mm")">@($"{slot.StartTime:HH:mm} – {slot.EndTime:HH:mm}")</option> }
                             </select>
                         </label>
                     </fieldset>
-                    <button class="trainer-button trainer-primary" disabled="@_busy">Gửi đề xuất cho hội viên</button>
+                    <button class="trainer-button trainer-primary" disabled="@(_busy || ChosenSlot() is null)">Gửi đề xuất cho hội viên</button>
                 </form>
             }
         </article>
@@ -87,7 +88,8 @@
     private PTSessionResponse? _session;
     private string _note = "";
     private DateOnly _makeUpDate = Today.AddDays(1);
-    private int _makeUpHour = 9;
+    private string _makeUpStart = "";
+    private PTWeeklySlot[] _template = [];
     private string? _error, _message;
     private bool _loading, _busy;
 
@@ -114,6 +116,8 @@
                 _session = await Api.TeachingSessionAsync(ContractId, SessionId);
             }
             _note = _session?.Note ?? "";
+            if (_session?.IsMakeUpUnit == true && _template.Length == 0 && _contract is not null)
+                _template = await Api.WeeklyTemplateAsync(_contract.TrainerId);
             if (_session is null) _error = "Không tìm thấy ca học trong hợp đồng này.";
         }
         catch (AuthApiException ex) { _error = ex.Message; }
@@ -130,7 +134,11 @@
         Toasts.Show("Đã cập nhật ghi chú buổi tập thành công.");
     }, null);
     private Task ProposeMakeUpAsync() => RunAsync(async () =>
-        await Api.ProposeMakeUpAsync(SessionId, new(_makeUpDate, new TimeOnly(_makeUpHour, 0))), "Đã gửi đề xuất buổi bù.");
+        await Api.ProposeMakeUpAsync(SessionId, new(_makeUpDate, ChosenSlot()!.StartTime)), "Đã gửi đề xuất buổi bù.");
+
+    // Only a slot the PT actually picked from the list is sent; never silently another one.
+    private PTWeeklySlot? ChosenSlot() =>
+        ContractPanel.MakeUpSlotsOn(_template, _makeUpDate).FirstOrDefault(t => t.StartTime.ToString("HH:mm") == _makeUpStart);
 
     private async Task RunAsync(Func<Task> action, string? message)
     {

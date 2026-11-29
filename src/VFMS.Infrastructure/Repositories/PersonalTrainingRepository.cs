@@ -252,6 +252,15 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
 
     // ── Sessions ─────────────────────────────────────────────────
 
+    public async Task<IReadOnlyList<PTSession>> GetUnrecordedPastSessionsAsync(DateOnly today, int take, CancellationToken cancellationToken = default) =>
+        await Context.PTSessions.Include(s => s.PTPurchase).ThenInclude(p => p.Sessions)
+            .Include(s => s.PTPurchase).ThenInclude(p => p.Order!).ThenInclude(o => o.Items)
+            // Same set as "awaiting attendance" (Scheduled and its reschedule/cancel proposal states); PendingFreeze and Disputed are excluded.
+            .Where(s => (s.SessionStatus == PTSessionStatus.Scheduled || s.SessionStatus == PTSessionStatus.ReschedulePending ||
+                    s.SessionStatus == PTSessionStatus.RescheduleRequested || s.SessionStatus == PTSessionStatus.CancellationPending ||
+                    s.SessionStatus == PTSessionStatus.CancellationRequested) && s.SessionDate < today)
+            .OrderBy(s => s.Id).Take(take).AsSplitQuery().ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<PTSession>> GetExpiredProposalsAsync(DateTime now, int take, CancellationToken cancellationToken = default) =>
         await Context.PTSessions.Include(s => s.PTPurchase).Where(s =>
                 (s.SessionStatus == PTSessionStatus.ReschedulePending || s.SessionStatus == PTSessionStatus.MakeUpPending ||

@@ -46,7 +46,7 @@ public sealed partial class LockerService
                 Audit(null, rental, "LockerReplacementExpired", now);
             }
 
-            // GBR-106: a Daily key is collected on the paid day, an online monthly key by the pickup deadline.
+            // GBR-106: a Daily key is collected on the paid day, an online monthly key by CollectBy (48 hours after payment, within opening hours).
             foreach (var rental in await repo.GetAwaitingHandoverAsync(100, ct))
             {
                 var charge = rental.Payments.SingleOrDefault(p => p.LockerPurpose == LockerPaymentPurpose.Rental);

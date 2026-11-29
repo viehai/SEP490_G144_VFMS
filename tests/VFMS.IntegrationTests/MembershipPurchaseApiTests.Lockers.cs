@@ -8,6 +8,7 @@ using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
 using VFMS.Infrastructure.Data;
 using VFMS.Application.Interfaces;
+using VFMS.Application.Services;
 
 namespace VFMS.IntegrationTests;
 
@@ -143,9 +144,10 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
         if (!latePayment)
         {
-            // GBR-106: the key is collected by closing time on the second calendar day after payment.
-            var paidDate = DateOnly.FromDateTime(transfer.ToOffset(TimeSpan.FromHours(7)).DateTime);
-            var pickupBy = new DateTimeOffset(paidDate.AddDays(2).ToDateTime(new TimeOnly(22, 0)), TimeSpan.FromHours(7));
+            // GBR-106: the key is collected within 48 hours of payment, during opening hours (06:00-22:00 here).
+            var pickupBy = new DateTimeOffset(LockerService.KeyPickupDeadline(
+                new DateTime(transfer.UtcDateTime.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, DateTimeKind.Utc), new Gym { OpenTime = new(6, 0), CloseTime = new(22, 0) }), TimeSpan.Zero);
+            Assert.True(pickupBy <= transfer.AddHours(48) && pickupBy > transfer.AddHours(24));
             var rental = await member.GetFromJsonAsync<JsonElement>("/api/lockers/my-rental");
             Assert.Equal("PendingHandover", rental.GetProperty("status").GetString());
             Assert.Equal(pickupBy.UtcDateTime, rental.GetProperty("collectBy").GetDateTime());
@@ -177,6 +179,25 @@ public sealed partial class MembershipPurchaseApiTests
         using var replay = await NotifyTransferAsync(transferContent, amount, 911, transfer);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Single((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
+    }
+
+    // GBR-106: 48 hours count from the confirmation; a confirmation processed after paid + 48h must not cancel and refund at once.
+    [Fact]
+    public async Task LockerPaymentConfirmedLongAfterTheTransferStillGetsTheFullKeyPickupWindow()
+    {
+        var (lockerId, policyId) = await PrepareLocker();
+        using var member = Client("member", "Member");
+        var checkout = await CreateOnlineLockerCheckout(member, new { lockerId, policyId });
+        var transfer = new DateTimeOffset(checkout.GetProperty("expiresAt").GetDateTime()).AddMinutes(-14);
+        var amount = checkout.GetProperty("amountDue").GetDecimal();
+        var content = checkout.GetProperty("vietQr").GetProperty("transferContent").GetString()!;
+        _clock.Now = transfer.AddDays(3);
+        using var paid = await NotifyTransferAsync(content, amount, 912, transfer);
+        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+        var rental = await member.GetFromJsonAsync<JsonElement>("/api/lockers/my-rental");
+        Assert.Equal("PendingHandover", rental.GetProperty("status").GetString());
+        var collectBy = rental.GetProperty("collectBy").GetDateTime();
+        Assert.True(collectBy > _clock.Now.UtcDateTime && collectBy <= _clock.Now.UtcDateTime.AddHours(48));
     }
 
     [Fact]

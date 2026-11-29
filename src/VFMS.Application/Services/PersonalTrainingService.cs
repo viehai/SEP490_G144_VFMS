@@ -116,6 +116,28 @@ public sealed partial class PersonalTrainingService(IPersonalTrainingRepository 
         await repo.SaveChangesAsync(ct);
     }
 
+    /// <summary>UC 4.6 step 6.3 / GBR-103: a Scheduled session left unrecorded past its day is AutoCompleted and costs one credit.</summary>
+    public async Task AutoCompleteUnrecordedSessions(CancellationToken ct)
+    {
+        var now = Now;
+        await Write(async () =>
+        {
+            var sessions = await repo.GetUnrecordedPastSessionsAsync(DateOnly.FromDateTime(now + YogaTime.GymOffset), 100, ct);
+            foreach (var session in sessions)
+            {
+                ClearProposal(session);
+                session.SessionStatus = PTSessionStatus.AutoCompleted;
+                SettleCredits(session.PTPurchase);
+                Audit(null, nameof(PTSession), session.Id, "AttendanceAutoCompleted");
+                Notify(session.MemberUserId, "Buổi PT được tự động hoàn thành",
+                    $"Buổi {session.SessionDate:dd/MM/yyyy} {session.StartTime:HH:mm} không được điểm danh nên được tự động tính là đã tập.",
+                    nameof(PTSession), session.Id);
+            }
+            await repo.SaveChangesAsync(ct);
+            return Result<bool>.Success(true);
+        }, ct);
+    }
+
     public async Task ExpirePending(CancellationToken ct)
     {
         var now = Now;

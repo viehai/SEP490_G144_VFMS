@@ -77,7 +77,7 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task OnlyTheTrainerAssignedToTheSessionCanRecordLateAttendanceAfterAContractTransfer()
+    public async Task OnlyTheTrainerAssignedToTheSessionCanRecordAttendanceAfterAContractTransfer()
     {
         using var member = Client("member", "Member");
         using var original = Client("buyer", "PT");
@@ -94,7 +94,7 @@ public sealed partial class MembershipPurchaseApiTests
             (await db.PTPurchases.SingleAsync(p => p.Id == id)).PTUserId = "gift";
             await db.SaveChangesAsync();
         }
-        _clock.Now = LocalTime(session.Date.AddDays(2), new TimeOnly(10, 0));
+        _clock.Now = LocalTime(session.Date, session.EndTime).AddMinutes(10);
         var detail = $"/api/pt/contracts/{id}/teaching-sessions/{session.Id}";
         var attendance = $"/api/pt/sessions/{session.Id}/attendance";
         Assert.Equal(HttpStatusCode.NotFound, (await original.GetAsync($"/api/pt/contracts/{id}")).StatusCode);

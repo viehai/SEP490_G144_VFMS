@@ -28,12 +28,27 @@ public sealed partial class LockerService(ILockerRepository repo, TimeProvider c
     private static bool OpenForDailyRental(Gym gym, DateTime now)
     {
         var time = TimeOnly.FromDateTime(Local(now));
-        return gym.OpenTime is { } open && gym.CloseTime is { } close && open <= time && time < close;
+        if (gym.OpenTime is not { } open || gym.CloseTime is not { } close) return false;
+        return open <= close ? open <= time && time < close : time >= open || time < close; // close < open: open past midnight
     }
 
     // GBR-112: closing time of the local date; 23:59 when the gym profile has no Close Time.
     private static DateTime AtClose(DateOnly localDate, Gym gym) =>
         localDate.ToDateTime(gym.CloseTime ?? new TimeOnly(23, 59), DateTimeKind.Utc).Subtract(LocalOffset);
+
+    /// <summary>UC 5.6 step 8 / GBR-106: paid time + 48 hours; outside opening hours it moves back to the last closing time before it.</summary>
+    public static DateTime KeyPickupDeadline(DateTime paidUtc, Gym gym)
+    {
+        var raw = paidUtc.AddHours(48);
+        var local = Local(raw);
+        var time = TimeOnly.FromDateTime(local);
+        var open = gym.OpenTime ?? TimeOnly.MinValue;
+        var close = gym.CloseTime ?? new TimeOnly(23, 59);
+        // CloseTime < OpenTime: the gym stays open past midnight, so the open window wraps around.
+        if (open <= close ? time >= open && time <= close : time >= open || time <= close) return raw;
+        // Outside hours: the last closing time before raw is today's close if it already passed, otherwise yesterday's.
+        return AtClose(time > close ? LocalDate(raw) : LocalDate(raw).AddDays(-1), gym);
+    }
 
     private static void SetMonthlyTerm(LockerRentalContract rental, DateOnly start, int months)
     {

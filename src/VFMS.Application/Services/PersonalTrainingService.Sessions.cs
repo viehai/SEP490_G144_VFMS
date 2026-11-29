@@ -457,7 +457,7 @@ public sealed partial class PersonalTrainingService
             contract.Status = PTPurchaseStatus.Active;
     }
 
-    // The first attendance entry can be made after the session day. Corrections and absence reports have their own deadlines.
+    // Attendance is recorded and corrected only on the session day; a Member's absence report has its own deadline (UC 4.11).
     private static bool CanRecordAttendance(PTSession s, DateTime now)
     {
         if (Utc(s.SessionDate, s.EndTime) > now || s.TrainerAbsenceReviewedAt is not null) return false;
@@ -468,7 +468,8 @@ public sealed partial class PersonalTrainingService
         if (s.SessionStatus is PTSessionStatus.Completed or PTSessionStatus.NoShow or PTSessionStatus.PendingFreeze &&
             s.AttendanceRecordedAt is { } recorded)
             return today == DateOnly.FromDateTime(recorded + YogaTime.GymOffset);
-        if (AwaitingAttendance(s.SessionStatus) || s.SessionStatus == PTSessionStatus.PendingFreeze) return true;
+        // UC 4.6 step 6: the first entry is also made on the session day only; later the session is AutoCompleted.
+        if (AwaitingAttendance(s.SessionStatus) || s.SessionStatus == PTSessionStatus.PendingFreeze) return today == s.SessionDate;
         // Older final records may not have an attendance timestamp.
         return s.SessionStatus is PTSessionStatus.Completed or PTSessionStatus.NoShow && today == s.SessionDate;
     }
@@ -499,7 +500,7 @@ public sealed partial class PersonalTrainingService
         if (!CanRecordAttendance(s, now))
             return Conflict<PTSessionResponse>(memberReported
                 ? "Chỉ điểm danh buổi bị hội viên báo vắng đến hết ngày hôm sau."
-                : "Chỉ điểm danh sau khi buổi tập kết thúc. Kết quả đã ghi chỉ được sửa trong ngày ghi nhận.");
+                : "Chỉ điểm danh sau khi buổi tập kết thúc và trong ngày tập.");
         if (s.SessionStatus == PTSessionStatus.PendingFreeze)
         {
             // Protected by a pending freeze: attending uses the session, an absence is never penalised.

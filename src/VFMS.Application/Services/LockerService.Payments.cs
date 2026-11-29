@@ -253,9 +253,14 @@ public sealed partial class LockerService
         {
             case LockerPaymentPurpose.Rental:
                 rental.CancelledAt = null;
-                // GBR-106: the key is collected by closing time on the second calendar day after payment.
+                // GBR-106: the key is collected within 48 hours of payment, during opening hours.
                 if (charge.Order.Channel == OrderChannel.Online)
-                    rental.CollectBy = AtClose(LocalDate(paidAt.UtcDateTime).AddDays(2), rental.Locker.LockerZone.Gym);
+                {
+                    var gym = rental.Locker.LockerZone.Gym;
+                    var deadline = KeyPickupDeadline(paidAt.UtcDateTime, gym);
+                    // A confirmation processed after that deadline would cancel and refund at once; count from the confirmation instead.
+                    rental.CollectBy = deadline > now.UtcDateTime ? deadline : KeyPickupDeadline(now.UtcDateTime, gym);
+                }
                 rental.ContractStatus = LockerContractStatus.PendingHandover;
                 rental.Locker.LockerStatus = LockerStatus.Reserved;
                 // Cash taken together with the key handover: the key is already in the Member's hand, so there is nothing to collect.

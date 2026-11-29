@@ -81,6 +81,8 @@ public interface IPersonalTrainingRepository : IAuditedRepository
 
     // ── Sessions ─────────────────────────────────────────────────
     /// <summary>Change requests and make-up proposals past their answer deadline.</summary>
+    /// <summary>UC 4.6 step 6.3: Scheduled sessions dated before today with the contract's sessions loaded.</summary>
+    Task<IReadOnlyList<PTSession>> GetUnrecordedPastSessionsAsync(DateOnly today, int take, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PTSession>> GetExpiredProposalsAsync(DateTime now, int take, CancellationToken cancellationToken = default);
     /// <summary>The session with its contract's sessions and freezes loaded.</summary>
     Task<PTSession?> GetSessionWithContractAsync(int id, CancellationToken cancellationToken = default, string? trainerId = null);
@@ -166,4 +168,5 @@ public interface IPersonalTrainingService
     Task<Result<int>> RemindPendingFreezes(CancellationToken ct);
     Task ExpireInactiveTrainers(DateOnly today, CancellationToken ct);
     Task ExpirePending(CancellationToken ct);
+    Task AutoCompleteUnrecordedSessions(CancellationToken ct);
 }
