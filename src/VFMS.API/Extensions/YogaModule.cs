@@ -20,6 +20,8 @@ public static class YogaModule
         services.AddScoped<IYogaAttendanceService, YogaAttendanceService>();
         services.AddScoped<IYogaClassOpeningRepository, YogaClassOpeningRepository>();
         services.AddScoped<IYogaClassOpeningService, YogaClassOpeningService>();
+        services.AddScoped<IYogaClassReviewRepository, YogaClassReviewRepository>();
+        services.AddScoped<IYogaClassReviewService, YogaClassReviewService>();
         services.AddSingleton<YogaDeadlineSignal>();
         services.AddSingleton<IYogaDeadlineSignal>(sp => sp.GetRequiredService<YogaDeadlineSignal>());
         services.AddHostedService<YogaClassDeadlineWorker>();   // GBR-81

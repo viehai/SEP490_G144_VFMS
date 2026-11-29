@@ -144,8 +144,15 @@
                                     <p class="font-semibold">@p.ClassName</p>
                                     <p class="text-xs text-[#6F6966]">@p.Date.ToString("dd/MM/yyyy") · @p.StartTime.ToString("HH:mm") · @p.StudioName</p>
                                 </div>
-                                <StatusBadge Status="@(p.Result switch { "Attended" => "Attended", "No-show" => "NoShow", _ => "Inactive" })"
-                                             Label="@(p.Result switch { "Attended" => "Có mặt", "No-show" => "Vắng", _ => "Chưa điểm danh" })" />
+                                <div class="flex items-center gap-3">
+                                    <StatusBadge Status="@(p.Result switch { "Attended" => "Attended", "No-show" => "NoShow", _ => "Inactive" })"
+                                                 Label="@(p.Result switch { "Attended" => "Có mặt", "No-show" => "Vắng", _ => "Chưa điểm danh" })" />
+                                    @if (p.Result == "Attended" && p.YogaClassId > 0)
+                                    {
+                                        @* GBR-148: attending a session lets the member review the class. *@
+                                        <a href="@($"/yoga/classes/{p.YogaClassId}#review")" class="text-xs font-semibold text-[#B83A3A] underline underline-offset-2">Đánh giá lớp</a>
+                                    }
+                                </div>
                             </li>
                         }
                     </ul>

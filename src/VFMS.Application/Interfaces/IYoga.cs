@@ -30,6 +30,10 @@ public interface IYogaRepository : IAuditedRepository
     /// <summary>Earliest registration deadline after nowUtc among Open/Full classes, or null.</summary>
     Task<DateTime?> GetNextRegistrationDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default);
     /// <summary>Cancelled classes the instructor leads or teaches a session of, still within their dates.</summary>
+    /// <summary>Every run of a class (GBR-149): the first run and the classes reopened from it, untracked.</summary>
+    Task<IReadOnlyList<YogaClass>> GetClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default);
+    /// <summary>Exclusive lock on a class and its runs until the current transaction ends (one reopen at a time).</summary>
+    Task LockClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<YogaClass>> GetCancelledClassesForInstructorAsync(string instructorUserId, DateOnly today, CancellationToken cancellationToken = default);
 
     // Sessions
@@ -41,6 +45,8 @@ public interface IYogaRepository : IAuditedRepository
     Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default);
     /// <summary>Sessions in a date range with class, studio and bookings loaded.</summary>
     Task<IReadOnlyList<YogaClassSchedule>> GetSessionsAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
+    /// <summary>Average rating and review count per class (GBR-148); classes without reviews are left out.</summary>
+    Task<IReadOnlyDictionary<int, (double Average, int Count)>> GetClassRatingsAsync(IReadOnlyCollection<int> classIds, CancellationToken cancellationToken = default);
 
     // Users
     Task<IReadOnlyList<ApplicationUser>> GetUsersInRoleAsync(string roleName, CancellationToken cancellationToken = default);
@@ -72,6 +78,8 @@ public interface IYogaClassService
     Task<Result<YogaClassResponse>> CreateClassAsync(YogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
     Task<Result<YogaClassResponse>> UpdateClassAsync(int id, YogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
     Task<Result<YogaClassResponse>> PublishClassAsync(int id, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
+    /// <summary>GBR-149: creates a Draft copy of a completed class as its next run, from the Manager's reviewed form.</summary>
+    Task<Result<YogaClassResponse>> ReopenClassAsync(int id, YogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
     Task<Result<YogaClassResponse>> CancelClassAsync(int id, CancelYogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
     /// <summary>GBR-81: cancels classes below their minimum once registration closes; returns the next deadline to check.</summary>
     Task<DateTime?> CancelUnderfilledClassesAsync(CancellationToken cancellationToken = default);
@@ -83,7 +91,7 @@ public interface IYogaClassService
     Task<Result<YogaSessionResponse>> CreateSessionAsync(YogaSessionRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
     Task<Result<YogaWeeklySessionsResponse>> CreateWeeklySessionsAsync(int classId, YogaWeeklySessionsRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
     Task<Result<YogaSessionResponse>> UpdateSessionAsync(int id, YogaSessionRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
-    Task<Result<YogaSessionResponse>> CancelSessionAsync(int id, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
+    Task<Result<YogaSessionResponse>> CancelSessionAsync(int id, CancelYogaSessionRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
 
     // Views
     Task<Result<IReadOnlyList<YogaSessionResponse>>> GetPublishedScheduleAsync(YogaScheduleQuery query, CancellationToken cancellationToken = default);

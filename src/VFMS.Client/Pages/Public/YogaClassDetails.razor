@@ -1,0 +1,279 @@
+@page "/yoga/classes/{ClassId:int}"
+@layout PublicLayout
+@using VFMS.Client.Components.Operations
+@using VFMS.Client.Components.Memberships
+@using VFMS.Contracts.Yoga
+@using Microsoft.AspNetCore.Components.Authorization
+@inject VfmsApiClient Api
+
+<PageTitle>@(_detail?.ClassName ?? "Lớp yoga") | Victor Fitness</PageTitle>
+
+@* UC-91 Review Yoga Class: the class, its upcoming sessions and member reviews (GBR-148). *@
+<div class="mx-auto max-w-4xl space-y-8 px-4 py-28 font-['Inter',sans-serif] text-[#242424] sm:px-6">
+    <a href="/yoga/schedule" class="text-sm font-semibold text-[#B83A3A] underline underline-offset-4">← Thời khóa biểu</a>
+
+    @if (_loading)
+    {
+        <p role="status" class="text-sm text-[#6F6966]">Đang tải lớp yoga…</p>
+    }
+    else if (_detail is null)
+    {
+        <StatusMessage Error="@(_error ?? "Không tìm thấy lớp yoga.")" />
+    }
+    else
+    {
+        var d = _detail;
+        <header class="space-y-3 border-b border-[#D8D1CD] pb-7">
+            <p class="text-[10px] font-bold tracking-[.18em] text-[#B83A3A]">VICTOR FITNESS / YOGA / @d.TypeName.ToUpperInvariant()</p>
+            <h1 class="font-['Montserrat'] text-3xl font-extrabold tracking-tight sm:text-4xl">@d.ClassName</h1>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[#6F6966]">
+                <span class="rounded-full border px-2.5 py-0.5 text-xs font-semibold" style="@StatusTone(d)">@YogaClassCard.ManagerStatusName(d.Status, d.Phase)</span>
+                <span>@YogaClassCard.LevelName(d.DifficultyLevel)</span>
+                <span>HLV @d.InstructorName</span>
+                @if (d.AverageRating is { } avg)
+                {
+                    <span class="flex items-center gap-1.5" aria-label="@($"Điểm trung bình {avg:0.0} trên 5 từ {d.ReviewCount} đánh giá")">
+                        @Stars(avg, 16)
+                        <b class="text-[#242424]">@avg.ToString("0.0")</b> (@d.ReviewCount đánh giá)
+                    </span>
+                }
+                else
+                {
+                    <span>Chưa có đánh giá</span>
+                }
+            </div>
+            @if (!string.IsNullOrWhiteSpace(d.Description))
+            {
+                <p class="max-w-2xl text-sm leading-6 text-[#4A4542]">@d.Description</p>
+            }
+        </header>
+
+        @if (d.Status == "Cancelled")
+        {
+            <div role="alert" class="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">
+                Lớp này đã bị hủy.@(d.CancellationReason is { } reason ? $" Lý do: {reason}" : "")
+            </div>
+        }
+
+        <section class="grid gap-4 sm:grid-cols-2" aria-label="Thông tin lớp">
+            <dl class="@Ui.Card grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                <dt class="text-[#6F6966]">Thời gian</dt><dd class="font-semibold">@d.StartDate.ToString("dd/MM/yyyy") – @d.EndDate.ToString("dd/MM/yyyy")</dd>
+                <dt class="text-[#6F6966]">Mỗi tuần</dt><dd class="font-semibold">@d.SessionsPerWeek buổi · @d.DurationMinutes phút</dd>
+                <dt class="text-[#6F6966]">Sĩ số</dt><dd class="font-semibold">@d.MaxParticipants học viên</dd>
+                @if (d.Bookable)
+                {
+                    <dt class="text-[#6F6966]">Còn chỗ</dt><dd class="font-semibold">@(d.FreeSeats > 0 ? $"{d.FreeSeats} chỗ" : "Hết chỗ (có hàng chờ)")</dd>
+                    <dt class="text-[#6F6966]">Hạn đăng ký</dt><dd class="font-semibold">@d.RegistrationDeadline.AddHours(7).ToString("HH:mm dd/MM/yyyy")</dd>
+                }
+            </dl>
+            <div class="@Ui.Card space-y-3">
+                <h2 class="font-['Montserrat'] text-sm font-extrabold uppercase tracking-wider">Buổi sắp tới</h2>
+                @if (d.UpcomingSessions.Count == 0)
+                {
+                    <p class="text-sm text-[#6F6966]">Không còn buổi học nào sắp tới.</p>
+                }
+                else
+                {
+                    <ul class="space-y-2 text-sm">
+                        @foreach (var s in d.UpcomingSessions.Take(5))
+                        {
+                            <li @key="s.Id">
+                                <span class="font-semibold">@YogaClassCard.DayName(s.ScheduledDate) @s.ScheduledDate.ToString("dd/MM")</span>
+                                · @s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm")
+                                <span class="block text-xs text-[#6F6966]">@s.StudioName (tầng @s.FloorNumber) · @s.InstructorName</span>
+                            </li>
+                        }
+                    </ul>
+                    @if (d.Bookable)
+                    {
+                        <a href="@($"/yoga/schedule?date={d.UpcomingSessions[0].ScheduledDate:yyyy-MM-dd}&classId={d.Id}")" class="@Ui.PrimaryButton inline-block">Đặt chỗ trên thời khóa biểu</a>
+                    }
+                }
+            </div>
+        </section>
+
+        <section id="review" class="space-y-4" aria-labelledby="reviews-title">
+            <h2 id="reviews-title" class="font-['Montserrat'] text-xl font-extrabold">Đánh giá của học viên</h2>
+
+            @if (d.CanReview && !_editing && d.MyReview is null)
+            {
+                <button type="button" class="@Ui.PrimaryButton" @onclick="StartEdit">Viết đánh giá</button>
+            }
+            else if (_isMember && !d.CanReview && d.ReviewHint is { } hint)
+            {
+                <p class="rounded-lg border border-[#D8D1CD] bg-[#ECE8E4] px-4 py-3 text-sm text-[#4A4542]">@hint</p>
+            }
+            else if (!_signedIn)
+            {
+                <p class="text-sm text-[#6F6966]"><a href="@($"/auth/login?returnUrl={Uri.EscapeDataString($"/yoga/classes/{d.Id}")}")" class="font-semibold text-[#B83A3A] underline underline-offset-2">Đăng nhập</a> để đánh giá lớp bạn đã tham gia.</p>
+            }
+
+            <StatusMessage Notice="@_notice" Error="@_formError" />
+
+            @if (_editing)
+            {
+                <EditForm Model="this" OnSubmit="Save" class="@($"{Ui.Card} space-y-4")">
+                    <fieldset>
+                        <legend class="@Ui.Label">Số sao <span class="text-[#B83A3A]">*</span></legend>
+                        <div class="mt-2 flex gap-1" role="radiogroup" aria-label="Số sao">
+                            @for (var n = 1; n <= 5; n++)
+                            {
+                                var value = n;
+                                <label class="cursor-pointer rounded-md p-1.5 focus-within:outline focus-within:outline-2 focus-within:outline-[#B83A3A]" title="@($"{value} sao")">
+                                    <input type="radio" name="rating" class="sr-only" value="@value" checked="@(_rating == value)" @onchange="() => _rating = value" aria-label="@($"{value} sao")" />
+                                    <svg class="h-8 w-8" viewBox="0 0 24 24" aria-hidden="true" fill="@(value <= _rating ? "#D97706" : "none")" stroke="@(value <= _rating ? "#D97706" : "#A8A29E")" stroke-width="1.5" stroke-linejoin="round"><path d="@StarPath" /></svg>
+                                </label>
+                            }
+                        </div>
+                        <p class="mt-1 text-xs text-[#6F6966]">@(_rating > 0 ? $"{_rating}/5 sao" : "Chọn từ 1 đến 5 sao.")</p>
+                    </fieldset>
+                    <div>
+                        <label for="review-comment" class="@Ui.Label">Nhận xét <span class="text-[#B83A3A]">*</span></label>
+                        <textarea id="review-comment" rows="4" required aria-required="true" maxlength="@MaxComment" class="@Ui.Field" @bind="_comment" @bind:event="oninput" aria-describedby="review-count"></textarea>
+                        <p id="review-count" class="mt-1 text-right text-xs text-[#6F6966]">@(_comment?.Length ?? 0)/@MaxComment</p>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" class="@Ui.Button" @onclick="CancelEdit">Hủy</button>
+                        <button type="submit" class="@Ui.PrimaryButton disabled:opacity-50" disabled="@_busy">@(_busy ? "Đang gửi…" : d.MyReview is null ? "Gửi đánh giá" : "Lưu thay đổi")</button>
+                    </div>
+                </EditForm>
+            }
+
+            @if (d.Reviews.Count == 0)
+            {
+                <p class="@Ui.Card text-sm text-[#6F6966]">Lớp này chưa có đánh giá nào.</p>
+            }
+            else
+            {
+                <ul class="space-y-3">
+                    @foreach (var r in d.Reviews)
+                    {
+                        <li @key="r.Id" class="@Ui.Card space-y-2" style="@(r.IsMine ? "border-color:#B83A3A" : null)">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="font-semibold">@r.MemberName @if (r.IsMine) { <span class="ml-1 text-xs font-normal text-[#B83A3A]">(bạn)</span> }</p>
+                                <p class="text-xs text-[#6F6966]">@r.CreatedAt.AddHours(7).ToString("dd/MM/yyyy")@(r.EditedAt is not null ? " · đã sửa" : "")</p>
+                            </div>
+                            <p class="flex items-center gap-1" aria-label="@($"{r.Rating} trên 5 sao")">@Stars(r.Rating, 14)</p>
+                            <p class="whitespace-pre-line text-sm leading-6 text-[#4A4542]">@r.Comment</p>
+                            @if (r.IsMine && d.CanReview && !_editing)
+                            {
+                                <div class="flex gap-2 pt-1">
+                                    <button type="button" class="@Ui.Button" @onclick="StartEdit">Sửa</button>
+                                    @if (_confirmDelete)
+                                    {
+                                        <button type="button" class="@Ui.DangerButton" disabled="@_busy" @onclick="Delete">Xác nhận xóa</button>
+                                        <button type="button" class="@Ui.Button" @onclick="() => _confirmDelete = false">Không</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="@Ui.DangerButton" @onclick="() => _confirmDelete = true">Xóa</button>
+                                    }
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private const int MaxComment = 500;   // GBR-148, YogaClassReviewRequestValidator.MaxCommentLength
+    private const string StarPath = "M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z";
+
+    [Parameter] public int ClassId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private YogaClassDetailResponse? _detail;
+    private bool _loading = true, _signedIn, _isMember, _editing, _busy, _confirmDelete;
+    private string? _error, _notice, _formError, _comment;
+    private int _rating;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = AuthState is null ? null : (await AuthState).User;
+        _signedIn = user?.Identity?.IsAuthenticated == true;
+        _isMember = user?.IsInRole("Member") == true;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        _loading = _detail is null;
+        _error = null;
+        try { _detail = await Api.GetAsync<YogaClassDetailResponse>($"api/yoga/classes/{ClassId}/details"); }
+        catch (ApiException ex) { _detail = null; _error = ex.Message; }
+        finally { _loading = false; }
+    }
+
+    private void StartEdit()
+    {
+        _rating = _detail?.MyReview?.Rating ?? 0;
+        _comment = _detail?.MyReview?.Comment;
+        _notice = _formError = null;
+        _confirmDelete = false;
+        _editing = true;
+    }
+
+    private void CancelEdit()
+    {
+        _editing = false;
+        _formError = null;
+    }
+
+    private async Task Save()
+    {
+        if (_busy) return;
+        if (_rating is < 1 or > 5) { _formError = "Hãy chọn từ 1 đến 5 sao."; return; }
+        if (string.IsNullOrWhiteSpace(_comment)) { _formError = "Hãy nhập nhận xét."; return; }
+        _busy = true;
+        _formError = _notice = null;
+        try
+        {
+            var isNew = _detail?.MyReview is null;
+            await Api.PutAsync<YogaClassReviewResponse>($"api/yoga/classes/{ClassId}/my-review", new YogaClassReviewRequest(_rating, _comment.Trim()));
+            _editing = false;
+            _notice = isNew ? "Cảm ơn bạn đã đánh giá lớp." : "Đã lưu đánh giá.";
+            await Load();
+        }
+        catch (ApiException ex) { _formError = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task Delete()
+    {
+        if (_busy) return;
+        _busy = true;
+        _formError = _notice = null;
+        try
+        {
+            await Api.DeleteAsync<bool>($"api/yoga/classes/{ClassId}/my-review");
+            _confirmDelete = false;
+            _notice = "Đã xóa đánh giá.";
+            await Load();
+        }
+        catch (ApiException ex) { _formError = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    /// <summary>Five stars filled to the rating (halves round to the nearest whole star); decorative, the caller labels it.</summary>
+    private static RenderFragment Stars(double rating, int size) => __builder =>
+    {
+        var filled = (int)Math.Round(rating, MidpointRounding.AwayFromZero);
+        for (var i = 1; i <= 5; i++)
+        {
+            var on = i <= filled;
+            <svg width="@size" height="@size" viewBox="0 0 24 24" aria-hidden="true" fill="@(on ? "#D97706" : "none")" stroke="@(on ? "#D97706" : "#A8A29E")" stroke-width="1.5" stroke-linejoin="round"><path d="@StarPath" /></svg>
+        }
+    };
+
+    private static string StatusTone(YogaClassDetailResponse d) => (d.Phase ?? d.Status) switch
+    {
+        YogaClassPhase.Published => "border-color:#FDE68A;background:#FFFBEB;color:#B45309",
+        YogaClassPhase.NotStarted => "border-color:#A7F3D0;background:#ECFDF5;color:#15803D",
+        YogaClassPhase.InProgress => "border-color:#BAE6FD;background:#F0F9FF;color:#0369A1",
+        "Cancelled" => "border-color:#FECACA;background:#FEF2F2;color:#B91C1C",
+        _ => "border-color:#D8D1CD;background:#ECE8E4;color:#57534E",
+    };
+}

@@ -5,8 +5,10 @@
 @using VFMS.Client.Components.Operations
 @using VFMS.Contracts.Common
 @using VFMS.Contracts.Feedback
+@using VFMS.Contracts.Yoga
 @attribute [Authorize(Roles = "Manager,Staff")]
 @inject SystemAdministrationApiClient Api
+@inject VfmsApiClient YogaApi
 @implements IDisposable
 
 <PageTitle>Phản hồi khách hàng | Victor Fitness</PageTitle>
@@ -22,6 +24,13 @@
     @if (_error is not null) { <p role="alert" class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm">@_error</p> }
 
     <form @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault class="flex flex-wrap items-end gap-3 rounded-xl border border-[#D8D1CD] bg-[#F8F5F2] p-4">
+        @* GBR-148: yoga class reviews are listed here too, read-only (no reply). *@
+        <label class="text-xs font-semibold text-[#242424]">Loại
+            <select class="mt-1 block rounded-lg border border-[#D8D1CD] px-3 py-2 text-sm" @bind="_kind" @bind:after="ApplyFiltersAsync">
+                <option value="@FeedbackKind">Gói tập & phòng gym</option>
+                <option value="@YogaKind">Lớp yoga</option>
+            </select>
+        </label>
         <label class="text-xs font-semibold text-[#242424]">Tìm kiếm
             <input class="mt-1 block rounded-lg border border-[#D8D1CD] px-3 py-2 text-sm" @bind="_search" />
         </label>
@@ -40,6 +49,32 @@
     @if (_loading)
     {
         <p role="status">Đang tải phản hồi...</p>
+    }
+    else if (_kind == YogaKind)
+    {
+        @if (_yogaPage is { Items.Count: > 0 } yoga)
+        {
+            <div class="divide-y divide-[#D8D1CD] overflow-hidden rounded-xl border border-[#D8D1CD] bg-[#F8F5F2]">
+                @foreach (var row in yoga.Items)
+                {
+                    <article @key="row.Id" class="p-5">
+                        <p class="text-sm font-bold">@row.MemberName · Lớp yoga <a href="@($"/yoga/classes/{row.YogaClassId}")" class="text-[#B83A3A] underline underline-offset-2">@row.ClassName</a></p>
+                        <p class="mt-1 text-xs text-[#6F6966]">@row.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")@(row.EditedAt is not null ? " · đã sửa" : "")</p>
+                        <p class="mt-2 text-sm text-[#B83A3A]">@Stars(row.Rating)</p>
+                        <p class="mt-3 whitespace-pre-wrap text-sm">@row.Comment</p>
+                    </article>
+                }
+                @if (yoga.TotalCount > yoga.PageSize)
+                {
+                    <Pager Page="yoga.Page" PageSize="yoga.PageSize" TotalCount="yoga.TotalCount"
+                           Noun="đánh giá" Disabled="@Busy" OnPage="LoadAsync" />
+                }
+            </div>
+        }
+        else
+        {
+            <p>Không có đánh giá phù hợp.</p>
+        }
     }
     else if (_page is { Items.Count: > 0 } page)
     {
@@ -94,7 +129,10 @@
 
 @code {
     private readonly CancellationTokenSource _lifetime = new();
+    private const string FeedbackKind = "feedback", YogaKind = "yoga";
     private PagedResponse<FeedbackResponse>? _page;
+    private PagedResponse<YogaClassReviewManageResponse>? _yogaPage;
+    private string _kind = FeedbackKind;
     private string _search = "", _reply = "";
     private int? _rating, _editingId;
     private string? _notice, _error;
@@ -106,6 +144,12 @@
     private async Task LoadAsync(int page)
     {
         _loading = true;
+        _error = null;
+        if (_kind == YogaKind)
+        {
+            await LoadYogaAsync(page);
+            return;
+        }
         try
         {
             _page = await Api.GetFeedbackAsync(new(
@@ -113,6 +157,20 @@
                 null, _rating, page, 10), _lifetime.Token);
         }
         catch (AuthApiException error) { _error = error.Message; }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _loading = false; }
+    }
+
+    private async Task LoadYogaAsync(int page)
+    {
+        try
+        {
+            var query = $"api/yoga/reviews?page={page}&pageSize=10" +
+                        (string.IsNullOrWhiteSpace(_search) ? "" : $"&search={Uri.EscapeDataString(_search.Trim())}") +
+                        (_rating is { } rating ? $"&rating={rating}" : "");
+            _yogaPage = await YogaApi.GetAsync<PagedResponse<YogaClassReviewManageResponse>>(query, _lifetime.Token);
+        }
+        catch (ApiException error) { _error = error.Message; }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _loading = false; }
     }

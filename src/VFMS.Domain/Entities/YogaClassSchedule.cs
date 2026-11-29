@@ -21,6 +21,8 @@ public class YogaClassSchedule : BaseEntity
     /// <summary>References the original schedule if this is a reschedule (GBR-77).</summary>
     public int? RescheduledFromId { get; set; }
     public DateTime? CancelledAt { get; set; }
+    /// <summary>GBR-151: the Manager's reason for cancelling this session; members are told it.</summary>
+    public string? CancellationReason { get; set; }
     /// <summary>When the attendance roster was submitted; the session is then closed for editing (UC-42, GBR-86).</summary>
     public DateTime? AttendanceSubmittedAt { get; set; }
 

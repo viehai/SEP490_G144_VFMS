@@ -170,7 +170,7 @@ public sealed class YogaBookingService : IYogaBookingService
             .OrderByDescending(x => x.Start)
             .Select(x => new MyYogaPastSessionResponse(x.Session.Id, x.Booking.YogaClass.ClassName, x.Session.ScheduledDate,
                 x.Session.StartTime, x.Session.YogaStudio.StudioName,
-                ResultOf(x.Booking.Attendances.FirstOrDefault(a => a.YogaClassScheduleId == x.Session.Id))))
+                ResultOf(x.Booking.Attendances.FirstOrDefault(a => a.YogaClassScheduleId == x.Session.Id)), x.Booking.YogaClassId))
             .ToList();
 
         var waitlist = (await _repository.GetMemberWaitlistAsync(memberUserId, cancellationToken))
