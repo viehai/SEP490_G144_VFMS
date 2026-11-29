@@ -110,6 +110,15 @@ public sealed class YogaRepository : AuditedRepositoryBase, IYogaRepository
             .Where(s => s.ScheduledDate == date && s.ScheduleStatus != YogaScheduleStatus.Cancelled)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<YogaClass>> GetClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default) =>
+        await Context.YogaClasses.AsNoTracking()
+            .Include(c => c.Schedules)
+            .Where(c => c.Id == rootClassId || c.OriginalClassId == rootClassId)
+            .ToListAsync(cancellationToken);
+
+    public Task LockClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default) =>
+        AppLockAsync($"yoga-class-runs-{rootClassId}", "This class is being reopened. Please try again.", cancellationToken);
+
     public Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default) =>
         AppLockAsync($"yoga-sessions-{date:yyyy-MM-dd}", "The yoga timetable is busy. Please try again.", cancellationToken);
 
@@ -122,6 +131,19 @@ public sealed class YogaRepository : AuditedRepositoryBase, IYogaRepository
             .OrderBy(s => s.ScheduledDate).ThenBy(s => s.StartTime)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyDictionary<int, (double Average, int Count)>> GetClassRatingsAsync(
+        IReadOnlyCollection<int> classIds, CancellationToken cancellationToken = default)
+    {
+        if (classIds.Count == 0)
+            return new Dictionary<int, (double, int)>();
+        var rows = await Context.YogaClassReviews.AsNoTracking()
+            .Where(r => classIds.Contains(r.YogaClassId))
+            .GroupBy(r => r.YogaClassId)
+            .Select(g => new { ClassId = g.Key, Average = g.Average(r => (double)r.Rating), Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.ClassId, r => (r.Average, r.Count));
+    }
 
     // ── Users ────────────────────────────────────────────────────
 

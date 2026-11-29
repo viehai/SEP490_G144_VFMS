@@ -56,9 +56,14 @@ public sealed partial class MembershipPurchaseService(
                         "Người thụ hưởng phải có tài khoản Khách hàng hoặc Hội viên đang hoạt động.", "BENEFICIARY_NOT_ELIGIBLE");
 
                 if (!plans.TryGetValue(item.PlanId, out var plan) || !IsPurchasable(plan, latestStart) ||
-                    (IsYogaOnly(plan) && !yogaOpen[plan.Id]))
+                    (IsYogaOnly(plan) && YogaLevel(plan) is null))
                     return Result<MembershipPurchaseResponse>.Failure(
                         "Một hoặc nhiều gói tập không còn mở bán hoặc chưa có cấu hình thanh toán hợp lệ.", "PLAN_NOT_PURCHASABLE");
+
+                if (yogaOpen.TryGetValue(plan.Id, out var hasBookableClass) && !hasBookableClass)
+                    return Result<MembershipPurchaseResponse>.Failure(
+                        $"Hiện chưa có lớp Yoga đang mở đăng ký phù hợp với “{plan.Name}”. Vui lòng chọn gói khác hoặc thử lại sau.",
+                        "PLAN_NOT_PURCHASABLE");
 
                 order.Items.Add(NewOrderItem(plan, beneficiary!.UserId, startDate: null));
             }

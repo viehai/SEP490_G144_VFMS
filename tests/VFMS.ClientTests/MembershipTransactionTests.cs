@@ -291,7 +291,8 @@ public sealed partial class MembershipPlanApiClientTests
     private static string? PreviewDirectory => Environment.GetEnvironmentVariable("VFMS_UC20_PREVIEW_DIR");
 
     private static ServiceProvider TransactionPageServices(VFMS.Client.Services.MembershipPlanApiClient api) =>
-        new ServiceCollection().AddLogging().AddSingleton(api).AddSingleton<IJSRuntime>(new ReadOnlyStorage(null)).BuildServiceProvider();
+        new ServiceCollection().AddLogging().AddSingleton(api).AddSingleton<ToastService>()
+            .AddSingleton<IJSRuntime>(new ReadOnlyStorage(null)).BuildServiceProvider();
 
     private static async Task<string> RenderTransactionPageAsync<TComponent>(object response, HttpStatusCode status = HttpStatusCode.OK,
         string role = "Customer", Dictionary<string, object?>? parameters = null) where TComponent : IComponent

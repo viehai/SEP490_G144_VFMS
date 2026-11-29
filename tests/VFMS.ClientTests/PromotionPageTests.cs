@@ -59,7 +59,7 @@ public sealed class PromotionPageTests
         }).ToArray();
         using var api = PromotionApiClientTests.CreateClient(_ => Task.FromResult(PromotionApiClientTests.Json(rows)));
         var capture = new PromotionActivator();
-        await using var services = new ServiceCollection().AddLogging().AddSingleton(api)
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(api).AddSingleton<ToastService>()
             .AddSingleton<IComponentActivator>(capture).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
@@ -85,7 +85,7 @@ public sealed class PromotionPageTests
     {
         using var api = PromotionApiClientTests.CreateClient(_ => Task.FromResult(PromotionApiClientTests.Json(Array.Empty<PromotionResponse>())));
         var capture = new PromotionActivator();
-        await using var services = new ServiceCollection().AddLogging().AddSingleton(api)
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(api).AddSingleton<ToastService>()
             .AddSingleton<IComponentActivator>(capture).AddSingleton<NavigationManager>(new PreviewNavigation()).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
@@ -163,7 +163,7 @@ public sealed class PromotionPageTests
     private static async Task<string> RenderAsync(Func<HttpRequestMessage, Task<HttpResponseMessage>> handler)
     {
         using var api = PromotionApiClientTests.CreateClient(handler);
-        var services = new ServiceCollection().AddLogging().AddSingleton(api);
+        var services = new ServiceCollection().AddLogging().AddSingleton(api).AddSingleton<ToastService>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () =>

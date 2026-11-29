@@ -12,6 +12,7 @@ public partial class MembershipFreezePolicy : IDisposable
     private const string SecondaryButton = "min-h-[44px] rounded-lg border border-vfms-border bg-vfms-surface px-3 py-2 text-sm font-semibold text-vfms-text hover:bg-vfms-muted";
 
     [Inject] private MembershipPlanApiClient Api { get; set; } = default!;
+    [Inject] private ToastService Toasts { get; set; } = default!;
 
     private readonly CancellationTokenSource _lifetime = new();
     private readonly MembershipFreezePolicyRequestValidator _validator = new();
@@ -19,16 +20,12 @@ public partial class MembershipFreezePolicy : IDisposable
     private EditContext? _editContext;
     private ValidationMessageStore? _messages;
     private string? _loadError;
-    private string? _saveError;
     private bool _loading;
     private bool _saving;
     private bool _configured;
     private bool _submitted;
-    private bool _success;
     private bool _focusError;
-    private bool _focusSuccess;
     private ElementReference _errorNotice;
-    private ElementReference _successNotice;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -38,11 +35,6 @@ public partial class MembershipFreezePolicy : IDisposable
         {
             _focusError = false;
             await _errorNotice.FocusAsync();
-        }
-        else if (_focusSuccess)
-        {
-            _focusSuccess = false;
-            await _successNotice.FocusAsync();
         }
     }
 
@@ -77,7 +69,6 @@ public partial class MembershipFreezePolicy : IDisposable
         if (_saving || _form is not { } form)
             return;
 
-        ClearFeedback();
         _saving = true;
         var ct = _lifetime.Token;
         try
@@ -86,7 +77,7 @@ public partial class MembershipFreezePolicy : IDisposable
             if (!ct.IsCancellationRequested)
             {
                 SetForm(response);
-                _success = _focusSuccess = true;
+                Toasts.Show("Đã cập nhật chính sách bảo lưu hội viên thành công.");
             }
         }
         catch (AuthApiException error)
@@ -94,11 +85,14 @@ public partial class MembershipFreezePolicy : IDisposable
             if (ct.IsCancellationRequested)
                 return;
 
-            _saveError = error.Message;
-            foreach (var field in error.Errors)
-                _messages!.Add(ResolveField(field.Key), field.Value);
-            _editContext!.NotifyValidationStateChanged();
-            FocusErrors();
+            Toasts.ShowError(error.Message);
+            if (error.Errors.Count > 0)
+            {
+                foreach (var field in error.Errors)
+                    _messages!.Add(ResolveField(field.Key), field.Value);
+                _editContext!.NotifyValidationStateChanged();
+                FocusErrors();
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
@@ -130,16 +124,11 @@ public partial class MembershipFreezePolicy : IDisposable
 
     private void ValidateSubmit(object? sender, ValidationRequestedEventArgs args)
     {
-        ClearFeedback();
         _submitted = true;
         Validate();
     }
 
-    private void ValidateChange(object? sender, FieldChangedEventArgs args)
-    {
-        ClearFeedback();
-        Validate();
-    }
+    private void ValidateChange(object? sender, FieldChangedEventArgs args) => Validate();
 
     private void Validate()
     {
@@ -174,12 +163,6 @@ public partial class MembershipFreezePolicy : IDisposable
         unit == MembershipDurationUnit.Month && days is { } count && count % MembershipFreezeDuration.DaysPerMonth == 0
             ? (count / MembershipFreezeDuration.DaysPerMonth, MembershipDurationUnit.Month)
             : (days, MembershipDurationUnit.Day);
-
-    private void ClearFeedback()
-    {
-        _success = false;
-        _saveError = null;
-    }
 
     private void FocusErrors() => _focusError = true;
 

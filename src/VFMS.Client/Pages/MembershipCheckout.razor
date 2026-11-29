@@ -6,6 +6,7 @@
 @using VFMS.Client.Components.Memberships
 @attribute [Authorize(Roles = "Customer,Member")]
 @inject MembershipPlanApiClient Plans
+@inject ToastService Toasts
 @inject IServiceProvider Services
 @implements IDisposable
 
@@ -45,7 +46,7 @@
             </ul>
             <CheckoutVoucherPanel Purchase="purchase" CanManageVoucher="_checkout.CanManageVoucher" IsBusy="_checkout.IsBusy"
                                   IsApplying="_checkout.IsApplying" IsRemoving="_checkout.IsRemoving"
-                                  Error="@_checkout.VoucherError" Notice="@_checkout.VoucherNotice" OnApply="ApplyVoucherAsync" OnRemove="RemoveVoucherAsync" />
+                                  OnApply="ApplyVoucherAsync" OnRemove="RemoveVoucherAsync" />
             @if (purchase.OrderStatus == MembershipPurchaseStatuses.Pending)
             {
                 <div class="rounded-xl border border-[#D8D1CD] bg-[#ECE8E4]/60 p-5 space-y-4">

@@ -12,14 +12,6 @@
     <PageHeader Title="Duyệt yêu cầu bảo lưu"
                 Description="Xem yêu cầu của hội viên và xét duyệt bảo lưu hoặc kết thúc bảo lưu sớm." />
 
-    @if (_notice is not null)
-    {
-        <p role="status" tabindex="-1" @ref="_noticeElement" class="@Ui.Notice">@_notice</p>
-    }
-    @if (_decisionError is not null)
-    {
-        <p role="alert" tabindex="-1" @ref="_decisionErrorElement" class="@Ui.Error">@_decisionError</p>
-    }
     @if (_loadingDetail)
     {
         <p role="status" class="@Ui.Card">Đang tải chi tiết yêu cầu...</p>
@@ -155,7 +147,7 @@
             }
             @if (detail.CanApprove || detail.CanReject)
             {
-                <EditForm @key="_rejectForm" Model="_rejectForm" OnValidSubmit="RejectAsync" OnInvalidSubmit="InvalidReject" novalidate class="border-t border-vfms-border pt-4">
+                <EditForm @key="_rejectForm" Model="_rejectForm" OnValidSubmit="RejectAsync" OnInvalidSubmit="FocusRejectReason" novalidate class="border-t border-vfms-border pt-4">
                     <ContractValidation TRequest="RejectMembershipFreezeRequest" Validator="_rejectValidator" CreateRequest="CreateRejectRequest" @ref="_rejectValidation" />
                     <fieldset disabled="@Busy" aria-busy="@(_working ? "true" : "false")" class="space-y-4">
                         <legend class="sr-only">Xét duyệt yêu cầu</legend>
@@ -163,7 +155,7 @@
                         {
                             <div>
                                 <label for="freeze-rejection-reason" class="block text-sm font-semibold text-vfms-text">Lý do từ chối <span aria-hidden="true" class="text-vfms-primary">*</span></label>
-                                <InputTextArea id="freeze-rejection-reason" class="@(Ui.Field + " resize-none text-base sm:text-sm")" @bind-Value="_rejectForm.Reason" rows="3" maxlength="4000"
+                                <InputTextArea id="freeze-rejection-reason" class="@(Ui.Field + " resize-none text-base sm:text-sm")" @bind-Value="_rejectForm.Reason" @ref="_rejectReasonInput" rows="3" maxlength="4000"
                                                required aria-describedby="freeze-rejection-error" />
                                 <div id="freeze-rejection-error"><ValidationMessage For="@(() => _rejectForm.Reason)" /></div>
                             </div>

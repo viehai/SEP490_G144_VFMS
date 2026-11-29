@@ -34,18 +34,11 @@
                 Chưa thiết lập quyền lợi mặc định. Nhập số lượt bảo lưu cho gói Gym và thời gian áp dụng cho mỗi lượt.
             </p>
         }
-        @if (_success)
-        {
-            <p role="status" tabindex="-1" @ref="_successNotice" class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-                Đã cập nhật chính sách bảo lưu hội viên thành công.
-            </p>
-        }
-
         <EditForm @key="editContext" EditContext="editContext" OnValidSubmit="SaveAsync" OnInvalidSubmit="FocusErrors" novalidate>
-            @if (editContext.GetValidationMessages().Any() || _saveError is not null)
+            @if (editContext.GetValidationMessages().Any())
             {
                 <div role="alert" tabindex="-1" @ref="_errorNotice" class="mb-4 space-y-1 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
-                    <p class="font-semibold">@(_saveError ?? "Vui lòng kiểm tra các giá trị được đánh dấu.")</p>
+                    <p class="font-semibold">Vui lòng kiểm tra các giá trị được đánh dấu.</p>
                     <ValidationSummary />
                 </div>
             }

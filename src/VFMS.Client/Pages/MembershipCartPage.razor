@@ -7,6 +7,7 @@
 @attribute [Authorize(Roles = "Customer,Member")]
 @inject MembershipCart Cart
 @inject MembershipPlanApiClient Plans
+@inject ToastService Toasts
 @inject NavigationManager Navigation
 @implements IDisposable
 
@@ -74,9 +75,9 @@
                     </div>
                     <p class="text-sm text-vfms-text-secondary">Bạn có thể áp dụng mã giảm giá sau khi tạo đơn, trước khi thanh toán.</p>
                 }
-                @if (_error is not null)
+                @if (_validationError is not null)
                 {
-                    <p role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800">@_error</p>
+                    <p role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800">@_validationError</p>
                 }
                 <div class="flex flex-wrap gap-3">
                     @if (_choosingPayment)
@@ -101,7 +102,7 @@
     private string _paymentMethod = MembershipPaymentMethods.VietQr;
     private bool _choosingPayment;
     private bool _submitting;
-    private string? _error;
+    private string? _validationError;
     private ElementReference _paymentField;
     private bool _focusPayment;
     private string Title => _choosingPayment ? "Thanh toán gói tập" : "Giỏ hàng";
@@ -109,7 +110,7 @@
     private async Task SubmitAsync()
     {
         if (_submitting || Cart.Count == 0) return;
-        _error = null;
+        _validationError = null;
         if (!_choosingPayment)
         {
             _choosingPayment = _focusPayment = true;
@@ -126,17 +127,20 @@
             var validation = await Validator.ValidateAsync(request, ct);
             if (!validation.IsValid)
             {
-                _error = validation.Errors[0].ErrorMessage;
+                _validationError = validation.Errors[0].ErrorMessage;
                 return;
             }
 
             var purchase = await Plans.PurchaseAsync(request, ct);
             Cart.Clear();
             if (!ct.IsCancellationRequested)
+            {
+                Toasts.Show("Đã tạo đơn thanh toán.");
                 Navigation.NavigateTo($"/membership-purchases/{Uri.EscapeDataString(purchase.OrderNumber)}");
+            }
         }
-        catch (AuthApiException error) when (!ct.IsCancellationRequested) { _error = error.Message; }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (AuthApiException error) when (!ct.IsCancellationRequested) { Toasts.ShowError(error.Message); }
+        catch (Exception error) when (ct.IsCancellationRequested && error is OperationCanceledException or AuthApiException) { }
         finally { _submitting = false; }
     }
 
@@ -150,7 +154,7 @@
     private void EditCart()
     {
         _choosingPayment = false;
-        _error = null;
+        _validationError = null;
     }
 
     public void Dispose()

@@ -422,7 +422,10 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         var gym = await CreateAsync(buyer, Purchase([new(_basic)], MembershipPaymentMethods.Cash));   // gym plans are unaffected
 
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        Assert.Contains("PLAN_NOT_PURCHASABLE", await refused.Content.ReadAsStringAsync());
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("PLAN_NOT_PURCHASABLE", problem.GetProperty("code").GetString());
+        Assert.Equal("Hiện chưa có lớp Yoga đang mở đăng ký phù hợp với “Yoga”. Vui lòng chọn gói khác hoặc thử lại sau.",
+            problem.GetProperty("detail").GetString());
         Assert.Equal(500_000m, gym.AmountDue);
     }
 
@@ -439,7 +442,12 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         {
             using var refused = await buyer.PostAsJsonAsync(Route, Purchase([new(refusedPlan)], MembershipPaymentMethods.Cash));
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-            Assert.Contains("PLAN_NOT_PURCHASABLE", await refused.Content.ReadAsStringAsync());
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("PLAN_NOT_PURCHASABLE", problem.GetProperty("code").GetString());
+            var expectedMessage = refusedPlan == beginner
+                ? "Hiện chưa có lớp Yoga đang mở đăng ký phù hợp với “Yoga”. Vui lòng chọn gói khác hoặc thử lại sau."
+                : "Một hoặc nhiều gói tập không còn mở bán hoặc chưa có cấu hình thanh toán hợp lệ.";
+            Assert.Equal(expectedMessage, problem.GetProperty("detail").GetString());
         }
         Assert.Equal(600_000m, (await CreateAsync(buyer, Purchase([new(intermediate)], MembershipPaymentMethods.Cash))).AmountDue);
     }

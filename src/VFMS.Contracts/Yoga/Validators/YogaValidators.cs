@@ -150,3 +150,16 @@ public sealed class CancelYogaClassRequestValidator : AbstractValidator<CancelYo
         RuleFor(x => x.Reason).MaximumLength(MaxReasonLength).WithMessage($"Tối đa {MaxReasonLength} ký tự.");
     }
 }
+
+/// <summary>GBR-148: 1–5 stars; the comment is optional and at most 500 characters.</summary>
+public sealed class YogaClassReviewRequestValidator : AbstractValidator<YogaClassReviewRequest>
+{
+    public const int MaxCommentLength = 500;
+
+    public YogaClassReviewRequestValidator()
+    {
+        RuleFor(x => x.Rating).InclusiveBetween(1, 5).WithMessage("Hãy chọn từ 1 đến 5 sao.");
+        RuleFor(x => x.Comment).Must(c => !string.IsNullOrWhiteSpace(c)).WithMessage("Hãy nhập nhận xét.");
+        RuleFor(x => x.Comment).MaximumLength(MaxCommentLength).WithMessage($"Nhận xét tối đa {MaxCommentLength} ký tự.");
+    }
+}
