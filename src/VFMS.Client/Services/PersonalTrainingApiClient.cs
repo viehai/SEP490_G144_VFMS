@@ -9,6 +9,8 @@ namespace VFMS.Client.Services;
 
 public sealed class PersonalTrainingApiClient(HttpClient http, AuthSession session) : IDisposable
 {
+    public string? AvatarSrc(string? path) => AssetUrls.Resolve(http.BaseAddress!, path);
+
     public Task<PTWeeklySlot[]> WeeklyTemplateAsync(string trainer) =>
         Send<PTWeeklySlot[]>(HttpMethod.Get, $"trainers/{Uri.EscapeDataString(trainer)}/weekly-template", anonymous: true);
     public Task<PTSlotInput[]> AvailabilityAsync() => Send<PTSlotInput[]>(HttpMethod.Get, "availability");
@@ -90,6 +92,18 @@ public sealed class PersonalTrainingApiClient(HttpClient http, AuthSession sessi
         Send<PagedResponse<PTFreezeResponse>>(HttpMethod.Get, $"contracts/{contract}/freezes?page={page}");
     public Task<PTFreezeResponse> RequestFreezeAsync(int id, PTFreezeRequest request) =>
         Send<PTFreezeResponse>(HttpMethod.Post, $"contracts/{id}/freezes", request);
+    public async Task<MembershipFreezeDocumentDownload> DownloadFreezeDocumentAsync(int id, CancellationToken ct = default)
+    {
+        var token = await session.GetAccessTokenAsync()
+            ?? throw new AuthApiException("Vui lòng đăng nhập để tiếp tục.", HttpStatusCode.Unauthorized);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"api/pt/freezes/{id}/document");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await AuthApiClient.SendAsync(http, request, async (response, readCt) => new MembershipFreezeDocumentDownload(
+            await response.Content.ReadAsByteArrayAsync(readCt),
+            (response.Content.Headers.ContentDisposition?.FileNameStar ??
+                response.Content.Headers.ContentDisposition?.FileName ?? "document").Trim('"'),
+            response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream"), ct);
+    }
     public Task<PTFreezeProposal> PreviewFreezeRequestAsync(int id, PTFreezeRequest request) =>
         Send<PTFreezeProposal>(HttpMethod.Post, $"contracts/{id}/freezes/preview", request);
     public Task<PTFreezeProposal> FreezeSlotsAsync(int id) =>
@@ -106,12 +120,6 @@ public sealed class PersonalTrainingApiClient(HttpClient http, AuthSession sessi
         Send<PTFreezeChangePreview>(HttpMethod.Get, $"manager/freezes/{id}/change-preview");
     public Task<PTFreezeResponse> DecideFreezeChangeAsync(int id, PTFreezeDecision request) =>
         Send<PTFreezeResponse>(HttpMethod.Post, $"manager/freezes/{id}/change-decision", request);
-    public Task<PTReplacementTrainer[]> ReplacementTrainersAsync(int contract) =>
-        Send<PTReplacementTrainer[]>(HttpMethod.Get, $"contracts/{contract}/replacement-trainers");
-    public Task<PTTrainerChangePreview> PreviewTrainerChangeAsync(int contract, PTTrainerChangeRequest request) =>
-        Send<PTTrainerChangePreview>(HttpMethod.Post, $"contracts/{contract}/trainer-change/preview", request);
-    public Task<PTContractResponse> ChangeTrainerAsync(int contract, PTTrainerChangeRequest request) =>
-        Send<PTContractResponse>(HttpMethod.Post, $"contracts/{contract}/trainer-change", request);
     public Task<PTFreezePreview> PreviewFreezeAsync(int id) =>
         Send<PTFreezePreview>(HttpMethod.Get, $"manager/freezes/{id}/preview");
     public Task<PTFreezeResponse> DecideFreezeAsync(int id, PTFreezeDecision request) =>

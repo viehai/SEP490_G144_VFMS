@@ -35,7 +35,7 @@
                     : session.Status == "PendingFreeze" ? "Buổi đang chờ duyệt bảo lưu: ghi vắng mặt không bị trừ buổi."
                     : "Chọn kết quả điểm danh của buổi tập.")</p>
                 <div class="trainer-row">
-                    <button class="trainer-button trainer-primary" disabled="@(_busy || session.Status == "Completed" && !session.CompletedByCheckIn)" @onclick="() => AttendanceAsync(true)">Hội viên có mặt</button>
+                    <button class="trainer-button trainer-primary" disabled="@(_busy || session.Status == "Completed")" @onclick="() => AttendanceAsync(true)">Hội viên có mặt</button>
                     @if (session.Status != "PendingFreeze")
                     {
                         <button class="trainer-button" disabled="@(_busy || session.Status == "NoShow")" @onclick="() => AttendanceAsync(false)">Hội viên vắng mặt</button>

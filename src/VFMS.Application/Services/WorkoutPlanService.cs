@@ -1,4 +1,4 @@
-using VFMS.Application.Interfaces;
+﻿using VFMS.Application.Interfaces;
 using VFMS.Contracts.Common;
 using VFMS.Contracts.Workout;
 using VFMS.Contracts.Workout.Validators;
@@ -163,12 +163,6 @@ public sealed class WorkoutPlanService : IWorkoutPlanService
             // which the one-active-plan unique index rejects.
             await _repository.SaveChangesAsync(cancellationToken);
             _repository.Add(plan);
-            _repository.Add(AuditedWriter.Notify(userId, null,
-                plan.IsFallback ? "Giáo án chuẩn đã sẵn sàng" : "Giáo án của bạn đã sẵn sàng",
-                plan.IsFallback
-                    ? "Dịch vụ AI đang gián đoạn nên chúng tôi đã chuẩn bị giáo án chuẩn theo mục tiêu của bạn."
-                    : "Giáo án cá nhân của bạn đã được tạo.",
-                nameof(WorkoutPlan), NotificationType.WorkoutPlanGenerated));
             await _repository.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
 

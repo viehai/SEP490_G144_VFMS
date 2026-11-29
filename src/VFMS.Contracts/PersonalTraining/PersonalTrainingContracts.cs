@@ -34,13 +34,13 @@ public sealed record PTBookingPreview(int PackageId, string TrainerId, DateOnly 
 {
     /// <summary>GBR-12: busy dates that were skipped; their sessions moved to the end of the schedule.</summary>
     public IReadOnlyList<PTCalendarSlot> Skipped { get; init; } = [];
-    /// <summary>Dates in the first week that are less than 24 hours away; that weekday starts one week later.</summary>
+    /// <summary>Dates in the first week excluded by the booking notice policy (Vietnam calendar date).</summary>
     public IReadOnlyList<PTCalendarSlot> Deferred { get; init; } = [];
 }
 public sealed record PTCheckoutResponse(int ContractId, string OrderNumber, string Status, decimal AmountDue,
     DateTime ExpiresAt, VietQrPaymentResponse? VietQr, string? InvoiceNumber, DateTime HoldExpiresAt = default,
     IReadOnlyList<CheckoutRefundView>? Refunds = null,
-    DateTime? ProceedBefore = null, bool PayAtCounter = false);
+    bool PayAtCounter = false);
 public sealed record PTProposalRequest(DateOnly Date, TimeOnly StartTime, string Type);
 public sealed record PTProposalResponse(DateOnly Date, TimeOnly StartTime, TimeOnly EndTime,
     string Type, DateTime ExpiresAt);
@@ -96,7 +96,6 @@ public sealed record PTContractResponse(int Id, string TrainerId, string MemberI
     public DateOnly? MakeUpDeadline { get; init; }
     public bool FreezeUsed { get; init; }
     /// <summary>Open one-week window to choose another trainer (GBR-104).</summary>
-    public DateTime? TrainerChangeDeadline { get; init; }
     /// <summary>UC 4.10: the Member already reviewed this contract.</summary>
     public bool HasReview { get; init; }
     /// <summary>UC 4.10: completed and its final session was held, so it can be reviewed once.</summary>
@@ -110,20 +109,19 @@ public sealed record PTContractResponse(int Id, string TrainerId, string MemberI
 public sealed record PTAssignedMember(int ContractId, string MemberId, string FullName, string? AvatarUrl,
     string Email, string Phone, int TotalCredits, int RemainingCredits, DateOnly ExpiresOn, DateOnly? LastTrainedOn);
 /// <summary>
-/// UC 4.8: Moves override the suggested post-freeze slot of a frozen session (same trainer). With a replacement
-/// trainer, ReplacementTemplateIds is that trainer's weekly pattern for all remaining sessions (GBR-105).
+/// UC 4.8: Moves override the suggested post-freeze slot of a frozen session. ReplacementTemplateIds retains its legacy
+/// name for the assigned trainer's weekly pattern; ReplacementTrainerId is accepted only to reject retired transfer requests.
 /// </summary>
 public sealed record PTFreezeRequest(DateOnly StartDate, DateOnly ResumeDate, string Reason,
-    PTEarlyResumeMove[]? Moves = null, string? ReplacementTrainerId = null, int[]? ReplacementTemplateIds = null);
+    PTEarlyResumeMove[]? Moves = null, string? ReplacementTrainerId = null, int[]? ReplacementTemplateIds = null,
+    PTFreezeDocumentUpload? Document = null);
+/// <summary>Evidence file sent with the freeze request (required when submitting; omitted by the schedule preview).</summary>
+public sealed record PTFreezeDocumentUpload(string FileName, string ContentType, byte[] Content);
+public sealed record PTFreezeDocumentInfo(string FileName, string ContentType, long Size);
 /// <summary>Proposed sessions after the freeze; SessionsNeedingSlot lists frozen sessions with no free slot yet.</summary>
 public sealed record PTFreezeProposal(DateOnly ExpiresOn, IReadOnlyList<PTPlannedSession> Sessions,
     IReadOnlyList<int> SessionsNeedingSlot);
 public sealed record PTPlannedSession(int OriginalSessionId, DateOnly Date, TimeOnly StartTime, TimeOnly EndTime, string TrainerId);
-/// <summary>UC 4.13: move the remaining sessions to another trainer with a new weekly pattern from StartDate.</summary>
-public sealed record PTTrainerChangeRequest(string TrainerId, DateOnly StartDate, int[] TemplateIds);
-public sealed record PTTrainerChangePreview(DateOnly ExpiresOn, IReadOnlyList<PTPlannedSession> Sessions,
-    IReadOnlyList<PTPlannedSession> Conflicts);
-public sealed record PTReplacementTrainer(string UserId, int ProfileId, string FullName, string Level, string Specialty);
 public sealed record PTFreezeDecision(bool Approve, string? Reason);
 public sealed record PTFreezeResponse(int Id, int ContractId, string MemberId, string TrainerId, DateOnly StartDate,
     DateOnly ResumeDate, string Status, string? Reason, string? ReviewNote,
@@ -132,6 +130,8 @@ public sealed record PTFreezeResponse(int Id, int ContractId, string MemberId, s
     /// <summary>Freeze policy saved in the contract (UC 4.9).</summary>
     public int MinimumDays { get; init; }
     public int MaximumDays { get; init; }
+    /// <summary>Evidence the Member attached to the request; download it from freezes/{id}/document.</summary>
+    public PTFreezeDocumentInfo? SupportingDocument { get; init; }
     /// <summary>Manager list (UC 4.9 step 2): held post-freeze slots and the replacement trainer, if any.</summary>
     public string? ReplacementTrainerName { get; init; }
     public IReadOnlyList<PTCalendarSlot> ProposedSlots { get; init; } = [];
@@ -155,8 +155,9 @@ public sealed record PTFreezePreview(DateOnly ExpiresOn, IReadOnlyList<PTCalenda
     /// <summary>UC 4.9: sessions outside the freeze window that stay as scheduled.</summary>
     public IReadOnlyList<PTCalendarSlot> Kept { get; init; } = [];
 }
-/// <summary>Free and busy slots of the trainer (or a replacement trainer) from a date, to pick a session's new slot.</summary>
-public sealed record PTFreezeSlotOptionsRequest(DateOnly From, string? TrainerId = null);
+/// <summary>Assigned trainer's slots; an optional pending-freeze/session pair excludes that session's own hold.</summary>
+public sealed record PTFreezeSlotOptionsRequest(DateOnly From, string? TrainerId = null,
+    int? FreezeId = null, int? OriginalSessionId = null);
 /// <summary>One frozen session when a freeze is withdrawn: its original slot, where it is now, and whether it goes back.</summary>
 public sealed record PTWithdrawItem(DateOnly OriginalDate, TimeOnly OriginalStart, DateOnly CurrentDate,
     TimeOnly CurrentStart, bool Restored, string? Reason);

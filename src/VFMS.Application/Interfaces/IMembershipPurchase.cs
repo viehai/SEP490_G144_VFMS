@@ -69,6 +69,7 @@ public interface IMembershipPurchaseRepository
     Task<List<MemberMembership>> LoadOwnedOrderMembershipsAsync(string memberId, int membershipId, CancellationToken ct);
     void Add(Order order);
     void Add(AuditLog audit);
+    void Add(Notification notification);
     Task SaveChangesAsync(CancellationToken ct);
 }
 

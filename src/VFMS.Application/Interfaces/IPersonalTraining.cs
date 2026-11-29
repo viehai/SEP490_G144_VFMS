@@ -30,14 +30,9 @@ public interface IPersonalTrainingRepository : IAuditedRepository
     Task<string?> GetUserNameAsync(string userId, CancellationToken cancellationToken = default);
     Task<int?> GetRoleIdAsync(string roleName, CancellationToken cancellationToken = default);
     Task<ApplicationUserRole?> GetRoleAssignmentAsync(string userId, int roleId, CancellationToken cancellationToken = default);
-    /// <summary>True while the user teaches a Draft or Published Yoga class.</summary>
-    Task<bool> HasActiveYogaAssignmentsAsync(string userId, CancellationToken cancellationToken = default);
     /// <summary>The active profile of a trainer whose Trainer Role is PT.</summary>
     Task<TrainerProfile?> GetPTProfileAsync(string trainerUserId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TrainerProfile>> GetNotAcceptingProfilesAsync(CancellationToken cancellationToken = default);
-    /// <summary>GBR-105: active PTs of the gym and level who accept new members and teach no Yoga class.</summary>
-    Task<IReadOnlyList<PTReplacementTrainer>> GetReplacementTrainersAsync(int gymId, TrainerLevel? level, string excludingTrainerId,
-        CancellationToken cancellationToken = default);
 
     // ── Schedule ─────────────────────────────────────────────────
     /// <summary>The trainer's published weekly slots.</summary>
@@ -116,7 +111,6 @@ public interface IPersonalTrainingRepository : IAuditedRepository
 public interface IPersonalTrainingService
 {
     Task<Result<IReadOnlyList<PTWeeklySlot>>> WeeklyTemplate(string trainerId, CancellationToken ct);
-    Task<Result<IReadOnlyList<PTCalendarSlot>>> Calendar(string trainerId, DateOnly from, CancellationToken ct);
     Task<Result<IReadOnlyList<PTSlotInput>>> Template(string actor, CancellationToken ct);
     Task<Result<PTOperatingHours>> OperatingHours(string actor, CancellationToken ct);
     Task<Result<bool>> Publish(string actor, PTPublishRequest request, CancellationToken ct);
@@ -136,6 +130,7 @@ public interface IPersonalTrainingService
     Task<Result<PagedResponse<PTFreezeResponse>>> FreezePage(string actor, bool managerView, bool processed, int page, int? contractId, CancellationToken ct);
     Task<Result<PTFreezeProposal>> PreviewFreezeRequest(string actor, int id, PTFreezeRequest input, CancellationToken ct);
     Task<Result<PTFreezeResponse>> RequestFreeze(string actor, int id, PTFreezeRequest input, CancellationToken ct);
+    Task<Result<MembershipFreezeDocumentContent>> FreezeDocument(string actor, int id, CancellationToken ct);
     Task<Result<PTFreezePreview>> PreviewFreeze(string actor, int id, CancellationToken ct);
     Task<Result<PTFreezeResponse>> DecideFreeze(string actor, int id, PTFreezeDecision input, CancellationToken ct);
     /// <summary>Sends a withdraw request; the Manager decides (see NewScope.txt).</summary>
@@ -166,9 +161,6 @@ public interface IPersonalTrainingService
     Task<Result<PTSessionResponse>> DecideDispute(string actor, int id, PTAttendanceDisputeDecision request, CancellationToken ct);
     Task<Result<PTSessionResponse>> Note(string actor, int id, PTNoteRequest request, CancellationToken ct);
     Task<Result<int>> Review(string actor, int id, PTReviewRequest request, CancellationToken ct);
-    Task<Result<IReadOnlyList<PTReplacementTrainer>>> ReplacementTrainers(string actor, int contractId, CancellationToken ct);
-    Task<Result<PTTrainerChangePreview>> PreviewTrainerChange(string actor, int contractId, PTTrainerChangeRequest request, CancellationToken ct);
-    Task<Result<PTContractResponse>> ChangeTrainer(string actor, int contractId, PTTrainerChangeRequest request, CancellationToken ct);
 
     // Background jobs (PersonalTrainingWorker)
     Task<Result<int>> RemindPendingFreezes(CancellationToken ct);

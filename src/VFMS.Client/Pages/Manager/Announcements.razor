@@ -1,0 +1,230 @@
+@page "/manager/announcements"
+@layout ManagerAdminLayout
+@using Microsoft.AspNetCore.Authorization
+@using VFMS.Client.Components.Announcements
+@using VFMS.Client.Components.Operations
+@using VFMS.Contracts.Announcements
+@attribute [Authorize(Roles = "Manager,Admin")]
+@inject VfmsApiClient Api
+@inject ToastService Toast
+@implements IDisposable
+
+<PageTitle>Quản lý thông báo chung | Victor Fitness</PageTitle>
+
+<div class="workspace-page space-y-6">
+    <header class="flex flex-wrap items-end justify-between gap-4 border-b border-vfms-border pb-5">
+        <div>
+            <p class="mb-2 text-xs font-bold tracking-wider text-vfms-primary">VFMS / TRUYỀN THÔNG</p>
+            <h1 class="text-3xl font-extrabold tracking-tight text-vfms-text">Quản lý thông báo chung<span class="text-vfms-primary">.</span></h1>
+            <p class="mt-2 text-sm text-vfms-text-secondary">Đăng tin cho khách, hội viên hoặc nhân viên. Tối đa @AnnouncementText.MaxPinned tin ghim, hạn hiển thị tối đa @AnnouncementText.MaxLifetimeDays ngày.</p>
+        </div>
+        <button type="button" class="@Ui.PrimaryButton" disabled="@Busy" @onclick="StartCreate">Tạo thông báo</button>
+    </header>
+
+    @if (_error is not null)
+    {
+        <div role="alert" class="@Ui.Error space-y-3">
+            <p>@_error</p>
+            <button type="button" class="@Ui.Button" disabled="@Busy" @onclick="LoadAsync">Tải lại danh sách</button>
+        </div>
+    }
+
+    @if (_form is not null)
+    {
+        <section class="@Ui.Card" aria-labelledby="announcement-form-title">
+            <h2 id="announcement-form-title" tabindex="-1" @ref="_formTitle" class="text-lg font-bold text-vfms-text">@(_editingId is null ? "Tạo thông báo" : "Sửa thông báo")</h2>
+            <p class="mt-1 text-xs text-vfms-text-secondary">Nội dung là văn bản thuần. Ngày hết hạn tính đến hết ngày theo giờ Việt Nam.</p>
+            @if (_formError is not null)
+            {
+                <p role="alert" class="@Ui.Error mt-4">@_formError</p>
+            }
+            <EditForm Model="_form" OnValidSubmit="SaveAsync" novalidate>
+                <fieldset disabled="@_working" aria-busy="@(_working ? "true" : "false")" class="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
+                    <legend class="sr-only">Nội dung thông báo</legend>
+                    <label class="@Ui.Label sm:col-span-2" for="ann-title">Tiêu đề <span aria-hidden="true" class="text-vfms-primary">*</span>
+                        <InputText id="ann-title" class="@Ui.Field" @bind-Value="_form.Title" maxlength="256" required />
+                    </label>
+                    <label class="@Ui.Label sm:col-span-2" for="ann-content">Nội dung <span aria-hidden="true" class="text-vfms-primary">*</span>
+                        <InputTextArea id="ann-content" class="@Ui.Field" rows="6" @bind-Value="_form.Content" maxlength="8000" required />
+                    </label>
+                    <label class="@Ui.Label" for="ann-category">Danh mục <span aria-hidden="true" class="text-vfms-primary">*</span>
+                        <InputSelect id="ann-category" class="@Ui.Field" @bind-Value="_form.Category">
+                            @foreach (var category in Enum.GetValues<AnnouncementCategoryDto>())
+                            {
+                                <option value="@category">@AnnouncementText.Category(category.ToString())</option>
+                            }
+                        </InputSelect>
+                    </label>
+                    <label class="@Ui.Label" for="ann-audience">Đối tượng nhận <span aria-hidden="true" class="text-vfms-primary">*</span>
+                        <InputSelect id="ann-audience" class="@Ui.Field" @bind-Value="_form.Audience">
+                            @foreach (var audience in Enum.GetValues<AnnouncementAudienceDto>())
+                            {
+                                <option value="@audience">@AnnouncementText.Audience(audience.ToString())</option>
+                            }
+                        </InputSelect>
+                    </label>
+                    <label class="@Ui.Label" for="ann-expiry">Ngày hết hạn <span aria-hidden="true" class="text-vfms-primary">*</span>
+                        <input id="ann-expiry" type="date" class="@Ui.Field" @bind="_form.ExpiryDate" min="@AnnouncementText.Today().ToString("yyyy-MM-dd")" max="@AnnouncementText.Today().AddDays(AnnouncementText.MaxLifetimeDays).ToString("yyyy-MM-dd")" required />
+                    </label>
+                    <label class="@Ui.Label" for="ann-image">Liên kết ảnh (HTTPS, không bắt buộc)
+                        <InputText id="ann-image" class="@Ui.Field" @bind-Value="_form.ImageUrl" maxlength="512" inputmode="url" autocomplete="off" />
+                    </label>
+                    <label class="flex min-h-[44px] items-center gap-2 text-sm font-semibold text-vfms-text sm:col-span-2" for="ann-pinned">
+                        <InputCheckbox id="ann-pinned" @bind-Value="_form.Pinned" class="h-4 w-4" />
+                        Ghim lên đầu trang tin tức
+                    </label>
+                    <div class="flex flex-wrap gap-3 sm:col-span-2">
+                        <button type="submit" class="@Ui.PrimaryButton">@(_editingId is null ? "Đăng thông báo" : "Lưu thay đổi")</button>
+                        <button type="button" class="@Ui.Button" @onclick="CancelForm">Hủy</button>
+                    </div>
+                </fieldset>
+            </EditForm>
+        </section>
+    }
+
+    <section class="@Ui.ListCard" aria-labelledby="announcement-list-title" aria-busy="@(Busy ? "true" : "false")">
+        <div class="@Ui.ListHeader flex flex-wrap items-center justify-between gap-3">
+            <h2 id="announcement-list-title" class="text-sm font-bold text-vfms-text">Danh sách thông báo</h2>
+            <label class="text-xs font-semibold text-vfms-text" for="ann-status-filter">Trạng thái
+                <select id="ann-status-filter" class="@Ui.Field" @bind="_statusFilter">
+                    <option value="">Tất cả</option>
+                    <option value="Published">Đang hiển thị</option>
+                    <option value="Expired">Hết hạn</option>
+                    <option value="Archived">Đã lưu trữ</option>
+                </select>
+            </label>
+        </div>
+        @if (_loading && _items is null)
+        {
+            <p role="status" class="px-5 py-8 text-center text-sm text-vfms-text-secondary">Đang tải dữ liệu...</p>
+        }
+        else if (Rows.Count == 0)
+        {
+            <p role="status" class="px-5 py-8 text-center text-sm text-vfms-text-secondary">Không có thông báo phù hợp.</p>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[760px] text-left text-sm">
+                    <caption class="sr-only">Danh sách thông báo chung</caption>
+                    <thead class="border-b border-vfms-border text-xs text-vfms-text-secondary">
+                        <tr>
+                            <th scope="col" class="px-5 py-3">Tiêu đề</th>
+                            <th scope="col" class="px-3 py-3">Đối tượng</th>
+                            <th scope="col" class="px-3 py-3">Trạng thái</th>
+                            <th scope="col" class="px-3 py-3">Ghim</th>
+                            <th scope="col" class="px-3 py-3">Hết hạn</th>
+                            <th scope="col" class="px-5 py-3 text-right">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Rows)
+                        {
+                            <tr class="border-b border-vfms-border last:border-0" @key="row.Id">
+                                <td class="px-5 py-3"><span class="font-semibold text-vfms-text">@row.Title</span><span class="block text-xs text-vfms-text-secondary">@AnnouncementText.Category(row.Category)</span></td>
+                                <td class="px-3 py-3">@AnnouncementText.Audience(row.TargetAudience)</td>
+                                <td class="px-3 py-3">@AnnouncementText.Status(row.Status)</td>
+                                <td class="px-3 py-3">@(row.IsPinned ? "Có" : "Không")</td>
+                                <td class="px-3 py-3">@AnnouncementText.Date(row.ExpiresAt)</td>
+                                <td class="px-5 py-3">
+                                    <div class="flex flex-wrap justify-end gap-2">
+                                        <button type="button" class="@Ui.Button min-h-[44px]" disabled="@(Busy || row.Status != "Published")" @onclick="() => StartEdit(row)" aria-label="@($"Sửa thông báo {row.Title}")">Sửa</button>
+                                        <button type="button" class="@Ui.DangerButton min-h-[44px]" disabled="@(Busy || row.Status == "Archived")" @onclick="() => ArchiveAsync(row)" aria-label="@($"Lưu trữ thông báo {row.Title}")">Lưu trữ</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private IReadOnlyList<AnnouncementResponse>? _items;
+    private AnnouncementForm? _form;
+    private int? _editingId;
+    private bool _loading, _working, _focusForm;
+    private string? _error, _formError;
+    private string _statusFilter = string.Empty;
+    private ElementReference _formTitle;
+    private bool Busy => _loading || _working;
+    private IReadOnlyList<AnnouncementResponse> Rows =>
+        (_items ?? []).Where(a => _statusFilter.Length == 0 || a.Status == _statusFilter).ToArray();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusForm) { _focusForm = false; await _formTitle.FocusAsync(); }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_loading) return;
+        _loading = true;
+        _error = null;
+        try { _items = await Api.GetAsync<List<AnnouncementResponse>>("api/manager/announcements", _lifetime.Token); }
+        catch (ApiException ex) { _error = ex.Message; }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _loading = false; }
+    }
+
+    private void StartCreate()
+    {
+        _form = new() { ExpiryDate = AnnouncementText.Today().AddDays(14) };
+        _editingId = null;
+        _formError = null;
+        _focusForm = true;
+    }
+
+    private void StartEdit(AnnouncementResponse row)
+    {
+        _form = AnnouncementForm.From(row);
+        _editingId = row.Id;
+        _formError = null;
+        _focusForm = true;
+    }
+
+    private void CancelForm() { _form = null; _editingId = null; _formError = null; }
+
+    private async Task SaveAsync()
+    {
+        if (_working || _form is null) return;
+        _working = true;
+        _formError = null;
+        try
+        {
+            var body = _form.ToRequest();
+            if (_editingId is { } id) await Api.PutAsync<AnnouncementResponse>($"api/manager/announcements/{id}", body, _lifetime.Token);
+            else await Api.PostAsync<AnnouncementResponse>("api/manager/announcements", body, _lifetime.Token);
+            Toast.Show(_editingId is null ? "Đã đăng thông báo và gửi đến đối tượng nhận." : "Đã cập nhật thông báo.");
+            CancelForm();
+            _loading = false;
+            await LoadAsync();
+        }
+        catch (ApiException ex) { _formError = ex.Message; }   // includes the pin limit: unpin an older item or publish without pinning
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _working = false; }
+    }
+
+    private async Task ArchiveAsync(AnnouncementResponse row)
+    {
+        if (Busy) return;
+        _working = true;
+        try
+        {
+            await Api.PostAsync<AnnouncementResponse>($"api/manager/announcements/{row.Id}/archive", cancellationToken: _lifetime.Token);
+            Toast.Show("Đã lưu trữ thông báo.");
+            _loading = false;
+            await LoadAsync();
+        }
+        catch (ApiException ex) { Toast.ShowError(ex.Message); }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _working = false; }
+    }
+
+    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+}

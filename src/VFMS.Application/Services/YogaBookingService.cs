@@ -119,6 +119,11 @@ public sealed class YogaBookingService : IYogaBookingService
             myWaitlistEntry.WaitlistStatus = YogaWaitlistStatus.Promoted;   // a waiting member who booked a free seat leaves the queue
         if (confirmed.Count + 1 >= yogaClass.MaxParticipants)
             yogaClass.ClassStatus = YogaClassStatus.Full;   // GBR-80
+        // GBR-21: booking confirmations are in-app only.
+        var notice = AuditedWriter.Notify(memberUserId, null, "Đặt lớp yoga thành công",
+            $"Bạn đã đặt lớp {yogaClass.ClassName}, thảm số {mat}.", nameof(YogaClass), NotificationType.YogaBookingConfirmed);
+        notice.EntityId = yogaClass.Id;
+        _repository.Add(notice);
         await _repository.SaveChangesAsync(cancellationToken);
         return Result<YogaBookingResponse>.Success(new YogaBookingResponse(
             booking.Id, yogaClass.Id, yogaClass.ClassName, "Confirmed", mat, null, "Đặt lớp yoga thành công."), 201);   // MSG-04

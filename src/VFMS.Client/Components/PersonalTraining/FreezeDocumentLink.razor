@@ -1,0 +1,31 @@
+@inject PersonalTrainingApiClient Api
+@inject IJSRuntime JS
+@inject ToastService Toasts
+@using VFMS.Contracts.PersonalTraining
+
+@if (Document is { } document)
+{
+    <p class="trainer-copy">Minh chứng: <button type="button" class="trainer-link" disabled="@_busy" @onclick="DownloadAsync">@document.FileName</button>
+        <span class="trainer-muted">(@((document.Size / 1024d).ToString("0.#")) KiB)</span></p>
+}
+
+@code {
+    [Parameter] public int FreezeId { get; set; }
+    [Parameter] public PTFreezeDocumentInfo? Document { get; set; }
+    private bool _busy;
+
+    private async Task DownloadAsync()
+    {
+        _busy = true;
+        try
+        {
+            var file = await Api.DownloadFreezeDocumentAsync(FreezeId);
+            using var stream = new MemoryStream(file.Content);
+            using var reference = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("vfmsFreezeDocuments.download", file.FileName, file.ContentType, reference);
+        }
+        catch (AuthApiException ex) { Toasts.ShowError(ex.Message); }
+        catch (JSException) { Toasts.ShowError("Không mở được tài liệu trong trình duyệt. Vui lòng thử lại."); }
+        finally { _busy = false; }
+    }
+}

@@ -412,6 +412,8 @@ public sealed class MembershipVoucherTests
             Task.FromResult(Order.OrderStatus == OrderStatus.Pending && Order.PaymentTransaction!.PaymentStatus == PaymentStatus.Pending &&
                 Order.CreatedAt <= (Order.Channel == OrderChannel.Online ? onlineCutoff : cashCutoff) ? new List<Order> { Order } : []);
         public void Add(AuditLog audit) => Audits.Add(audit);
+        public List<Notification> Notices { get; } = [];
+        public void Add(Notification notification) => Notices.Add(notification);
         public void Add(Order order) => throw new NotSupportedException();
         public Task<List<Package>> LoadPlansAsync(int[] ids, CancellationToken ct) => throw new NotSupportedException();
         public Task<FreezePolicy?> GetPurchaseFreezePolicyAsync(CancellationToken ct) => Task.FromResult<FreezePolicy?>(new() { DefaultFreezeAllowanceDays = 20, DefaultMaxFreezeCount = 1, MinFreezeDaysPerRequest = 1, DefaultMaxFreezeDays = 90 });

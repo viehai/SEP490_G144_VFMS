@@ -121,7 +121,7 @@ public sealed partial class YogaPersistenceTests
         Assert.Equal([YogaWaitlistStatus.Promoted, YogaWaitlistStatus.Waiting],
             await db.YogaWaitlists.AsNoTracking().OrderBy(w => w.Position).Select(w => w.WaitlistStatus).ToListAsync());
         Assert.Equal(YogaClassStatus.Full, await ClassStatusAsync(db));
-        Assert.Equal("b2", (await db.Notifications.AsNoTracking().SingleAsync()).RecipientUserId);
+        Assert.Equal("b2", (await db.Notifications.AsNoTracking().SingleAsync(n => n.Title == "Bạn đã có chỗ trong lớp yoga")).RecipientUserId);
     }
 
     [Fact]
@@ -186,6 +186,6 @@ public sealed partial class YogaPersistenceTests
 
         Assert.Null((await db.YogaWaitlists.AsNoTracking().SingleAsync(w => w.MemberUserId == "e2")).NotifiedAt);
         Assert.NotNull((await db.YogaWaitlists.AsNoTracking().SingleAsync(w => w.MemberUserId == "b3")).NotifiedAt);
-        Assert.Equal("b3", (await db.Notifications.AsNoTracking().SingleAsync()).RecipientUserId);
+        Assert.Equal("b3", (await db.Notifications.AsNoTracking().SingleAsync(n => n.Title == "Bạn đã có chỗ trong lớp yoga")).RecipientUserId);
     }
 }

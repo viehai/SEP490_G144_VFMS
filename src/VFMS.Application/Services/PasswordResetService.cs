@@ -75,9 +75,22 @@ public sealed class PasswordResetService(
         var newPasswordHash = passwordHasher.Hash(request.NewPassword);
         var changed = await repository.TryResetAsync(user.UserId, tokenHash, user.PasswordHash,
             newPasswordHash, clock.GetUtcNow().UtcDateTime, cancellationToken);
-        return changed
-            ? Result<PasswordResetResponse>.Success(new("Password reset successfully. Please log in with your new password."))
-            : InvalidToken();
+        if (!changed) return InvalidToken();
+        await TrySendSecurityEmailAsync(user.Email, cancellationToken);
+        return Result<PasswordResetResponse>.Success(new("Password reset successfully. Please log in with your new password."));
+    }
+
+    // GBR-21: a security alert goes out by email as well as in-app. The password is already changed, so delivery is best effort.
+    private async Task TrySendSecurityEmailAsync(string email, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await emailService.SendAsync(email, "VICTOR FITNESS - Mật khẩu đã được đặt lại",
+                "Mật khẩu tài khoản Victor Fitness của bạn vừa được đặt lại.\nNếu không phải bạn, hãy liên hệ phòng tập ngay.", cancellationToken);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+        }
     }
 
     private static string Fingerprint(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));

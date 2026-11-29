@@ -19,11 +19,6 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
 
     private async Task<IActionResult> Reply<T>(Task<Result<T>> result) => this.ToActionResult(await result);
 
-    [HttpGet("trainers/{trainerId}/calendar")]
-    [AllowAnonymous]
-    public Task<IActionResult> Calendar(string trainerId, [FromQuery, BindRequired] DateOnly from, CancellationToken ct) =>
-        Reply(service.Calendar(trainerId, from, ct));
-
     [HttpGet("trainers/{trainerId}/weekly-template")]
     [AllowAnonymous]
     public Task<IActionResult> WeeklyTemplate(string trainerId, CancellationToken ct) =>
@@ -189,6 +184,18 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
     public Task<IActionResult> RequestFreeze(int id, PTFreezeRequest request, CancellationToken ct) =>
         AsUser(actor => service.RequestFreeze(actor, id, request, ct));
 
+    [HttpGet("freezes/{id:int}/document")]
+    [Authorize(Roles = "Customer,Member,Manager")]
+    public async Task<IActionResult> FreezeDocument(int id, CancellationToken ct)
+    {
+        if (User.GetUserId() is not { } actor)
+            return Unauthorized();
+        var result = await service.FreezeDocument(actor, id, ct);
+        return result.IsSuccess
+            ? File(result.Data!.Content, result.Data.Document.ContentType, result.Data.Document.FileName)
+            : this.ToActionResult(result);
+    }
+
     [HttpPost("contracts/{id:int}/freezes/preview")]
     [Authorize(Roles = "Customer,Member")]
     public Task<IActionResult> PreviewFreezeRequest(int id, PTFreezeRequest request, CancellationToken ct) =>
@@ -208,21 +215,6 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
     [Authorize(Roles = "Customer,Member")]
     public Task<IActionResult> ChangeFreezeSlots(int id, PTFreezeSlotChange request, CancellationToken ct) =>
         AsUser(actor => service.ChangeFreezeSlots(actor, id, request, ct));
-
-    [HttpGet("contracts/{id:int}/replacement-trainers")]
-    [Authorize(Roles = "Customer,Member")]
-    public Task<IActionResult> ReplacementTrainers(int id, CancellationToken ct) =>
-        AsUser(actor => service.ReplacementTrainers(actor, id, ct));
-
-    [HttpPost("contracts/{id:int}/trainer-change/preview")]
-    [Authorize(Roles = "Customer,Member")]
-    public Task<IActionResult> PreviewTrainerChange(int id, PTTrainerChangeRequest request, CancellationToken ct) =>
-        AsUser(actor => service.PreviewTrainerChange(actor, id, request, ct));
-
-    [HttpPost("contracts/{id:int}/trainer-change")]
-    [Authorize(Roles = "Customer,Member")]
-    public Task<IActionResult> ChangeTrainer(int id, PTTrainerChangeRequest request, CancellationToken ct) =>
-        AsUser(actor => service.ChangeTrainer(actor, id, request, ct));
 
     [HttpPost("contracts/{id:int}/freeze-slot-options")]
     [Authorize(Roles = "Customer,Member")]

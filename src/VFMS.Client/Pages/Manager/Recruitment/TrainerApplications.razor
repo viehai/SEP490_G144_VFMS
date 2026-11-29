@@ -22,6 +22,7 @@
             <label>Loại hồ sơ<select class="trainer-input" @bind="_type"><option value="">Tất cả</option><option value="Recruitment">Tuyển dụng</option><option value="ProfileUpdate">Cập nhật chứng chỉ</option></select></label>
             <label>Trạng thái<select class="trainer-input" @bind="_status"><option value="">Tất cả</option><option value="Pending">Chờ duyệt</option><option value="Interviewing">Đang phỏng vấn</option><option value="Hired">Đã tuyển</option><option value="Approved">Đã duyệt</option><option value="Rejected">Từ chối</option></select></label>
             <label>Vị trí<select class="trainer-input" @bind="_trainerRole"><option value="">Tất cả</option><option value="PT">PT</option><option value="Yoga">Yoga</option></select></label>
+            <label>Tên ứng viên<input class="trainer-input" maxlength="200" placeholder="Nhập tên" @bind="_name" /></label>
             <label>Mã theo dõi<input class="trainer-input" maxlength="64" placeholder="TR-…" @bind="_trackingCode" /></label>
             <label>Từ ngày<input type="date" class="trainer-input" @bind="_from" /></label>
             <label>Đến ngày<input type="date" class="trainer-input" @bind="_to" /></label>
@@ -115,7 +116,14 @@
                         <Pager PageSize="10" Page="_attemptPage" TotalCount="attempts.Count" Noun="lần nộp" Disabled="Busy" OnPage="page => _attemptPage = page" />
                     }
                 </div>
-                @if (!string.IsNullOrWhiteSpace(app.InterviewNote)) { <div><h3>Ghi chú phỏng vấn</h3><p class="trainer-copy">@app.InterviewNote</p></div> }
+                @if (!string.IsNullOrWhiteSpace(app.InterviewNote))
+                {
+                    <div>
+                        <h3>Ghi chú phỏng vấn</h3>
+                        @if (app.InterviewedAt is { } interviewedAt) { <p class="trainer-muted">Phỏng vấn lúc @PTDisplay.LocalTime(interviewedAt)</p> }
+                        <p class="trainer-copy">@app.InterviewNote</p>
+                    </div>
+                }
                 @if (!string.IsNullOrWhiteSpace(app.ReviewNote)) { <div><h3>Ghi chú quyết định</h3><p class="trainer-copy">@app.ReviewNote</p></div> }
                 @if (app.AccountMatch is { Status: "Ambiguous", Matches: { Count: > 0 } matches })
                 {
@@ -160,10 +168,6 @@
                                     {
                                         <p class="trainer-feedback trainer-error" role="alert">@blocked</p>
                                     }
-                                    @if (chosen.MemberServicesUntil is { } until)
-                                    {
-                                        <p class="trainer-feedback" role="status">Tài khoản còn gói Gym hoặc tủ đồ đến @until.ToString("dd/MM/yyyy"); sau khi tuyển sẽ không dùng được với tư cách hội viên.</p>
-                                    }
                                 }
                                 else if (app.AccountMatch is { Status: "Matched" } match)
                                 {
@@ -175,10 +179,6 @@
                                     @if (AccountMatchError(app) is { } blocked)
                                     {
                                         <p class="trainer-feedback trainer-error" role="alert">@blocked</p>
-                                    }
-                                    @if (match.MemberServicesUntil is { } until)
-                                    {
-                                        <p class="trainer-feedback" role="status">Tài khoản còn gói Gym hoặc tủ đồ đến @until.ToString("dd/MM/yyyy"); sau khi tuyển sẽ không dùng được với tư cách hội viên.</p>
                                     }
                                 }
                                 else if (app.AccountMatch?.Status == "None")
@@ -195,7 +195,7 @@
                         </fieldset>
                     </form>
                 }
-                else if (app is { ApplicationType: "Recruitment", Status: "Hired" })
+                else if (app.CanResendSetup)
                 {
                     <button type="button" class="trainer-button" disabled="@Busy" @onclick="ResendAsync">Gửi lại email thiết lập</button>
                 }
@@ -208,7 +208,7 @@
     private PagedResponse<TrainerApplicationResponse>? _list;
     private TrainerApplicationResponse? _selected;
     private TrainerApplicationFilter _filter = new();
-    private string _type = "", _status = "", _trainerRole = "", _trackingCode = "", _action = "", _note = "", _level = "Junior";
+    private string _type = "", _status = "", _trainerRole = "", _trackingCode = "", _name = "", _action = "", _note = "", _level = "Junior";
     private DateOnly? _from, _to;
     private bool _loading, _opening, _saving;
     private TrainerRecruitmentStatus? _recruitmentStatus;
@@ -246,7 +246,7 @@
         }
         _filter = new(_status, _trainerRole,
             _from?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7),
-            _to?.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc).AddHours(-7), ApplicationType: _type, TrackingCode: _trackingCode.Trim());
+            _to?.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc).AddHours(-7), ApplicationType: _type, TrackingCode: _trackingCode.Trim(), Name: _name.Trim());
         return LoadAsync(1);
     }
 
@@ -286,7 +286,7 @@
             return;
         }
         var account = app.AccountMatch?.Status == "Ambiguous" ? _chosenAccount : app.AccountMatch?.UserId;
-        var request = new ReviewTrainerApplicationRequest(_action, _note.Trim(), hire ? _level : null,
+        var request = new ReviewTrainerApplicationRequest(_action, _action == "Interview" ? _note : _note.Trim(), hire ? _level : null,
             hire ? account : null);
         if (!new ReviewTrainerApplicationValidator().Validate(request).IsValid)
         {

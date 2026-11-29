@@ -51,6 +51,11 @@ public sealed class CompetitionRepository : AuditedRepositoryBase, ICompetitionR
         Context.CompetitionJoins.CountAsync(
             j => j.CompetitionId == competitionId && j.Status != CompetitionJoinStatus.Disqualified, cancellationToken);
 
+    public async Task<IReadOnlyList<string>> GetParticipantUserIdsAsync(int competitionId, CancellationToken cancellationToken = default) =>
+        await Context.CompetitionJoins
+            .Where(j => j.CompetitionId == competitionId && j.Status != CompetitionJoinStatus.Disqualified)
+            .Select(j => j.MemberUserId).Distinct().ToListAsync(cancellationToken);
+
     // ── Participants ─────────────────────────────────────────────
 
     public async Task<(IReadOnlyList<CompetitionJoin> Items, int TotalCount)> SearchParticipantsAsync(

@@ -78,6 +78,31 @@ public sealed class CompetitionApiTests
     }
 
     [Fact]
+    public async Task CompetitionLifecycleSendsInAppNotificationsToTheRightMembers()
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        await SeedGymAsync(app);
+        var manager = await SeedUserAsync(app, "Manager Notice", "manager.notice@example.com", "Manager");
+        var joined = await SeedUserAsync(app, "Member Joined", "member.joined@example.com", "Member");
+        var other = await SeedUserAsync(app, "Member Other", "member.other@example.com", "Member");
+
+        var created = await CreateCompetitionAsync(client, manager, "Notice Cup",
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), DateTime.UtcNow.AddDays(2), DateTime.UtcNow.AddDays(3));
+        var id = await ReadIdAsync(created);
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync(client, $"/api/competitions/{id}/publish", manager)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(client, $"/api/competitions/{id}/register", joined)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync(client, $"/api/competitions/{id}/cancel", manager)).StatusCode);
+
+        var db = app.Services.GetRequiredService<VfmsDbContext>();
+        var titles = (await db.Notifications.AsNoTracking().ToListAsync())
+            .GroupBy(n => n.RecipientUserId).ToDictionary(g => g.Key, g => g.Select(n => n.Title).ToArray());
+        Assert.Equal(["Cuộc thi mới", "Đăng ký cuộc thi thành công", "Cuộc thi đã bị hủy"], titles[joined.UserId]);
+        Assert.Equal(["Cuộc thi mới"], titles[other.UserId]);
+        Assert.False(titles.ContainsKey(manager.UserId));
+    }
+
+    [Fact]
     public async Task RegistrationIsRejectedWhenTheCompetitionIsFull()
     {
         await using var app = await StartAsync();

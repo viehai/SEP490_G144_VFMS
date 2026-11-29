@@ -10,15 +10,15 @@ namespace VFMS.Application.Services;
 public sealed partial class LockerService
 {
     public Task<Result<LockerCheckout>> Rent(string actor, LockerRentalRequest input, CancellationToken ct) =>
-        StartRental(actor, actor, input.LockerId, input.PolicyId, PaymentMethod.VietQR, OrderChannel.Online, ct);
+        StartRental(actor, actor, input.LockerId, input.PolicyId, PaymentMethod.VietQR, OrderChannel.Online, ct, input.ChooseAtCheckout);
 
     public Task<Result<LockerCheckout>> CounterRent(string actor, CounterLockerRentalRequest input, CancellationToken ct) =>
         ParseCollection(input.PaymentMethod) is { } method
-            ? StartRental(actor, input.MemberId, input.LockerId, input.PolicyId, method, OrderChannel.Counter, ct)
+            ? StartRental(actor, input.MemberId, input.LockerId, input.PolicyId, method, OrderChannel.Counter, ct, input.ChooseAtCheckout)
             : Task.FromResult(Invalid<LockerCheckout>("Chọn Cash hoặc VietQR."));
 
     private Task<Result<LockerCheckout>> StartRental(string actor, string memberId, int lockerId, int policyId,
-        PaymentMethod method, OrderChannel channel, CancellationToken ct) => Write(async () =>
+        PaymentMethod method, OrderChannel channel, CancellationToken ct, bool chooseAtCheckout = false) => Write(async () =>
     {
         var user = await Actor(actor, channel == OrderChannel.Online ? UserRole.Member : UserRole.Staff, ct);
         if (user is null)
@@ -58,16 +58,18 @@ public sealed partial class LockerService
             ContractNumber = $"LKR-{Guid.NewGuid():N}",
             StartDate = LocalDate(now),
             EndDate = LocalDate(now),
-            ContractStatus = LockerContractStatus.PendingPayment,
-            RentalTypeSnapshot = policy.RentalType,
-            RentalPrice = policy.RentalType == RentalType.Daily ? 0 : policy.RentalPrice,
-            DepositAmount = policy.DepositAmount,
-            OverdueDailyFeeSnapshot = policy.OverdueDailyFee
+            ContractStatus = LockerContractStatus.PendingPayment
         };
         var charge = BuildCharge(rental, LockerPaymentPurpose.Rental, method, channel,
             rental.RentalPrice + rental.DepositAmount, now);
-        var qr = Qr(charge);
-        if (method == PaymentMethod.VietQR && qr is null)
+        charge.PaymentStartedAt = channel == OrderChannel.Counter && !chooseAtCheckout ? now : null;
+        if (chooseAtCheckout)
+        {
+            charge.HoldExpiresAt = now.Add(HoldWindow);
+            charge.GatewayName = PendingGateway;
+        }
+        var qr = chooseAtCheckout ? null : Qr(charge);
+        if (!chooseAtCheckout && method == PaymentMethod.VietQR && qr is null)
             return PaymentUnavailable();
         locker.LockerStatus = LockerStatus.Reserved;
         repo.Add(charge);
@@ -81,9 +83,6 @@ public sealed partial class LockerService
     private static bool NeedsProceed(PaymentTransaction charge) =>
         charge.LockerPurpose == LockerPaymentPurpose.Rental && charge.Order.Channel == OrderChannel.Online &&
         charge.PaymentStartedAt is null;
-
-    private static DateTime ProceedDeadline(PaymentTransaction charge) =>
-        (charge.PaymentExpiresAt ?? HoldDeadline(charge)) - PaymentWindow + ProceedWindow;
 
     public Task<Result<LockerCheckout>> Proceed(string actor, string number, CancellationToken ct) =>
         Write(async () =>
@@ -102,28 +101,14 @@ public sealed partial class LockerService
             {
                 if (!Pending(charge, now))
                     return Conflict<LockerCheckout>("Đơn không còn chờ thanh toán.");
-                if (ProceedDeadline(charge) <= now)
-                {
-                    await CancelUnstarted(charge, now, ct);
-                    await repo.SaveChangesAsync(ct);
-                    return Result<LockerCheckout>.Failure(
-                        "Đã quá 10 phút để bắt đầu thanh toán. Đơn đã bị hủy, vui lòng thuê lại.",
-                        "LOCKER_PAYMENT_WINDOW_CLOSED", 409);
-                }
+                if (PaymentDeadline(charge) <= now)
+                    return Conflict<LockerCheckout>("Đã quá hạn thanh toán. Đơn sẽ hết hạn, vui lòng thuê lại.");
                 charge.PaymentStartedAt = now;
                 await repo.SaveChangesAsync(ct);
             }
             var qr = Pending(charge, now) && PaymentDeadline(charge) > now ? Qr(charge) : null;
             return Result<LockerCheckout>.Success(Checkout(charge, now, qr));
         }, ct);
-
-    private async Task CancelUnstarted(PaymentTransaction charge, DateTime now, CancellationToken ct)
-    {
-        charge.Order.OrderStatus = OrderStatus.Cancelled;
-        charge.PaymentStatus = PaymentStatus.Cancelled;
-        await ReleaseInitialHold(charge, now, ct);
-        Audit(null, charge.LockerRentalContract!, $"LockerProceedWindowExpired:{charge.Order.OrderNumber}", now);
-    }
 
     public async Task<Result<LockerCheckout>> GetCheckout(string actor, UserRole role, string number, CancellationToken ct)
     {
@@ -135,7 +120,7 @@ public sealed partial class LockerService
             return Missing<LockerCheckout>();
         var now = Now.UtcDateTime;
         return Result<LockerCheckout>.Success(Checkout(charge, now,
-            Pending(charge, now) && PaymentDeadline(charge) > now && !NeedsProceed(charge) ? Qr(charge) : null));
+            Pending(charge, now) && PaymentDeadline(charge) > now && !ChoosingPayment(charge) ? Qr(charge) : null));
     }
 
     public Task<Result<LockerCheckout>> CancelCheckout(string actor, UserRole role, string number, CancellationToken ct) =>
@@ -155,6 +140,7 @@ public sealed partial class LockerService
                 return Conflict<LockerCheckout>("Chỉ có thể hủy đơn còn chờ thanh toán.");
             order.OrderStatus = OrderStatus.Cancelled;
             charge.PaymentStatus = PaymentStatus.Cancelled;
+            ReleaseVoucher(charge);
             await ReleaseInitialHold(charge, now, ct);
             Audit(actor, charge.LockerRentalContract!, $"LockerCheckoutCancelled:{number}", now);
             await repo.SaveChangesAsync(ct);
@@ -207,6 +193,7 @@ public sealed partial class LockerService
             !await CanFulfill(charge, transfer.TransferredAt.UtcDateTime, now.UtcDateTime, ct))
         {
             repo.RecordUnappliedTransfer(charge, transfer, now.UtcDateTime);
+            ReleaseVoucher(charge);
             await ReleaseInitialHold(charge, now.UtcDateTime, ct);
             Audit(null, charge.LockerRentalContract!, "LockerRefundRequested", now.UtcDateTime);
             await repo.SaveChangesAsync(ct);
@@ -226,9 +213,11 @@ public sealed partial class LockerService
 
     private static DateTime HoldDeadline(PaymentTransaction charge) => charge.HoldExpiresAt ?? charge.Order.CreatedAt;
 
-    private async Task<bool> CanFulfill(PaymentTransaction charge, DateTime paidAt, DateTime now, CancellationToken ct)
+    private async Task<bool> CanFulfill(PaymentTransaction charge, DateTime paidAt, DateTime now, CancellationToken ct, bool allowChoice = false)
     {
         var rental = charge.LockerRentalContract!;
+        if (!allowChoice && ChoosingPayment(charge) || Discount(charge) > 0 && charge.Order.VoucherRedemption?.RedemptionStatus != VoucherRedemptionStatus.Reserved)
+            return false;
         if ((charge.Order.OrderStatus, charge.PaymentStatus) is not
             ((OrderStatus.Pending, PaymentStatus.Pending) or (OrderStatus.Expired, PaymentStatus.Cancelled)))
             return false;
@@ -256,7 +245,7 @@ public sealed partial class LockerService
     }
 
     private async Task ApplyPayment(PaymentTransaction charge, decimal amount, DateTimeOffset paidAt, string? reference,
-        DateTimeOffset now, string? actor, CancellationToken ct)
+        DateTimeOffset now, string? actor, CancellationToken ct, bool keyHandedOver = false)
     {
         var rental = charge.LockerRentalContract!;
         MembershipPurchaseService.RecordPaidOrder(charge.Order, amount, paidAt, reference, now);
@@ -269,9 +258,11 @@ public sealed partial class LockerService
                     rental.CollectBy = AtClose(LocalDate(paidAt.UtcDateTime).AddDays(2), rental.Locker.LockerZone.Gym);
                 rental.ContractStatus = LockerContractStatus.PendingHandover;
                 rental.Locker.LockerStatus = LockerStatus.Reserved;
-                Notify(rental, "Đã thanh toán thuê tủ", rental.CollectBy is { } deadline
-                    ? FormattableString.Invariant($"Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
-                    : $"Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa.", now.UtcDateTime);
+                // Cash taken together with the key handover: the key is already in the Member's hand, so there is nothing to collect.
+                if (!keyHandedOver)
+                    Notify(rental, "Đã thanh toán thuê tủ", rental.CollectBy is { } deadline
+                        ? FormattableString.Invariant($"Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
+                        : $"Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa.", now.UtcDateTime);
                 break;
             case LockerPaymentPurpose.Renewal:
                 var previousExpiry = RentalExpiry(rental);
@@ -318,7 +309,6 @@ public sealed partial class LockerService
         var order = MembershipPurchaseService.NewOrder(rental.CustomerUserId, LocalDate(now), channel);
         var charge = new PaymentTransaction
         {
-            UserId = order.PurchaserUserId,
             PaymentMethod = method,
             AmountDue = amount,
             Order = order,
@@ -343,13 +333,15 @@ public sealed partial class LockerService
             charge.RefundStatus == "Failed" ? "RefundFailed" :
             charge.RefundStatus == "Pending" ? "RefundPending" :
             order.OrderStatus == OrderStatus.Pending && HoldDeadline(charge) <= now ? "Expired" :
-            order.OrderStatus == OrderStatus.Pending && PaymentDeadline(charge) <= now ? "AwaitingConfirmation" :
+            order.OrderStatus == OrderStatus.Pending && PaymentDeadline(charge) <= now && !ChoosingPayment(charge) ? "AwaitingConfirmation" :
             order.OrderStatus.ToString();
         return new(charge.LockerRentalContractId!.Value, order.OrderNumber, status, charge.AmountDue, Utc(PaymentDeadline(charge)),
             qr, charge.Invoice?.InvoiceNumber, charge.RefundAmount ?? 0, charge.RefundReason,
             charge.RefundStatus == "Refunded" && charge.RefundResolvedAt is { } refunded ? Utc(refunded) : null,
             Utc(HoldDeadline(charge)),
-            NeedsProceed(charge) && order.OrderStatus == OrderStatus.Pending ? Utc(ProceedDeadline(charge)) : null);
+            NeedsProceed(charge) && order.OrderStatus == OrderStatus.Pending ? Utc(PaymentDeadline(charge)) : null,
+            charge.PaymentMethod.ToString(), ChoosingPayment(charge) && Pending(charge, now) && PaymentDeadline(charge) > now,
+            Discount(charge), order.VoucherRedemption?.VoucherCodeSnapshot);
     }
 
     private static Result<LockerCheckout> PaymentUnavailable() =>

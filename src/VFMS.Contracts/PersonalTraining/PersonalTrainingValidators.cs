@@ -114,18 +114,6 @@ public sealed class PTFreezeRequestValidator : AbstractValidator<PTFreezeRequest
         RuleFor(x => x.Moves).Must(moves => moves == null ||
                 moves.All(m => m is not null) && moves.Select(m => m.SessionId).Distinct().Count() == moves.Length)
             .WithMessage("Mỗi buổi chỉ được chọn một ca sau bảo lưu.");
-        RuleFor(x => x.ReplacementTemplateIds).Must(ids => ids is { Length: >= 1 and <= 7 } && ids.Distinct().Count() == ids.Length)
-            .When(x => x.ReplacementTrainerId != null).WithMessage("Chọn từ 1 đến 7 ca khác nhau của huấn luyện viên mới.");
-    }
-}
-
-public sealed class PTTrainerChangeRequestValidator : AbstractValidator<PTTrainerChangeRequest>
-{
-    public PTTrainerChangeRequestValidator()
-    {
-        RuleFor(x => x.TrainerId).NotEmpty().WithMessage("Mã huấn luyện viên không được để trống.").MaximumLength(450).WithMessage("Mã huấn luyện viên không được vượt quá {MaxLength} ký tự.");
-        RuleFor(x => x.TemplateIds).NotNull().WithMessage("Vui lòng cung cấp danh sách ca tập.").Must(ids => ids.Length is >= 1 and <= 7 && ids.Distinct().Count() == ids.Length)
-            .WithMessage("Chọn từ 1 đến 7 ca khác nhau của huấn luyện viên mới.");
     }
 }
 
@@ -156,7 +144,7 @@ public sealed class PTReviewRequestValidator : AbstractValidator<PTReviewRequest
     public PTReviewRequestValidator()
     {
         RuleFor(x => x.Rating).InclusiveBetween(1, 5).WithMessage("Chọn từ 1 đến 5 sao.");
-        RuleFor(x => x.Comment).NotEmpty().WithMessage("Nhận xét không được để trống.").Must(comment => comment.Trim().Length is >= 10 and <= 500)
+        RuleFor(x => x.Comment).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("Nhận xét không được để trống.").Must(comment => comment.Trim().Length is >= 10 and <= 500)
             .WithMessage("Nhận xét phải từ 10 đến 500 ký tự.");
     }
 }

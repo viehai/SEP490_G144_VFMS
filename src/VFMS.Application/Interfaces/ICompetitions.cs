@@ -23,6 +23,9 @@ public interface ICompetitionRepository : IAuditedRepository
     /// <summary>Number of participants that count towards the capacity (not disqualified).</summary>
     Task<int> CountActiveParticipantsAsync(int competitionId, CancellationToken cancellationToken = default);
 
+    /// <summary>User IDs of the participants that are not disqualified; the audience of competition notifications.</summary>
+    Task<IReadOnlyList<string>> GetParticipantUserIdsAsync(int competitionId, CancellationToken cancellationToken = default);
+
     // ── Participants ─────────────────────────────────────────────
 
     Task<(IReadOnlyList<CompetitionJoin> Items, int TotalCount)> SearchParticipantsAsync(

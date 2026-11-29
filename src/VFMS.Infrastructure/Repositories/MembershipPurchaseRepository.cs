@@ -229,5 +229,6 @@ public sealed partial class MembershipPurchaseRepository(VfmsDbContext context) 
 
     public void Add(Order order) => context.Orders.Add(order);
     public void Add(AuditLog audit) => context.AuditLogs.Add(audit);
+    public void Add(Notification notification) => context.Notifications.Add(notification);
     public Task SaveChangesAsync(CancellationToken ct) => context.SaveChangesAsync(ct);
 }

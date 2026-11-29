@@ -418,23 +418,18 @@ public class TrainerWorkflowTests
         await fixture.Db.Database.ExecuteSqlRawAsync("ALTER TABLE PTPurchases NOCHECK CONSTRAINT ALL");
         var contract = new PTPurchase
         {
-            MemberUserId = "manager", PTUserId = stored.PTUserId, TotalSessions = 4, RemainingSessions = 4,
-            StartDate = today, EndDate = today.AddDays(30), PurchaseDate = today
+            MemberUserId = "manager", PTUserId = stored.PTUserId,
+            StartDate = today, EndDate = today.AddDays(30)
         };
         fixture.Db.Add(contract);
         await fixture.Db.SaveChangesAsync();
 
-        // UC 4.12 step 4: the Member of an untouched contract gets one week to change trainer.
         var stopped = TrainerTestDatabase.Success(await service.SetReadiness(false, stored.PTUserId, default));
         Assert.False(stopped.IsAcceptingNewMembers);
-        Assert.Equal(1, stopped.ContractsNotified);
         Assert.Equal(today, (await fixture.Db.TrainerProfiles.AsNoTracking().SingleAsync()).NotAcceptingSince);
-        Assert.NotNull((await fixture.Db.PTPurchases.AsNoTracking().SingleAsync()).TrainerChangeDeadline);
 
-        // GBR-104: switching back to 'Accepting' closes that window early.
         var accepting = TrainerTestDatabase.Success(await service.SetReadiness(true, stored.PTUserId, default));
         Assert.True(accepting.IsAcceptingNewMembers);
-        Assert.Null((await fixture.Db.PTPurchases.AsNoTracking().SingleAsync()).TrainerChangeDeadline);
         var profile = TrainerTestDatabase.Success(await service.Mine(stored.PTUserId, default)).Profile;
         Assert.True(profile.IsAcceptingNewMembers);
         Assert.Null(profile.NotAcceptingSince);
@@ -638,7 +633,6 @@ public class TrainerWorkflowTests
         TrainerTestDatabase.Success(await service.Review(application.Id,
             new("Hire", "Verified", "Senior", match.UserId), "manager", default));
         var profile = await db.TrainerProfiles.SingleAsync();
-        Assert.Null(profile.CommissionTier);
         var published = TrainerTestDatabase.Success(await service.Public(profile.Id, default));
         Assert.False(published.IsOwnProfile);
         Assert.True(TrainerTestDatabase.Success(await service.Public(profile.Id, default, match.UserId)).IsOwnProfile);
@@ -769,7 +763,8 @@ public class TrainerWorkflowTests
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
         var db = fixture.Db; var service = fixture.Service; var app = await fixture.Hire();
         var reviewed = TrainerTestDatabase.Success(await service.Application(app.Id, "manager", default));
-        Assert.Matches(@"^\[\d{2}/\d{2}/\d{4} \d{2}:\d{2}\] Interview completed$", reviewed.InterviewNote);
+        Assert.Equal("Interview completed", reviewed.InterviewNote);
+        Assert.NotNull(reviewed.InterviewedAt);
         Assert.NotEqual(reviewed.InterviewNote, reviewed.ReviewNote);
         TrainerTestDatabase.Success(await service.Setup(new(await fixture.SetupToken(app.Id), "TestPassword1!"), default));
         var profile = await db.TrainerProfiles.SingleAsync(); var userId = profile.PTUserId;
@@ -809,10 +804,10 @@ public class TrainerWorkflowTests
         await db.SaveChangesAsync();
         TrainerTestDatabase.Success(await service.Submit(update with { Specialty = "Strength training" }, userId, default));
         var rejected = await db.TrainerApplications.SingleAsync(x => x.ApplicationType == "ProfileUpdate" && x.ApplicationStatus == TrainerApplicationStatus.Pending);
-        var profileBeforeReject = await db.TrainerProfiles.AsNoTracking().Select(x => new { x.Specialty, x.CertificatesJson, x.Bio, x.AvatarJson, x.Level, x.CommissionTier }).SingleAsync();
+        var profileBeforeReject = await db.TrainerProfiles.AsNoTracking().Select(x => new { x.Specialty, x.CertificatesJson, x.Bio, x.AvatarJson, x.Level }).SingleAsync();
         TrainerTestDatabase.Success(await service.Review(rejected.Id, new("Reject", "Certificate not verified"), "manager", default));
         db.ChangeTracker.Clear();
-        Assert.Equal(profileBeforeReject, await db.TrainerProfiles.AsNoTracking().Select(x => new { x.Specialty, x.CertificatesJson, x.Bio, x.AvatarJson, x.Level, x.CommissionTier }).SingleAsync());
+        Assert.Equal(profileBeforeReject, await db.TrainerProfiles.AsNoTracking().Select(x => new { x.Specialty, x.CertificatesJson, x.Bio, x.AvatarJson, x.Level }).SingleAsync());
         Assert.Equal(2, await db.TrainerApplications.CountAsync(x => x.ApplicantUserId == userId));
         Assert.Equal(TrainerApplicationStatus.Rejected, (await db.TrainerApplications.SingleAsync(x => x.Id == rejected.Id)).ApplicationStatus);
 
@@ -868,6 +863,8 @@ public class TrainerWorkflowTests
         await AddUser(db, "staff", "staff@example.test", "0900000050", "Staff");
         // GBR-107: Staff email (any Gmail dot variant included) cannot apply.
         Assert.Equal("TRAINER_NOT_ELIGIBLE", (await service.Submit(request with { Email = "staff@example.test" }, null, default)).ErrorCode);
+        // GBR-107: a signed-in Staff account is ineligible with the same code, whatever contacts the form carries.
+        Assert.Equal("TRAINER_NOT_ELIGIBLE", (await service.Submit(request with { Email = "other-staff@example.test", PhoneNumber = "0900000051" }, "staff", default)).ErrorCode);
 
         TrainerTestDatabase.Success(await service.Submit(request, null, default));
         var first = await db.TrainerApplications.SingleAsync();
@@ -975,13 +972,14 @@ public class TrainerWorkflowTests
         var hired = await fixture.Hire();
         TrainerTestDatabase.Success(await service.Setup(new(await fixture.SetupToken(hired.Id), "TestPassword1!"), default));
         var coachA = await db.TrainerProfiles.SingleAsync();
-        coachA.Gender = "Male";
+        (await db.PhysicalProfiles.SingleAsync(p => p.MemberUserId == coachA.PTUserId)).Gender = "Male";
         coachA.Level = TrainerLevel.Senior;
         coachA.AcceptingNewMembers = false;
         var userB = await AddUser(db, "coach-b", "coach-b@example.test", "0900000070", "PT");
+        db.PhysicalProfiles.Add(new PhysicalProfile { MemberUserId = userB.UserId, Gender = "Female" });
         var coachB = new TrainerProfile
         {
-            PTUserId = userB.UserId, Gender = "Female", Specialty = "Mobility", TrainerRoleId = coachA.TrainerRoleId,
+            PTUserId = userB.UserId, Specialty = "Mobility", TrainerRoleId = coachA.TrainerRoleId,
             Level = TrainerLevel.Junior, IsActive = true, AcceptingNewMembers = true
         };
         db.Add(coachB);

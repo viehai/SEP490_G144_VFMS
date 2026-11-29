@@ -147,8 +147,11 @@ public sealed partial class MembershipPurchaseApiTests
         using var requested = await member.PostAsync($"/api/pt/sessions/{first.Id}/cancellation-request", null);
         Assert.True(requested.StatusCode == HttpStatusCode.OK, await requested.Content.ReadAsStringAsync());
         var pending = (await requested.Content.ReadFromJsonAsync<PTSessionResponse>())!;
+        Assert.Equal("RescheduleRequested", pending.Status);
         Assert.Equal("Cancellation", pending.Proposal!.Type);
+        Assert.Equal(first.EndTime, pending.Proposal.EndTime);
         Assert.Equal(LocalTime(first.Date, first.StartTime).AddHours(-4).UtcDateTime, pending.Proposal.ExpiresAt);
+        Assert.Equal(contract.ReservedCredits, (await ContractOf(member, id)).ReservedCredits);
         using var accepted = await trainer.PostAsJsonAsync($"/api/pt/sessions/{first.Id}/reschedule-request/decision",
             new PTRescheduleDecision(true, first.Date, first.StartTime, pending.Proposal.ExpiresAt));
         Assert.True(accepted.StatusCode == HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
@@ -166,12 +169,12 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task FreezeRequestHoldsTheChosenSlotsAndWithdrawalReleasesThemWithoutUsingTheFreeze()
+    public async Task FreezeRequestHoldsTheChosenSlotsAndWithdrawalWaitsForManagerDecisionBeforeReleasingThem()
     {
         using var member = Client("member", "Member");
         var (id, contract) = await ActivatedPTContract(member);
         var start = contract.StartDate;
-        var freeze = new PTFreezeRequest(start, start.AddDays(7), "Travel");
+        var freeze = PTFreezeTestDocument.Request(start, start.AddDays(7), "Travel");
 
         var preview = (await (await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes/preview", freeze))
             .Content.ReadFromJsonAsync<PTFreezeProposal>())!;
@@ -255,55 +258,5 @@ public sealed partial class MembershipPurchaseApiTests
         using var other = Client("gift", "Customer");
         using var forbidden = await other.PostAsJsonAsync($"/api/pt/contracts/{id}/freeze-slot-options", new PTFreezeSlotOptionsRequest(from));
         Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
-    }
-
-    [Fact]
-    public async Task MemberCanMoveRemainingSessionsToASameLevelTrainerOnlyInsideTheChangeWindow()
-    {
-        using var member = Client("member", "Member");
-        var (id, contract) = await ActivatedPTContract(member);
-        await using (var scope = _app.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            var gym = await db.Gyms.SingleAsync(g => g.GymName == "VFMS");
-            var ptRole = await db.ApplicationRoles.SingleAsync(r => r.RoleName == "PT");
-            db.ApplicationUsers.Add(User("pt2", gym, ptRole));
-            db.TrainerProfiles.Add(new TrainerProfile
-            {
-                PTUserId = "pt2",
-                Level = TrainerLevel.Senior,
-                AcceptingNewMembers = true,
-                TrainerRoleId = _ptTrainerRole
-            });
-            await db.SaveChangesAsync();
-        }
-        using var newTrainer = Client("pt2", "PT");
-        var slots = Enumerable.Range(1, 5).Select(day => new PTSlotInput((DayOfWeek)day, new TimeOnly(9, 0))).ToArray();
-        using var published = await newTrainer.PutAsJsonAsync("/api/pt/availability", new PTPublishRequest(slots));
-        Assert.True(published.StatusCode == HttpStatusCode.OK, await published.Content.ReadAsStringAsync());
-        var template = (await newTrainer.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/pt2/weekly-template"))!;
-        var change = new PTTrainerChangeRequest("pt2", contract.StartDate.AddDays(7),
-            template.Where(s => s.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Thursday).Select(s => s.TemplateId).ToArray());
-
-        using var closed = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/trainer-change", change);
-        Assert.Equal(HttpStatusCode.Conflict, closed.StatusCode);
-
-        await using (var scope = _app.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            (await db.PTPurchases.SingleAsync(p => p.Id == id)).TrainerChangeDeadline = _clock.Now.UtcDateTime.AddDays(7);
-            await db.SaveChangesAsync();
-        }
-        var trainers = (await member.GetFromJsonAsync<PTReplacementTrainer[]>($"/api/pt/contracts/{id}/replacement-trainers"))!;
-        Assert.Equal("pt2", Assert.Single(trainers).UserId);
-        using var changed = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/trainer-change", change);
-        Assert.True(changed.StatusCode == HttpStatusCode.OK, await changed.Content.ReadAsStringAsync());
-        var after = (await changed.Content.ReadFromJsonAsync<PTContractResponse>())!;
-        Assert.Equal("pt2", after.TrainerId);
-        Assert.Equal(contract.TotalCredits, after.TotalCredits);
-        Assert.Equal(contract.TotalCredits, after.ReservedCredits);
-        Assert.Null(after.TrainerChangeDeadline);
-        Assert.All(after.Sessions.Where(s => s.Status == "Scheduled"),
-            s => Assert.True(s.Date.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Thursday));
     }
 }
