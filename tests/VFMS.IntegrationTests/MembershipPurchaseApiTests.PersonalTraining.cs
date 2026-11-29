@@ -376,11 +376,14 @@ public sealed partial class MembershipPurchaseApiTests
         }
 
         var route = $"/api/pt/sessions/{old.Id}/make-up";
-        var makeUp = new PTMakeUpRequest(old.Date, new TimeOnly(15, 0));
+        var makeUp = new PTMakeUpRequest(old.Date, old.StartTime);
         // UC 4.7 step 1.1: a make-up starts on a whole hour.
         using var halfHour = await member.PostAsJsonAsync(route, makeUp with { StartTime = new TimeOnly(15, 30) });
         Assert.Equal(HttpStatusCode.BadRequest, halfHour.StatusCode);
         Assert.Contains("PT_VALIDATION", await halfHour.Content.ReadAsStringAsync());
+        // UC 4.7: only a published slot is accepted; 15:00 is not one of the trainer's slots.
+        using var unpublished = await member.PostAsJsonAsync(route, makeUp with { StartTime = new TimeOnly(15, 0) });
+        Assert.Equal(HttpStatusCode.Conflict, unpublished.StatusCode);
         // Member-proposed make-up: the PT decides (UC 4.7); declining keeps the make-up unit.
         using var requested = await member.PostAsJsonAsync(route, makeUp);
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());

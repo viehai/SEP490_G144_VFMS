@@ -119,7 +119,7 @@ public sealed partial class LockerService
     private static bool ValidPolicy(LockerPricingPolicy policy) =>
         Money(policy.RentalPrice, policy.RentalType == RentalType.Daily) &&
         Money(policy.DepositAmount) && Money(policy.OverdueDailyFee, true) &&
-        (policy.RentalType == RentalType.Daily || Months(policy) is >= 1 and <= 1200);
+        (policy.RentalType == RentalType.Daily || Months(policy) is >= 1 and <= 12);
 
     public Task<Result<IReadOnlyList<LockerPolicy>>> SavePricing(string actor, LockerPricingRequest input, CancellationToken ct) =>
         Write(async () =>
@@ -130,10 +130,10 @@ public sealed partial class LockerService
                 new(6, input.SixMonths), new(12, input.TwelveMonths)];
             // DailyFee remains in the request for compatibility, but new Daily rentals have no rental fee.
             if (!Money(input.DailyFee, true) || tiers.Count == 0 ||
-                tiers.Any(p => p is null || p.Months is < 1 or > 1200 || !Money(p.RentalFee)) ||
+                tiers.Any(p => p is null || p.Months is < 1 or > 12 || !Money(p.RentalFee)) ||
                 tiers.Select(p => p.Months).Distinct().Count() != tiers.Count ||
                 !Money(input.KeyDeposit) || !Money(input.OverdueDailyFee))
-                return Invalid<IReadOnlyList<LockerPolicy>>("Mỗi kỳ thuê phải có số tháng nguyên từ 1 đến 1.200, không trùng nhau; phí thuê, cọc chìa và phí quá hạn phải là số tiền VND nguyên lớn hơn 0.");
+                return Invalid<IReadOnlyList<LockerPolicy>>("Mỗi kỳ thuê phải có số tháng nguyên từ 1 đến 12, không trùng nhau; phí thuê, cọc chìa và phí quá hạn phải là số tiền VND nguyên lớn hơn 0.");
 
             var current = await repo.GetActivePoliciesAsync(ct);
             foreach (var previous in current)

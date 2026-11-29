@@ -144,7 +144,7 @@ public sealed class PTReviewRequestValidator : AbstractValidator<PTReviewRequest
     public PTReviewRequestValidator()
     {
         RuleFor(x => x.Rating).InclusiveBetween(1, 5).WithMessage("Chọn từ 1 đến 5 sao.");
-        RuleFor(x => x.Comment).NotEmpty().WithMessage("Nhận xét không được để trống.").Must(comment => comment.Trim().Length is >= 10 and <= 500)
+        RuleFor(x => x.Comment).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("Nhận xét không được để trống.").Must(comment => comment.Trim().Length is >= 10 and <= 500)
             .WithMessage("Nhận xét phải từ 10 đến 500 ký tự.");
     }
 }

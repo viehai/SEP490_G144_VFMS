@@ -132,6 +132,7 @@ public sealed partial class MembershipPurchaseApiTests
     [InlineData(0, 2, 430000)]
     [InlineData(2, 2, 430000)]
     [InlineData(2, 5, 0)]
+    [InlineData(2, 13, 430000)]
     public async Task LockerCustomPricesRejectInvalidOrDuplicateTerms(int firstMonths, int secondMonths, decimal fee)
     {
         using var manager = Client("manager", "Manager");

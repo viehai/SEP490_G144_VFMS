@@ -13,6 +13,7 @@ public static class PasswordRecoveryModule
     public const string CustomerSetupPolicy = "customer-account-setup";
     public const string CustomerResendPolicy = "customer-setup-resend";
     public const string CustomerLookupPolicy = "customer-setup-lookup";
+    public const string TrainerPublicPolicy = "trainer-public";
 
     public static IServiceCollection AddPasswordRecovery(this IServiceCollection services, IConfiguration configuration)
     {
@@ -32,6 +33,7 @@ public static class PasswordRecoveryModule
             options.AddPolicy(CustomerSetupPolicy, context => Limit(context, 10, TimeSpan.FromMinutes(15)));
             options.AddPolicy(CustomerResendPolicy, context => Limit(context, 10, TimeSpan.FromMinutes(15)));
             options.AddPolicy(CustomerLookupPolicy, context => Limit(context, 30, TimeSpan.FromMinutes(15)));
+            options.AddPolicy(TrainerPublicPolicy, context => Limit(context, 10, TimeSpan.FromMinutes(10)));
             options.OnRejected = async (context, cancellationToken) =>
             {
                 context.HttpContext.Response.Headers.CacheControl = "no-store";
@@ -44,12 +46,15 @@ public static class PasswordRecoveryModule
                     CustomerSetupPolicy => "AUTH_SETUP_RATE_LIMITED",
                     CustomerResendPolicy => "CUSTOMER_SETUP_RESEND_RATE_LIMITED",
                     CustomerLookupPolicy => "CUSTOMER_SETUP_LOOKUP_RATE_LIMITED",
+                    TrainerPublicPolicy => "TRAINER_RATE_LIMITED",
                     _ => "AUTH_RECOVERY_RATE_LIMITED"
                 };
                 await context.HttpContext.Response.WriteAsJsonAsync(new
                 {
                     ErrorCode = code,
-                    ErrorMessage = "Too many attempts. Please try again later."
+                    ErrorMessage = policy == TrainerPublicPolicy
+                        ? "Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút."
+                        : "Too many attempts. Please try again later."
                 }, cancellationToken);
             };
         });

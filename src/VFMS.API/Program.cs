@@ -56,17 +56,6 @@ builder.Services.AddSupplementModule();
 builder.Services.AddCompetitionModule();
 builder.Services.AddDataProtection();
 builder.Services.AddTrainerModule();
-builder.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("trainer-public", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = 10,
-            Window = TimeSpan.FromMinutes(10),
-            QueueLimit = 0
-        }));
-});
 builder.Services.AddYogaModule();
 builder.Services.AddWorkoutModule(builder.Configuration);
 builder.Services.AddCheckInModule(builder.Configuration, builder.Environment);

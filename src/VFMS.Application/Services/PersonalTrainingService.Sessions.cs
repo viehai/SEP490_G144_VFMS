@@ -251,6 +251,9 @@ public sealed partial class PersonalTrainingService
             };
             if (!IsWholeHour(request.StartTime))
                 return Invalid<PTSessionResponse>("Buổi bù phải bắt đầu vào giờ tròn.");
+            // UC 4.7: the make-up appointment must also be one of the trainer's published slots.
+            if (!(await Templates(contract.PTUserId, ct)).Any(t => t.DayOfWeek == request.Date.DayOfWeek && t.StartTime == request.StartTime))
+                return Conflict<PTSessionResponse>("Chọn một ca PT đã công bố.");
             // GBR-14: a make-up appointment is also sent at least 12 hours ahead of its start.
             if (LeadTimeError<PTSessionResponse>(session, now) is { } late)
                 return late;

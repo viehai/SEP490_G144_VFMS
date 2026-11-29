@@ -11,7 +11,7 @@
 
 <PageTitle>Bảng giá thuê tủ | Victor Fitness</PageTitle>
 <section class="workspace-page locker-page space-y-6" aria-labelledby="locker-pricing-title">
-    <PageHeader Overline="VFMS / QUẢN LÝ TỦ" Title="Bảng giá thuê tủ" Description="Thêm kỳ thuê theo số tháng bạn muốn, chỉnh phí thuê, cọc chìa và phí quá hạn.">
+    <PageHeader Overline="VFMS / QUẢN LÝ TỦ" Title="Bảng giá thuê tủ" Description="Thêm kỳ thuê từ 1 đến 12 tháng (tối đa 12 loại), chỉnh phí thuê, cọc chìa và phí quá hạn.">
         <a href="/manager/lockers" class="@Ui.Button">Khu và tủ</a>
     </PageHeader>
     <Alerts Error="@_error" />
@@ -29,7 +29,7 @@
                     @foreach (var tier in _tiers)
                     {
                         <div class="locker-price-row" @key="tier">
-                            <label class="@Ui.Label">Số tháng<input class="@Ui.Field" type="number" min="1" max="1200" step="1" @bind="tier.Months" disabled="@_busy" /></label>
+                            <label class="@Ui.Label">Số tháng<input class="@Ui.Field" type="number" min="1" max="12" step="1" @bind="tier.Months" disabled="@_busy" /></label>
                             <label class="@Ui.Label">Phí thuê (₫)<input class="@Ui.Field" type="number" min="1" step="1" @bind="tier.Fee" disabled="@_busy" /></label>
                             <button type="button" class="@Ui.DangerButton" disabled="@_busy" @onclick="() => _tiers.Remove(tier)">Bỏ dòng</button>
                         </div>

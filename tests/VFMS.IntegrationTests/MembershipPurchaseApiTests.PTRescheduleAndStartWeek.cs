@@ -67,7 +67,7 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task PTSchedulePolicyStillAllowsAMakeUpOutsidePublishedSlots()
+    public async Task PTSchedulePolicyRejectsAMakeUpOutsidePublishedSlots()
     {
         using var member = Client("member", "Member");
         using var trainer = Client("buyer", "PT");
@@ -83,19 +83,14 @@ public sealed partial class MembershipPurchaseApiTests
         var target = new TimeOnly(10, 0);
         var templates = (await trainer.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/buyer/weekly-template"))!;
         Assert.DoesNotContain(templates, slot => slot.DayOfWeek == original.Date.DayOfWeek && slot.StartTime == target);
-        using var proposed = await trainer.PostAsJsonAsync($"/api/pt/sessions/{original.Id}/make-up",
+        // UC 4.7: neither the PT nor the Member may propose a make-up outside the published slots.
+        using var byTrainer = await trainer.PostAsJsonAsync($"/api/pt/sessions/{original.Id}/make-up",
             new PTMakeUpRequest(original.Date, target));
-        Assert.True(proposed.StatusCode == HttpStatusCode.Created, await proposed.Content.ReadAsStringAsync());
-        var pending = (await proposed.Content.ReadFromJsonAsync<PTSessionResponse>())!;
-        using var accepted = await member.PostAsJsonAsync($"/api/pt/sessions/{pending.Id}/proposal/decision",
-            new PTProposalDecision(true, pending.Proposal!.ExpiresAt));
-
-        Assert.True(accepted.StatusCode == HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
-        var after = await ContractOf(member, id);
-        var replacement = Assert.Single(after.Sessions, session => session.Id == pending.Id);
-        Assert.Equal((original.Date, target, "Scheduled"), (replacement.Date, replacement.StartTime, replacement.Status));
-        Assert.Equal(contract.ReservedCredits, after.ReservedCredits);
-        Assert.Equal(0, after.UsedCredits);
+        Assert.Equal(HttpStatusCode.Conflict, byTrainer.StatusCode);
+        using var byMember = await member.PostAsJsonAsync($"/api/pt/sessions/{original.Id}/make-up",
+            new PTMakeUpRequest(original.Date, target));
+        Assert.Equal(HttpStatusCode.Conflict, byMember.StatusCode);
+        Assert.Equal(1, (await ContractOf(member, id)).MakeUpUnits);
     }
 
     [Theory]

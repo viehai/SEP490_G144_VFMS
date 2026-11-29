@@ -48,8 +48,13 @@ public sealed partial class MembershipPurchaseApiTests
         }
 
         // GBR-10: Gym access is checked at attendance, so a make-up after the membership ends is allowed.
+        // UC 4.7: the make-up is one of the trainer's published slots, so use the first one on a day after the contract ends.
+        var slot = (await trainer.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/buyer/weekly-template"))![0];
+        var day = contract.EndDate.AddDays(1);
+        while (day.DayOfWeek != slot.DayOfWeek)
+            day = day.AddDays(1);
         using var proposed = await member.PostAsJsonAsync($"/api/pt/sessions/{first.Id}/make-up",
-            new PTMakeUpRequest(contract.EndDate.AddDays(1), new TimeOnly(20, 0)));
+            new PTMakeUpRequest(day, slot.StartTime));
         Assert.True(proposed.StatusCode == HttpStatusCode.Created, await proposed.Content.ReadAsStringAsync());
     }
 
@@ -74,8 +79,12 @@ public sealed partial class MembershipPurchaseApiTests
         await AgreeToCancel(member, trainer, first);
 
         // The agreed cancellation inside the future freeze window already has a booked make-up.
+        var slot = (await trainer.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/buyer/weekly-template"))![0];
+        var day = contract.EndDate.AddDays(2);
+        while (day.DayOfWeek != slot.DayOfWeek)
+            day = day.AddDays(1);
         using var proposed = await member.PostAsJsonAsync($"/api/pt/sessions/{first.Id}/make-up",
-            new PTMakeUpRequest(contract.EndDate.AddDays(2), new TimeOnly(20, 0)));
+            new PTMakeUpRequest(day, slot.StartTime));
         Assert.True(proposed.StatusCode == HttpStatusCode.Created, await proposed.Content.ReadAsStringAsync());
         var makeUp = (await proposed.Content.ReadFromJsonAsync<PTSessionResponse>())!;
         using var acceptedMakeUp = await trainer.PostAsJsonAsync($"/api/pt/sessions/{makeUp.Id}/make-up/decision",
