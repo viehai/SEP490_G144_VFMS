@@ -7,7 +7,7 @@ using VFMS.Domain.Enums;
 namespace VFMS.Application.Services;
 
 /// <summary>
-/// UC-42 Take Yoga Attendance. The session's instructor (session instructor, else class instructor) or any Staff marks
+/// UC-42 Take Yoga Attendance. The session's Yoga Instructor (session instructor, else class instructor) marks
 /// each booked member Attended or No-show, or a member scans their QR code; Submit Roster closes the session.
 /// Booking status is not changed: the result lives in YogaAttendance, one row per booking and session.
 /// </summary>
@@ -32,17 +32,17 @@ public sealed class YogaAttendanceService : IYogaAttendanceService
         s.AttendanceSubmittedAt is { } at && at - Start(s) > SubmitWithin;
 
     public async Task<Result<YogaAttendanceRosterResponse>> GetRosterAsync(
-        int sessionId, string userId, bool isStaff, CancellationToken cancellationToken = default)
+        int sessionId, string userId, CancellationToken cancellationToken = default)
     {
         var session = await _repository.GetSessionAsync(sessionId, cancellationToken);
-        return CanOpen(session, userId, isStaff)
+        return CanOpen(session, userId)
             ? Result<YogaAttendanceRosterResponse>.Success(ToResponse(session!, await OnHoldAsync(session!, cancellationToken)))
             : NotFound();
     }
 
     public Task<Result<YogaAttendanceRosterResponse>> ScanQrAsync(
-        int sessionId, string userId, bool isStaff, YogaAttendanceQrRequest request, CancellationToken cancellationToken = default) =>
-        WriteAsync(sessionId, userId, isStaff, async (session, now) =>
+        int sessionId, string userId, YogaAttendanceQrRequest request, CancellationToken cancellationToken = default) =>
+        WriteAsync(sessionId, userId, async (session, now) =>
         {
             // GBR-88: a scan counts only for a member booked into this session; otherwise MSG-36 and nothing is marked.
             var memberId = await _qr.RedeemAsync(request.QrToken, cancellationToken);
@@ -58,8 +58,8 @@ public sealed class YogaAttendanceService : IYogaAttendanceService
         }, cancellationToken);
 
     public Task<Result<YogaAttendanceRosterResponse>> SubmitAsync(
-        int sessionId, string userId, bool isStaff, SubmitYogaAttendanceRequest request, CancellationToken cancellationToken = default) =>
-        WriteAsync(sessionId, userId, isStaff, async (session, now) =>
+        int sessionId, string userId, SubmitYogaAttendanceRequest request, CancellationToken cancellationToken = default) =>
+        WriteAsync(sessionId, userId, async (session, now) =>
         {
             var roster = Roster(session);
             if (request.Marks.Any(m => roster.All(b => b.Id != m.BookingId)))
@@ -84,7 +84,7 @@ public sealed class YogaAttendanceService : IYogaAttendanceService
 
     /// <summary>Runs a roster change under the session lock, after the access, closed and timing checks.</summary>
     private async Task<Result<YogaAttendanceRosterResponse>> WriteAsync(
-        int sessionId, string userId, bool isStaff,
+        int sessionId, string userId,
         Func<YogaClassSchedule, DateTime, Task<Result<YogaAttendanceRosterResponse>>> work, CancellationToken cancellationToken)
     {
         Result<YogaAttendanceRosterResponse> result = null!;
@@ -93,7 +93,7 @@ public sealed class YogaAttendanceService : IYogaAttendanceService
             await _repository.LockSessionAsync(sessionId, cancellationToken);
             var session = await _repository.GetSessionAsync(sessionId, cancellationToken);
             var now = _clock.GetUtcNow().UtcDateTime;
-            result = !CanOpen(session, userId, isStaff) ? NotFound()
+            result = !CanOpen(session, userId) ? NotFound()
                 : session!.AttendanceSubmittedAt is not null
                     ? Result<YogaAttendanceRosterResponse>.Failure("Điểm danh buổi học này đã được nộp.", "ATTENDANCE_CLOSED", 409)
                 : now < Start(session) - OpensBefore
@@ -103,9 +103,10 @@ public sealed class YogaAttendanceService : IYogaAttendanceService
         return result;
     }
 
-    private static bool CanOpen(YogaClassSchedule? session, string userId, bool isStaff) =>
+    /// <summary>Only the session's Yoga Instructor takes attendance (GBR-86).</summary>
+    private static bool CanOpen(YogaClassSchedule? session, string userId) =>
         session is not null && session.ScheduleStatus != YogaScheduleStatus.Cancelled &&
-        (isStaff || (session.InstructorUserId ?? session.YogaClass.InstructorUserId) == userId);
+        (session.InstructorUserId ?? session.YogaClass.InstructorUserId) == userId;
 
     /// <summary>Bookings held when the session started; a later enrolment is not on an earlier session's roster.</summary>
     private static List<YogaBooking> Roster(YogaClassSchedule session)
