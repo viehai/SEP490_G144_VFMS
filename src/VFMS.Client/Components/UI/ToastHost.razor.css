@@ -24,6 +24,10 @@
     pointer-events: auto;
 }
 
+.toast-error {
+    background: #B91C1C;
+}
+
 .toast-close {
     flex: none;
     color: inherit;

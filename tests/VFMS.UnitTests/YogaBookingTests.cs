@@ -224,19 +224,47 @@ public sealed partial class YogaBookingTests
     }
 
     [Fact]
-    public async Task CancellingEarlyFreesTheSeatWithoutPenaltyAndNotifiesTheWaitlist()   // GBR-82, GBR-83
+    public async Task CancellingEarlyFreesTheSeatWithoutPenaltyForTheFirstWaitingMember()   // GBR-82, GBR-83
     {
         var (repo, service, yogaClass) = Booked(hoursToSession: 3);
 
         var result = await service.CancelAsync("m1", 5, new CancelYogaBookingRequest());
 
         Assert.Equal(("Cancelled", "Cập nhật đặt lớp yoga thành công."), (result.Data!.Status, result.Data.Message));
-        Assert.Equal(YogaBookingStatus.Cancelled, yogaClass.Bookings.Single().BookingStatus);
-        Assert.Equal(YogaClassStatus.Open, yogaClass.ClassStatus);
+        Assert.Equal(YogaBookingStatus.Cancelled, yogaClass.Bookings.Single(b => b.Id == 5).BookingStatus);
+        Assert.Equal("m2", yogaClass.Bookings.Single(b => b.BookingStatus == YogaBookingStatus.Confirmed).MemberUserId);
         Assert.Empty(repo.Attendances);
         Assert.Equal("m2", Assert.Single(repo.Notifications).RecipientUserId);
-        Assert.Equal(Now, repo.Waitlist.Single().NotifiedAt);
+        Assert.Equal((YogaWaitlistStatus.Promoted, Now), (repo.Waitlist.Single().WaitlistStatus, repo.Waitlist.Single().NotifiedAt));
         Assert.Equal(404, (await service.CancelAsync("m1", 5, new CancelYogaBookingRequest())).StatusCode);   // already cancelled
+    }
+
+    [Fact]
+    public async Task BookingCannotBeCancelledAfterTheRegistrationDeadline()   // GBR-83, MSG-62
+    {
+        var (repo, service, yogaClass) = Booked(hoursToSession: 30);
+        yogaClass.RegistrationDeadline = Now;   // closes exactly now
+
+        var result = await service.CancelAsync("m1", 5, new CancelYogaBookingRequest(ConfirmLateCancellation: true));
+
+        Assert.Equal((409, "YOGA_CANCEL_REGISTRATION_CLOSED", YogaBookingService.RegistrationClosedCancelMessage),
+            (result.StatusCode, result.ErrorCode, result.ErrorMessage));
+        Assert.Equal(YogaBookingStatus.Confirmed, yogaClass.Bookings.Single(b => b.Id == 5).BookingStatus);
+        Assert.Equal(YogaWaitlistStatus.Waiting, repo.Waitlist.Single().WaitlistStatus);   // nobody is placed
+        Assert.Empty(repo.Notifications);
+    }
+
+    [Fact]
+    public async Task WaitingMemberBannedForNoShowsIsSkipped()   // GBR-84
+    {
+        var (repo, service, yogaClass) = Booked(hoursToSession: 3);
+        foreach (var day in new[] { -1, -2, -3 })
+            repo.NoShows.Add(Now.AddDays(day));   // the same fake records everyone's no-shows
+
+        Assert.True((await service.CancelAsync("m1", 5, new CancelYogaBookingRequest())).IsSuccess);
+
+        Assert.DoesNotContain(yogaClass.Bookings, b => b.BookingStatus == YogaBookingStatus.Confirmed);
+        Assert.Equal(YogaWaitlistStatus.Waiting, repo.Waitlist.Single().WaitlistStatus);
     }
 
     [Fact]
@@ -314,7 +342,7 @@ public sealed partial class YogaBookingTests
         var next = Assert.Single(mine.Upcoming);
         Assert.Equal((Today.AddDays(3), "Lotus", 3), (next.NextDate, next.StudioName, next.MatNumber!.Value));
         Assert.Equal([(2, "Not recorded"), (1, "Attended")], mine.Past.Select(p => (p.SessionId, p.Result)));   // newest first, cancelled session skipped
-        Assert.Equal(("Evening Yin", 2, true), (mine.Waitlist.Single().ClassName, mine.Waitlist.Single().Position, mine.Waitlist.Single().SeatOffered));
+        Assert.Equal(("Evening Yin", 2), (mine.Waitlist.Single().ClassName, mine.Waitlist.Single().Position));
         Assert.Empty((await service.GetMyBookingsAsync("m2")).Data!.Upcoming);
     }
 

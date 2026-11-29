@@ -138,3 +138,15 @@ public sealed class YogaAttendanceQrRequestValidator : AbstractValidator<YogaAtt
 {
     public YogaAttendanceQrRequestValidator() => RuleFor(x => x.QrToken).NotEmpty().WithMessage("Hãy quét mã QR.").MaximumLength(128).WithMessage("Tối đa 128 ký tự.");
 }
+
+/// <summary>GBR-146: a class is cancelled with a reason the members will read.</summary>
+public sealed class CancelYogaClassRequestValidator : AbstractValidator<CancelYogaClassRequest>
+{
+    public const int MaxReasonLength = 500;
+
+    public CancelYogaClassRequestValidator()
+    {
+        // Required only for a published class, which the service knows (GBR-146); a Draft class has no members to tell.
+        RuleFor(x => x.Reason).MaximumLength(MaxReasonLength).WithMessage($"Tối đa {MaxReasonLength} ký tự.");
+    }
+}

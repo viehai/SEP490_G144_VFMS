@@ -84,6 +84,12 @@ public sealed record YogaClassCard(
         _ => status,
     };
 
+    /// <summary>The one status the Manager sees for a class: the phase of an Open/Full class (GBR-146), else its status.</summary>
+    public static string ManagerStatusName(string status, string? phase) => phase switch
+    {
+        "Published" => "Đã công bố", "NotStarted" => "Chưa bắt đầu", "InProgress" => "Đang diễn ra", _ => StatusName(status),
+    };
+
     public static string DayName(DateOnly d) => d.DayOfWeek switch
     {
         DayOfWeek.Monday => "Thứ 2", DayOfWeek.Tuesday => "Thứ 3", DayOfWeek.Wednesday => "Thứ 4", DayOfWeek.Thursday => "Thứ 5",
