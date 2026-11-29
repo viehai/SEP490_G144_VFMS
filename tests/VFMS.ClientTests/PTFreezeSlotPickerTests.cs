@@ -38,7 +38,8 @@ public sealed class PTFreezeSlotPickerTests
         using var api = new PersonalTrainingApiClient(http, session);
         var activator = new Activator();
         await using var services = new ServiceCollection().AddLogging().AddSingleton(api)
-            .AddSingleton(new ToastService()).AddSingleton<IComponentActivator>(activator).BuildServiceProvider();
+            .AddSingleton(new ToastService()).AddSingleton<Microsoft.JSInterop.IJSRuntime>(new TestJSRuntime())
+            .AddSingleton<IComponentActivator>(activator).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
         {

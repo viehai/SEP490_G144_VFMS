@@ -9,6 +9,7 @@ using Microsoft.JSInterop;
 using VFMS.Client.Auth;
 using VFMS.Client.Components.Dashboards;
 using VFMS.Client.Services;
+using VFMS.Contracts.Dashboards;
 using Xunit;
 
 namespace VFMS.ClientTests;
@@ -32,7 +33,7 @@ public sealed class NotificationClientTests
             try
             {
                 Assert.True(dropdown.Disabled);
-                await InvokeEvent(dropdown, "MarkRead", 7);
+                await InvokeEvent(dropdown, "Open", Notice());
                 Assert.Equal(0, posts);
             }
             finally
@@ -61,7 +62,7 @@ public sealed class NotificationClientTests
             return Task.FromResult(Json(Inbox()));
         }, async (history, dropdown, view) =>
         {
-            var save = InvokeEvent(dropdown, "MarkRead", 7);
+            var save = InvokeEvent(dropdown, "Open", Notice());
             try
             {
                 Assert.Matches("<button[^>]*disabled[^>]*>Sau</button>", WebUtility.HtmlDecode(view.ToHtmlString()));
@@ -91,7 +92,7 @@ public sealed class NotificationClientTests
         }, async (history, dropdown, view) =>
         {
             var oldLoad = dropdown.RefreshAsync();
-            try { await InvokeEvent(history, "MarkRead", 7); }
+            try { await InvokeEvent(history, "Open", Notice()); }
             finally
             {
                 stale.TrySetResult(Json(Inbox()));
@@ -106,6 +107,9 @@ public sealed class NotificationClientTests
         page, pageSize = 10, totalCount = 13,
         items = new[] { new { id = page, title = $"Trang {page} riêng", message = "Nội dung", sentAt = DateTime.UtcNow, read = false } }
     };
+
+    // Clicking an unread notice row marks it read (the old per-row "mark read" button was removed).
+    private static DashboardNotice Notice() => new("Thông báo riêng", "Nội dung", DateTime.UtcNow, false, 7);
 
     private static Task InvokeEvent(ComponentBase component, string name, params object[] args)
     {
@@ -132,7 +136,6 @@ public sealed class NotificationClientTests
         {
             var html = WebUtility.HtmlDecode(view.ToHtmlString());
             Assert.Contains("Trang 1 riêng", html);
-            Assert.Contains("Đánh dấu đã đọc", html);
             Assert.Contains("Đánh dấu tất cả đã đọc", html);
             Assert.Contains("Sau", html);
             var method = component.GetType().GetMethod("LoadPage", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -173,7 +176,6 @@ public sealed class NotificationClientTests
         }, (_, view, _) =>
         {
             var html = WebUtility.HtmlDecode(view.ToHtmlString());
-            Assert.Contains("Đánh dấu đã đọc", html);
             Assert.Contains("Đánh dấu tất cả đã đọc", html);
             Assert.Contains("href=\"/notifications\"", html);
             Assert.Contains("Xem tất cả", html);
@@ -199,12 +201,14 @@ public sealed class NotificationClientTests
             return Json(Inbox());
         }, async (component, view, toast) =>
         {
-            var method = typeof(DashboardNotifications).GetMethod(all ? "MarkAllRead" : "MarkRead", BindingFlags.NonPublic | BindingFlags.Instance);
+            var method = typeof(DashboardNotifications).GetMethod(all ? "MarkAllRead" : "Open", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.NotNull(method);
-            await ((IHandleEvent)component).HandleEventAsync(new EventCallbackWorkItem((Func<Task>)(() => (Task)method.Invoke(component, all ? null : [7])!)), null);
+            await ((IHandleEvent)component).HandleEventAsync(new EventCallbackWorkItem((Func<Task>)(() => (Task)method.Invoke(component, all ? null : [Notice()])!)), null);
             Assert.Equal(all ? "/api/dashboards/notifications/read-all" : "/api/dashboards/notifications/7/read", mutation);
-            Assert.DoesNotContain("Chưa đọc", WebUtility.HtmlDecode(view.ToHtmlString()));
-            Assert.False(Assert.Single(toast.Items).IsError);
+            Assert.DoesNotContain("is-unread", view.ToHtmlString());
+            // Marking all shows a success toast; opening one notice marks it read quietly.
+            if (all) Assert.False(Assert.Single(toast.Items).IsError);
+            else Assert.Empty(toast.Items);
         });
     }
 
@@ -215,10 +219,10 @@ public sealed class NotificationClientTests
             ? new(HttpStatusCode.InternalServerError) { Content = JsonContent.Create(new { detail = "Lỗi lưu thông báo" }) }
             : Json(Inbox()), async (component, view, toast) =>
         {
-            var method = typeof(DashboardNotifications).GetMethod("MarkRead", BindingFlags.NonPublic | BindingFlags.Instance);
+            var method = typeof(DashboardNotifications).GetMethod("Open", BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.NotNull(method);
-            await ((IHandleEvent)component).HandleEventAsync(new EventCallbackWorkItem((Func<Task>)(() => (Task)method.Invoke(component, [7])!)), null);
-            Assert.Contains("Chưa đọc", WebUtility.HtmlDecode(view.ToHtmlString()));
+            await ((IHandleEvent)component).HandleEventAsync(new EventCallbackWorkItem((Func<Task>)(() => (Task)method.Invoke(component, [Notice()])!)), null);
+            Assert.Contains("is-unread", view.ToHtmlString());
             Assert.True(Assert.Single(toast.Items).IsError);
         });
     }
@@ -238,6 +242,8 @@ public sealed class NotificationClientTests
         var toast = new ToastService();
         await using var services = new ServiceCollection().AddLogging()
             .AddSingleton(new VfmsApiClient(http, session)).AddSingleton(toast)
+            .AddSingleton<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>(new TestAuthenticationStateProvider())
+            .AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(new TestNavigationManager())
             .AddSingleton<IComponentActivator>(activator).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
@@ -263,6 +269,8 @@ public sealed class NotificationClientTests
         var activator = new Activator();
         await using var services = new ServiceCollection().AddLogging()
             .AddSingleton(new VfmsApiClient(http, session)).AddSingleton(new ToastService())
+            .AddSingleton<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>(new TestAuthenticationStateProvider())
+            .AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(new TestNavigationManager())
             .AddSingleton<IComponentActivator>(activator).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>

@@ -12,7 +12,10 @@ namespace VFMS.IntegrationTests;
 public sealed class FeatureSchemaMigrationTests
 {
     private const string Previous = "20261126140850_TrainerInterviewTimestamp";
+    // The newest migration before Latest: a failed Latest leaves everything up to this one applied.
+    private const string LastBeforeLatest = "20261126144257_AddYogaClassOpeningRequest";
     private const string Latest = "20261127112843_SimplifyFeature3456Schema";
+    private const string Newest = "20261129060213_AddPTFreezeSupportingDocument";
     private const string ConflictingAccountAvatar = "/uploads/avatars/account-avatar.png";
 
     [SqlTrainerFact]
@@ -89,6 +92,8 @@ public sealed class FeatureSchemaMigrationTests
         await SeedPurchasedTerms(db);
 
         await migrator.MigrateAsync(Latest);
+        // The queries below use the current model, so bring the schema fully up to date first.
+        await migrator.MigrateAsync(Newest);
 
         var trainers = await db.TrainerProfiles.AsNoTracking()
             .Include(p => p.PTUser).ThenInclude(u => u.PhysicalProfile)
@@ -136,7 +141,7 @@ public sealed class FeatureSchemaMigrationTests
         (string Table, int Count)[] expected =
         [
             ("ApplicationUsers", 19), ("PhysicalProfiles", 18), ("TrainerProfiles", 17), ("PTPurchases", 16),
-            ("PTSessions", 31), ("PTFreezes", 22), ("PTAvailabilities", 8), ("PackageComponents", 17)
+            ("PTSessions", 31), ("PTFreezes", 26), ("PTAvailabilities", 8), ("PackageComponents", 17)
         ];
         foreach (var (table, count) in expected)
             Assert.Equal(count, await ColumnCount(db, table));
@@ -155,7 +160,7 @@ public sealed class FeatureSchemaMigrationTests
 
         Assert.Equal(51101, error.Number);
         Assert.Contains("avatar", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(Previous, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(LastBeforeLatest, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Equal(22, await ColumnCount(db, "TrainerProfiles"));
         Assert.Equal(ConflictingAccountAvatar, await db.Database.SqlQueryRaw<string>("""
             SELECT AvatarUrl AS [Value] FROM ApplicationUsers WHERE UserId = N'legacy-pt'
@@ -179,7 +184,7 @@ public sealed class FeatureSchemaMigrationTests
 
         Assert.Equal(51101, error.Number);
         Assert.Contains("uploaded trainer avatar", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(Previous, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(LastBeforeLatest, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Equal(22, await ColumnCount(db, "TrainerProfiles"));
         Assert.Equal(ConflictingAccountAvatar, await db.Database.SqlQueryRaw<string>("""
             SELECT AvatarUrl AS [Value] FROM ApplicationUsers WHERE UserId = N'legacy-pt'
@@ -207,7 +212,7 @@ public sealed class FeatureSchemaMigrationTests
 
         Assert.Equal(51110, error.Number);
         Assert.Contains("PT purchase", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(Previous, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(LastBeforeLatest, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Equal(26, await ColumnCount(db, "PTPurchases"));
         Assert.Equal(12, await db.Database.SqlQueryRaw<int>("SELECT TotalSessions AS [Value] FROM PTPurchases").SingleAsync());
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("""
@@ -232,7 +237,7 @@ public sealed class FeatureSchemaMigrationTests
         var error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(Latest));
 
         Assert.Equal(51124, error.Number);
-        Assert.Equal(Previous, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(LastBeforeLatest, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Equal(29, await ColumnCount(db, "PTFreezes"));
         Assert.Equal(1, await db.Database.SqlQueryRaw<int>("""
             SELECT COUNT(*) AS [Value] FROM PTFreezes WHERE RequestStatus = N'Approved' AND ActualStartDate IS NULL
@@ -270,7 +275,7 @@ public sealed class FeatureSchemaMigrationTests
         var error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(Latest));
 
         Assert.Equal(51131, error.Number);
-        Assert.Equal(Previous, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Equal(LastBeforeLatest, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Equal(35, await ColumnCount(db, "LockerRentalContracts"));
         Assert.Equal(130_000m, await db.Database.SqlQueryRaw<decimal>(
             "SELECT RentalPrice AS [Value] FROM LockerRentalContracts").SingleAsync());

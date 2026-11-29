@@ -382,8 +382,11 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(HttpStatusCode.BadRequest, halfHour.StatusCode);
         Assert.Contains("PT_VALIDATION", await halfHour.Content.ReadAsStringAsync());
         // UC 4.7: only a published slot is accepted; 15:00 is not one of the trainer's slots.
+        var templates = (await trainer.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/buyer/weekly-template"))!;
+        Assert.DoesNotContain(templates, slot => slot.DayOfWeek == old.Date.DayOfWeek && slot.StartTime == new TimeOnly(15, 0));
         using var unpublished = await member.PostAsJsonAsync(route, makeUp with { StartTime = new TimeOnly(15, 0) });
         Assert.Equal(HttpStatusCode.Conflict, unpublished.StatusCode);
+        Assert.Contains("Chọn một ca PT đã công bố.", await unpublished.Content.ReadAsStringAsync());
         // Member-proposed make-up: the PT decides (UC 4.7); declining keeps the make-up unit.
         using var requested = await member.PostAsJsonAsync(route, makeUp);
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());

@@ -196,6 +196,9 @@ public sealed partial class PersonalTrainingService
             return Conflict<T>(isMakeUp
                 ? "Lịch ngoài giờ gym, ngoài hạn tập bù, trong thời gian bảo lưu hoặc không đủ số buổi."
                 : "Lịch ngoài giờ gym, sau ngày kết thúc hợp đồng hoặc trong thời gian bảo lưu.");
+        // UC 4.7: a make-up appointment must be one of the trainer's published slots, at proposal and again at decision.
+        if (isMakeUp && !(await Templates(p.PTUserId, ct)).Any(t => t.DayOfWeek == date.DayOfWeek && t.StartTime == start))
+            return Conflict<T>("Chọn một ca PT đã công bố.");
         return await ScheduleConflict<T>(p, s.Id, date, start, end, now, ct);
     }
 
@@ -250,11 +253,7 @@ public sealed partial class PersonalTrainingService
                 ReplacementForSessionId = id
             };
             if (!IsWholeHour(request.StartTime))
-                return Invalid<PTSessionResponse>("Buổi bù phải bắt đầu vào giờ tròn.");
-            // UC 4.7: the make-up appointment must also be one of the trainer's published slots.
-            if (!(await Templates(contract.PTUserId, ct)).Any(t => t.DayOfWeek == request.Date.DayOfWeek && t.StartTime == request.StartTime))
-                return Conflict<PTSessionResponse>("Chọn một ca PT đã công bố.");
-            // GBR-14: a make-up appointment is also sent at least 12 hours ahead of its start.
+                return Invalid<PTSessionResponse>("Buổi bù phải bắt đầu vào giờ tròn.");            // GBR-14: a make-up appointment is also sent at least 12 hours ahead of its start.
             if (LeadTimeError<PTSessionResponse>(session, now) is { } late)
                 return late;
             if (await AdjustError<PTSessionResponse>(contract, session, session.SessionDate, session.StartTime,
