@@ -36,6 +36,7 @@ public sealed partial class LockerService
             {
                 charge.Order.OrderStatus = OrderStatus.Expired;
                 charge.PaymentStatus = PaymentStatus.Cancelled;
+                ReleaseVoucher(charge);
                 await ReleaseInitialHold(charge, now, ct);
             }
             var expiredRelocations = await repo.GetExpiredReplacementsAsync(now, 100, ct);
@@ -44,8 +45,6 @@ public sealed partial class LockerService
                 ReleaseReplacement(rental);
                 Audit(null, rental, "LockerReplacementExpired", now);
             }
-            foreach (var charge in await repo.GetUnstartedChargesAsync(now, 100, ct))
-                await CancelUnstarted(charge, now, ct);
 
             // GBR-106: a Daily key is collected on the paid day, an online monthly key by the pickup deadline.
             foreach (var rental in await repo.GetAwaitingHandoverAsync(100, ct))
@@ -162,7 +161,6 @@ public sealed partial class LockerService
             rental.OutstandingAmount = owed > 0 ? owed : null;
             rental.FineAmount = owed + rental.DepositAmount;
             ReleaseReplacement(rental);
-            rental.SettledAt = now;
             rental.SettledByUserId = actor;
             rental.CancelledAt = now;
             rental.ContractStatus = LockerContractStatus.Abandoned;

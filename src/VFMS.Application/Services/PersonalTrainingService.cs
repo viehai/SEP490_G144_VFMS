@@ -25,8 +25,6 @@ public sealed partial class PersonalTrainingService(IPersonalTrainingRepository 
     private Task<ApplicationUser?> User(string id, UserRole role, CancellationToken ct) =>
         repo.GetActiveUserInRoleAsync(id, role.ToString(), ct);
 
-    private Task<bool> TeachesYoga(string userId, CancellationToken ct) => repo.HasActiveYogaAssignmentsAsync(userId, ct);
-
     private Task<IReadOnlyList<PTAvailability>> Templates(string trainerId, CancellationToken ct) =>
         repo.GetPublishedSlotsAsync(trainerId, ct);
 
@@ -143,7 +141,7 @@ public sealed partial class PersonalTrainingService(IPersonalTrainingRepository 
             foreach (var session in proposals)
             {
                 var isMakeUp = session.SessionStatus is PTSessionStatus.MakeUpPending or PTSessionStatus.MakeUpRequested;
-                if (session.SessionStatus == PTSessionStatus.RescheduleRequested)
+                if (PersonalTrainingRules.PublicSessionStatus(session.SessionStatus) == PTSessionStatus.RescheduleRequested)
                     CloseMemberReschedule(session, null, "RescheduleExpired", "Yêu cầu đổi lịch đã hết hạn. Lịch cũ được giữ nguyên.");
                 else
                     ClearProposal(session);

@@ -20,6 +20,7 @@ public sealed partial class CompetitionService : ICompetitionService
 {
     private const string Entity = nameof(Competition);
     private const string JoinEntity = nameof(CompetitionJoin);
+    private const string MemberRole = "Member";
     private static readonly TimeSpan GymOffset = TimeSpan.FromHours(7);
 
     private readonly ICompetitionRepository _repository;
@@ -150,7 +151,10 @@ public sealed partial class CompetitionService : ICompetitionService
         };
         var audit = AuditedWriter.Audit(memberUserId, AuditActionType.Create, JoinEntity, ipAddress,
             newValue: $"Competition={competition.CompetitionName}");
-        await AuditedWriter.SaveNewAsync(_repository, join, audit, null, cancellationToken);
+        var notice = AuditedWriter.Notify(memberUserId, null, "Đăng ký cuộc thi thành công",
+            $"Bạn đã đăng ký cuộc thi {competition.CompetitionName}. Cuộc thi bắt đầu {competition.StartDate.AddHours(GymOffset.TotalHours):dd/MM/yyyy HH:mm}.",
+            JoinEntity, NotificationType.CompetitionResult);
+        await AuditedWriter.SaveNewAsync(_repository, join, audit, [notice], cancellationToken);
 
         var saved = await _repository.GetParticipantAsync(join.Id, cancellationToken) ?? join;
         return Result<CompetitionParticipantResponse>.Success(ToParticipant(saved), 201);
@@ -285,7 +289,11 @@ public sealed partial class CompetitionService : ICompetitionService
         competition.Status = CompetitionStatus.Published;
         var audit = AuditedWriter.Audit(managerUserId, AuditActionType.Update, Entity, ipAddress,
             $"Status={CompetitionStatus.Draft}", $"Status={CompetitionStatus.Published}");
-        await AuditedWriter.SaveChangedAsync(_repository, competition, audit, null, cancellationToken);
+        var members = await _repository.GetActiveUserIdsInRoleAsync(MemberRole, cancellationToken);
+        var notices = members.Select(memberId => AuditedWriter.Notify(memberId, managerUserId, "Cuộc thi mới",
+            $"Cuộc thi {competition.CompetitionName} đã mở đăng ký đến {competition.RegistrationEnd.AddHours(GymOffset.TotalHours):dd/MM/yyyy HH:mm}.",
+            Entity, NotificationType.CompetitionResult)).ToArray();
+        await AuditedWriter.SaveChangedAsync(_repository, competition, audit, notices, cancellationToken);
 
         var saved = await _repository.GetCompetitionWithDetailsAsync(id, cancellationToken) ?? competition;
         var participants = await _repository.CountActiveParticipantsAsync(id, cancellationToken);
@@ -309,7 +317,10 @@ public sealed partial class CompetitionService : ICompetitionService
         competition.Status = CompetitionStatus.Cancelled;
         var audit = AuditedWriter.Audit(managerUserId, AuditActionType.Update, Entity, ipAddress,
             $"Status={previousStatus}", $"Status={CompetitionStatus.Cancelled}");
-        await AuditedWriter.SaveChangedAsync(_repository, competition, audit, null, cancellationToken);
+        var registered = await _repository.GetParticipantUserIdsAsync(id, cancellationToken);
+        var notices = registered.Select(memberId => AuditedWriter.Notify(memberId, managerUserId, "Cuộc thi đã bị hủy",
+            $"Cuộc thi {competition.CompetitionName} đã bị hủy.", Entity, NotificationType.CompetitionResult)).ToArray();
+        await AuditedWriter.SaveChangedAsync(_repository, competition, audit, notices, cancellationToken);
 
         var saved = await _repository.GetCompetitionWithDetailsAsync(id, cancellationToken) ?? competition;
         var participants = await _repository.CountActiveParticipantsAsync(id, cancellationToken);

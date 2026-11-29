@@ -48,12 +48,22 @@ public sealed class PersonalTrainingRulesTests
     [InlineData("2026-11-20", "2026-11-23", true)]
     [InlineData("2026-11-21", "2026-11-23", true)]
     [InlineData("2026-11-21", "2026-11-30", true)]
-    [InlineData("2026-11-16", "2026-11-16", false)]  // Same-day starts cannot provide 24 hours' notice.
+    [InlineData("2026-11-16", "2026-11-16", false)]  // Same-day starts are not allowed.
     [InlineData("2026-11-17", "2026-11-24", true)]
     [InlineData("2026-11-17", "2026-11-18", true)]
     [InlineData("2026-11-17", "2026-11-16", false)]
     public void Start_date_can_be_any_future_weekday(string today, string start, bool allowed) =>
         Assert.Equal(allowed, PersonalTrainingRules.CanStartOn(DateOnly.Parse(start), DateOnly.Parse(today)));
+
+    [Theory]
+    [InlineData("2026-11-29T16:59:59Z", "2026-11-30", true)]
+    [InlineData("2026-11-29T17:00:00Z", "2026-11-30", false)]
+    [InlineData("2026-11-29T16:00:00Z", "2026-11-29", false)]
+    [InlineData("2026-11-29T16:00:00Z", "2026-11-28", false)]
+    [InlineData("2026-11-29T16:00:00Z", "2026-12-01", true)]
+    public void Booking_notice_uses_the_Vietnam_calendar_date(string nowUtc, string date, bool allowed) =>
+        Assert.Equal(allowed, PersonalTrainingRules.HasBookingNotice(DateOnly.Parse(date),
+            DateTimeOffset.Parse(nowUtc).UtcDateTime));
 
     [Fact]
     public void Auto_completed_sessions_count_as_used_and_disputes_stay_reserved()

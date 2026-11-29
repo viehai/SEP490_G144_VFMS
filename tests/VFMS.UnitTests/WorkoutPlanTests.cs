@@ -51,7 +51,7 @@ public sealed partial class WorkoutPlanTests
         Assert.False(plan.IsFallback);
         Assert.Equal("gemini-test", plan.GeneratedByAiModel);
         Assert.Equal(2, plan.PlanItems.Count);
-        Assert.Single(repo.Notifications);
+        Assert.Empty(repo.Notifications);   // the plan is returned by the request itself, so no notification
         // The archive is saved on its own before the new Active plan is added (one-active-plan unique index).
         Assert.Equal(1, repo.PersonalPlansAtFirstSave);
         Assert.Equal(Clock.GetUtcNow().UtcDateTime, repo.Profile!.AiConsentGrantedAt);

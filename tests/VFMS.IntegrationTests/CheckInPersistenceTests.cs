@@ -120,11 +120,12 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
         await using var db = new SqliteTestContext(_options);
         var gym = await db.MemberMemberships.SingleAsync();
         gym.IsDeleted = true;
+        var ptOrder = TestSeed.PaidPTOrder("m1", 4);
+        ptOrder.OrderNumber = "PT-ONLY";
         var contract = new PTPurchase
         {
             MemberUserId = "m1", PTUserId = "staff", Status = PTPurchaseStatus.Active,
-            StartDate = gym.StartDate, EndDate = gym.EndDate, TotalSessions = 4, RemainingSessions = 4,
-            Order = new Order { PurchaserUserId = "m1", OrderNumber = "PT-ONLY", OrderStatus = OrderStatus.Paid }
+            StartDate = gym.StartDate, EndDate = gym.EndDate, Order = ptOrder
         };
         db.PTPurchases.Add(contract);
         await db.SaveChangesAsync();
@@ -156,13 +157,13 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
         gym.MembershipStatus = MembershipStatus.Expired;
         var cancelled = new PTSession
         {
-            MemberUserId = "m1", PTUserId = "staff", SessionDate = gym.StartDate, SessionStatus = PTSessionStatus.Cancelled,
+            PTUserId = "staff", SessionDate = gym.StartDate, SessionStatus = PTSessionStatus.Cancelled,
             CancelledAt = DateTime.UtcNow.AddDays(-6)
         };
         var pt = new PTPurchase
         {
             MemberUserId = "m1", PTUserId = "staff", StartDate = gym.StartDate.AddDays(-10), EndDate = gym.StartDate,
-            TotalSessions = 1, RemainingSessions = 1, Sessions = [cancelled]
+            Order = TestSeed.PaidPTOrder("m1", 1), Sessions = [cancelled]
         };
         db.PTPurchases.Add(pt);
         await db.SaveChangesAsync();
@@ -191,11 +192,11 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
         plan.PackageComponent.ComponentType = ComponentType.PT;
         var contract = new PTPurchase
         {
-            MemberUserId = "m1", PTUserId = "staff", MemberMembershipId = plan.Id, Status = status,
-            StartDate = future ? plan.EndDate : plan.StartDate, EndDate = plan.EndDate, IsCompleted = completed
+            MemberUserId = "m1", PTUserId = "staff", MemberMembershipId = plan.Id, Status = completed ? PTPurchaseStatus.Completed : status,
+            StartDate = future ? plan.EndDate : plan.StartDate, EndDate = plan.EndDate
         };
         if (frozenToday)
-            contract.PTFreezes.Add(new PTFreeze { RequestedByUserId = "m1", ActualStartDate = plan.StartDate,
+            contract.PTFreezes.Add(new PTFreeze { RequestedStartDate = plan.StartDate, RequestedEndDate = plan.EndDate,
                 ActualEndDate = plan.EndDate, RequestStatus = PTFreezeRequestStatus.Approved });
         db.PTPurchases.Add(contract);
         await db.SaveChangesAsync();

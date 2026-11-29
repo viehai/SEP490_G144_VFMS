@@ -48,8 +48,13 @@ public sealed partial class MembershipPurchaseApiTests
         }
 
         // GBR-10: Gym access is checked at attendance, so a make-up after the membership ends is allowed.
+        // UC 4.7: the make-up is one of the trainer's published slots, so use the first one on a day after the contract ends.
+        var slot = (await trainer.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/buyer/weekly-template"))![0];
+        var day = contract.EndDate.AddDays(1);
+        while (day.DayOfWeek != slot.DayOfWeek)
+            day = day.AddDays(1);
         using var proposed = await member.PostAsJsonAsync($"/api/pt/sessions/{first.Id}/make-up",
-            new PTMakeUpRequest(contract.EndDate.AddDays(1), new TimeOnly(20, 0)));
+            new PTMakeUpRequest(day, slot.StartTime));
         Assert.True(proposed.StatusCode == HttpStatusCode.Created, await proposed.Content.ReadAsStringAsync());
     }
 
@@ -74,8 +79,12 @@ public sealed partial class MembershipPurchaseApiTests
         await AgreeToCancel(member, trainer, first);
 
         // The agreed cancellation inside the future freeze window already has a booked make-up.
+        var slot = (await trainer.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/buyer/weekly-template"))![0];
+        var day = contract.EndDate.AddDays(2);
+        while (day.DayOfWeek != slot.DayOfWeek)
+            day = day.AddDays(1);
         using var proposed = await member.PostAsJsonAsync($"/api/pt/sessions/{first.Id}/make-up",
-            new PTMakeUpRequest(contract.EndDate.AddDays(2), new TimeOnly(20, 0)));
+            new PTMakeUpRequest(day, slot.StartTime));
         Assert.True(proposed.StatusCode == HttpStatusCode.Created, await proposed.Content.ReadAsStringAsync());
         var makeUp = (await proposed.Content.ReadFromJsonAsync<PTSessionResponse>())!;
         using var acceptedMakeUp = await trainer.PostAsJsonAsync($"/api/pt/sessions/{makeUp.Id}/make-up/decision",
@@ -83,7 +92,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.True(acceptedMakeUp.StatusCode == HttpStatusCode.OK, await acceptedMakeUp.Content.ReadAsStringAsync());
 
         using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
-            new PTFreezeRequest(first.Date, first.Date.AddDays(7), "Travel"));
+            PTFreezeTestDocument.Request(first.Date, first.Date.AddDays(7), "Travel"));
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         var freeze = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         using var approved = await manager.PostAsJsonAsync($"/api/pt/manager/freezes/{freeze.Id}/decision",
@@ -117,7 +126,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var manager = Client("manager", "Manager");
         var (id, contract) = await ActivatedPTContract(member);
         using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
-            new PTFreezeRequest(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
+            PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         var freeze = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         PTSession firstHold;
@@ -148,10 +157,9 @@ public sealed partial class MembershipPurchaseApiTests
             new EphemeralDataProtectionProvider(), new ConfigurationBuilder().Build()), new PasswordHasher(), new Mapper(mapping));
     }
 
-    // Feature 4 serves Trainer Role PT only: a Yoga trainer neither sells packages nor takes over a contract,
-    // even if the account also holds the PT login role.
+    // Feature 4 serves Trainer Role PT only, even if a Yoga trainer also holds the PT login role.
     [Fact]
-    public async Task OnlyTrainerRolePTSellsPackagesAndTakesOverContracts()
+    public async Task OnlyTrainerRolePTSellsPackagesAndTrainerTransferLookupIsRemoved()
     {
         using var member = Client("member", "Member");
         var (id, contract) = await ActivatedPTContract(member);
@@ -168,10 +176,10 @@ public sealed partial class MembershipPurchaseApiTests
                 AcceptingNewMembers = true,
                 TrainerRoleId = _yogaTrainerRole
             });
-            (await db.PTPurchases.SingleAsync(p => p.Id == id)).TrainerChangeDeadline = _clock.Now.UtcDateTime.AddDays(7);
             await db.SaveChangesAsync();
         }
-        Assert.Empty((await member.GetFromJsonAsync<PTReplacementTrainer[]>($"/api/pt/contracts/{id}/replacement-trainers"))!);
+        using var removedTransferLookup = await member.GetAsync($"/api/pt/contracts/{id}/replacement-trainers");
+        Assert.Equal(HttpStatusCode.NotFound, removedTransferLookup.StatusCode);
 
         var packageId = (await member.GetFromJsonAsync<PTPackageResponse[]>("/api/pt/packages"))!.Single().Id;
         await using (var scope = _app.Services.CreateAsyncScope())
@@ -187,7 +195,7 @@ public sealed partial class MembershipPurchaseApiTests
 
     // Hiring itself runs on SQL Server only (TrainerRepository.RunExclusiveAsync); the hire and role removal are in TrainerWorkflowTests.
     [Fact]
-    public async Task ApplicationDetailFlagsAMemberWithAnUnfinishedPTContractAndActiveMemberServices()
+    public async Task ApplicationDetailFlagsUnfinishedPTButDoesNotExposeGymOrLockerWarnings()
     {
         using var member = Client("member", "Member");
         var (id, _) = await ActivatedPTContract(member);
@@ -219,7 +227,7 @@ public sealed partial class MembershipPurchaseApiTests
         {
             var match = (await Trainers(scope).Application(applicationId, "manager", default)).Data!.AccountMatch!;
             Assert.Equal(("Matched", "member", true), (match.Status, match.UserId, match.HasUnfinishedPTContract));
-            Assert.NotNull(match.MemberServicesUntil);
+            Assert.False(System.Text.Json.JsonSerializer.SerializeToElement(match).TryGetProperty("MemberServicesUntil", out _));
         }
 
         await using (var scope = _app.Services.CreateAsyncScope())
@@ -227,7 +235,6 @@ public sealed partial class MembershipPurchaseApiTests
             var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
             var contract = await db.PTPurchases.SingleAsync(p => p.Id == id);
             contract.Status = PTPurchaseStatus.Completed;
-            contract.IsCompleted = true;
             await db.SaveChangesAsync();
         }
         await using (var scope = _app.Services.CreateAsyncScope())

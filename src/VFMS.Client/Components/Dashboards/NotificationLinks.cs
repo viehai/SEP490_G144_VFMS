@@ -1,0 +1,34 @@
+using VFMS.Contracts.Dashboards;
+
+namespace VFMS.Client.Components.Dashboards;
+
+/// <summary>Maps a notification's target entity to the page that shows it, per role. Null = no related page.</summary>
+public static class NotificationLinks
+{
+    public static string? For(DashboardNotice n, Func<string, bool> inRole)
+    {
+        bool manager = inRole("Manager") || inRole("Admin"), staff = inRole("Staff"), trainer = inRole("PT") || inRole("YogaInstructor");
+        return n.EntityType switch
+        {
+            "MembershipFreeze" => manager ? "/manager/membership-freeze-requests" : "/my-freeze-requests",
+            "PTFreeze" => manager ? "/manager/pt-freeze-requests" : trainer ? "/pt/assigned-members" : "/my-pt-packages",
+            "PTPurchase" => staff ? "/staff/pt-cash-receipt" : "/my-pt-packages",
+            "PTSession" => trainer ? "/pt/assigned-members" : "/my-pt-packages",
+            "PaymentTransaction" or "Order" => "/my-transactions",
+            "GymAnnouncement" => "/announcements",
+            "SupplementOrder" => manager ? "/manager/supplement-orders" : staff ? "/staff/supplement-orders" : "/my-supplement-orders",
+            "PurchaseProposal" => manager ? "/manager/purchase-proposals" : "/staff/purchase-proposals",
+            "EquipmentIssueReport" => manager ? "/manager/equipment-issues" : staff ? "/staff/equipment-issues" : "/equipment-issues",
+            "Competition" or "CompetitionJoin" => "/competitions",
+            "LockerRentalContract" => n.EntityId is { } id
+                ? manager ? $"/manager/locker-contracts/{id}" : staff ? $"/staff/locker-contracts/{id}" : "/my-locker"
+                : "/my-locker",
+            "YogaClass" or "YogaClassSchedule" => manager ? "/manager/yoga" : staff ? "/staff/yoga" : trainer ? "/pt/yoga" : "/yoga/my-bookings",
+            "YogaClassOpeningRequest" => manager ? "/manager/yoga" : "/pt/yoga/class-requests",
+            "WorkoutPlan" => "/workout",
+            "TrainerApplication" => manager ? "/manager/trainer-applications" : trainer ? "/pt/trainer-profile" : "/careers/trainer/status",
+            "TrainerProfile" => "/pt/trainer-profile",
+            _ => null
+        };
+    }
+}

@@ -187,6 +187,7 @@ public sealed class MembershipDetailsTests
             throw new NotSupportedException();
         public void Add(Order order) => throw new NotSupportedException();
         public void Add(AuditLog audit) => throw new NotSupportedException();
+        public void Add(Notification notification) => throw new NotSupportedException();
         public Task SaveChangesAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 

@@ -26,11 +26,11 @@ public static class PersonalTrainingRules
 
     public const int MakeUpGraceDays = 14;
 
-    /// <summary>Any future start date is allowed; generated sessions also require 24 hours' notice.</summary>
+    /// <summary>Registration must be completed before the session date in Vietnam (UTC+7).</summary>
     public static bool CanStartOn(DateOnly start, DateOnly today) => start > today;
 
-    public static bool HasBookingNotice(DateOnly date, TimeOnly startTime, DateTime nowUtc) =>
-        date.ToDateTime(startTime, DateTimeKind.Utc).AddHours(-7) >= nowUtc.AddHours(24);
+    public static bool HasBookingNotice(DateOnly date, DateTime nowUtc) =>
+        date > DateOnly.FromDateTime(nowUtc.AddHours(7));
 
     /// <summary>GBR-14: make-up units can be used until 14 days after the contract end date.</summary>
     public static DateOnly MakeUpDeadline(DateOnly endDate) => endDate.AddDays(MakeUpGraceDays);
@@ -40,13 +40,14 @@ public static class PersonalTrainingRules
     public static Expression<Func<PTPurchase, bool>> StillRunning(DateOnly today)
     {
         var graceFrom = today.AddDays(-MakeUpGraceDays);
-        return p => !p.IsCompleted && (p.Status == PTPurchaseStatus.Active || p.Status == PTPurchaseStatus.Frozen) &&
+        return p => (p.Status == PTPurchaseStatus.Active || p.Status == PTPurchaseStatus.Frozen) &&
             (p.EndDate >= today || p.EndDate >= graceFrom && p.Sessions.Any(s =>
             s.SessionStatus == PTSessionStatus.Cancelled && s.CancelledAt != null && !s.IsCreditForfeited &&
             !p.Sessions.Any(r => r.ReplacementForSessionId == s.Id && r.SessionStatus != PTSessionStatus.Cancelled &&
                 r.SessionStatus != PTSessionStatus.MakeUpPending && r.SessionStatus != PTSessionStatus.MakeUpRequested) ||
             s.ReplacementForSessionId != null && (s.SessionStatus == PTSessionStatus.Scheduled ||
                 s.SessionStatus == PTSessionStatus.ReschedulePending || s.SessionStatus == PTSessionStatus.RescheduleRequested ||
+                s.SessionStatus == PTSessionStatus.CancellationPending || s.SessionStatus == PTSessionStatus.CancellationRequested ||
                 s.SessionStatus == PTSessionStatus.PendingFreeze || s.SessionStatus == PTSessionStatus.Disputed)));
     }
 
@@ -65,7 +66,7 @@ public static class PersonalTrainingRules
     /// <summary>Contract status shared by PT scheduling and gym entry. The caller can supply StillRunning from its database query.</summary>
     public static PTPurchaseStatus EffectiveStatus(PTPurchase p, DateOnly today, DateTime nowUtc, bool? stillRunning = null)
     {
-        if (p.IsCompleted || p.Status == PTPurchaseStatus.Completed) return PTPurchaseStatus.Completed;
+        if (p.Status == PTPurchaseStatus.Completed) return PTPurchaseStatus.Completed;
         if (p.Status == PTPurchaseStatus.PendingPayment)
             return p.HoldExpiresAt <= nowUtc ? PTPurchaseStatus.Expired : p.Status;
         if (p.Status == PTPurchaseStatus.Expired) return p.Status;
@@ -80,7 +81,15 @@ public static class PersonalTrainingRules
 
     public static bool Reserved(PTSessionStatus status) =>
         status is PTSessionStatus.Scheduled or PTSessionStatus.ReschedulePending or PTSessionStatus.RescheduleRequested
+            or PTSessionStatus.CancellationPending or PTSessionStatus.CancellationRequested
             or PTSessionStatus.PendingFreeze or PTSessionStatus.Disputed;
+
+    public static PTSessionStatus PublicSessionStatus(PTSessionStatus status) => status switch
+    {
+        PTSessionStatus.CancellationPending => PTSessionStatus.ReschedulePending,
+        PTSessionStatus.CancellationRequested => PTSessionStatus.RescheduleRequested,
+        _ => status
+    };
 
     public static bool Used(PTSessionStatus status) =>
         status is PTSessionStatus.Completed or PTSessionStatus.AutoCompleted or PTSessionStatus.NoShow;
@@ -89,6 +98,8 @@ public static class PersonalTrainingRules
         session.SessionStatus == PTSessionStatus.Scheduled ||
         session.SessionStatus == PTSessionStatus.ReschedulePending ||
         session.SessionStatus == PTSessionStatus.RescheduleRequested ||
+        session.SessionStatus == PTSessionStatus.CancellationPending ||
+        session.SessionStatus == PTSessionStatus.CancellationRequested ||
         session.SessionStatus == PTSessionStatus.PendingFreeze ||
         session.SessionStatus == PTSessionStatus.FreezeHold ||
         (session.SessionStatus == PTSessionStatus.CheckoutHold &&
@@ -100,12 +111,8 @@ public static class PersonalTrainingRules
     public static void Settle(PTPurchase p)
     {
         var (used, reserved) = Credits(p.Sessions);
-        p.RemainingSessions = Math.Max(0, p.TotalSessions - used);
-        if (p.RemainingSessions == 0 && reserved == 0)
-        {
+        if (used >= p.TotalSessions && reserved == 0)
             p.Status = PTPurchaseStatus.Completed;
-            p.IsCompleted = true;
-        }
     }
 
     /// <summary>GBR-103: after a 'PT Absent' report the PT can still record attendance until the end of the next day;

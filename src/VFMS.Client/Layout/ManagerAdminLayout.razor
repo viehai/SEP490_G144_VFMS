@@ -20,11 +20,11 @@
         "manager/trainer-applications", "manager/pt-packages", "manager/pt-freeze-requests", "manager/pt-attendance-disputes",
         "admin/business-reports", "admin/banned-words", "admin/audit-logs", "admin/dashboard/accounts",
         "manager/equipment", "manager/exercises", "manager/equipment-issues", "manager/purchase-proposals",
-        "manager/supplement-products", "manager/supplement-orders", "manager/promotions",
+        "manager/supplement-products", "manager/supplement-orders", "manager/promotions", "manager/announcements",
         "manager/yoga", "manager/dashboard", "admin/dashboard", "manager/competitions", "staff/competitions",
-        "manager/lockers", "manager/locker-clearances", "manager/feedback", "manager/consultations", "staff/feedback", "staff/consultations"
+        "manager/lockers", "manager/locker-pricing", "manager/locker-operations", "manager/locker-clearances", "manager/feedback", "manager/consultations", "staff/feedback", "staff/consultations"
     ];
 
-    private bool IsPreview => !LivePages.Contains(Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/'),
-        StringComparer.OrdinalIgnoreCase);
+    private bool IsPreview => !Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("manager/locker-contracts/", StringComparison.OrdinalIgnoreCase) &&
+        !LivePages.Contains(Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/'), StringComparer.OrdinalIgnoreCase);
 }

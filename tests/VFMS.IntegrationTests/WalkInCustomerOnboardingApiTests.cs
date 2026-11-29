@@ -108,8 +108,6 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddScoped<ITrainerRepository, TrainerRepository>();
         builder.Services.AddScoped<ITrainerService, TrainerService>();
-        builder.Services.AddRateLimiter(options => options.AddPolicy("trainer-public",
-            _ => RateLimitPartition.GetNoLimiter("trainer-test")));
         builder.Services.AddSingleton<IEmailService>(_emailService);
         builder.Services.AddSingleton<TimeProvider>(_clock);
         builder.Services.AddSingleton(CustomerPasswordSetupSettings.FromConfiguration(SetupUrl, isDevelopment: false));

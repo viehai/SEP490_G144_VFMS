@@ -47,6 +47,17 @@ public sealed class PasswordResetRepository(VfmsDbContext context) : IPasswordRe
 
         await context.RefreshTokens.Where(token => token.UserId == userId && token.RevokedAt == null)
             .ExecuteUpdateAsync(update => update.SetProperty(token => token.RevokedAt, now).SetProperty(token => token.UpdatedAt, now), cancellationToken);
+        // GBR-21: an account security alert is stored in-app in the same transaction as the change.
+        context.Notifications.Add(new Notification
+        {
+            RecipientUserId = userId,
+            NotificationType = nameof(NotificationType.SystemAlert),
+            Title = "Mật khẩu đã được đặt lại",
+            Message = "Mật khẩu tài khoản của bạn vừa được đặt lại. Nếu không phải bạn, hãy liên hệ phòng tập ngay.",
+            NotifiedAt = now,
+            EntityType = nameof(ApplicationUser)
+        });
+        await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
     }

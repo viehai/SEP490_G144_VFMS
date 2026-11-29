@@ -18,6 +18,8 @@ public class Notification : BaseEntity
     /// <summary>Deep-link reference (entity type + id) for navigation.</summary>
     public string? EntityType { get; set; }
     public int? EntityId { get; set; }
+    /// <summary>Set by the retention job once a read notification is older than 90 days (GBR-21).</summary>
+    public DateTime? ArchivedAt { get; set; }
 
     // ── Navigation Properties ──────────────────────────────────
     public ApplicationUser Recipient { get; set; } = null!;

@@ -1,4 +1,4 @@
-using Microsoft.Data.Sqlite;
+﻿using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Services;
 using VFMS.Contracts.Yoga;
@@ -87,7 +87,7 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
         var cancelled = await service.CancelAsync("b1", first.Data!.BookingId!.Value, new CancelYogaBookingRequest());   // SCRUM-107
         Assert.True(cancelled.IsSuccess, cancelled.ErrorMessage);
         Assert.Equal(YogaClassStatus.Full, (await db.YogaClasses.AsNoTracking().SingleAsync()).ClassStatus);   // b3 took the freed seat
-        Assert.Equal("b3", (await db.Notifications.AsNoTracking().SingleAsync()).RecipientUserId);
+        Assert.Equal("b3", (await db.Notifications.AsNoTracking().SingleAsync(n => n.Title == "Bạn đã có chỗ trong lớp yoga")).RecipientUserId);
         Assert.Equal(YogaWaitlistStatus.Promoted, (await db.YogaWaitlists.AsNoTracking().SingleAsync()).WaitlistStatus);   // placed automatically (GBR-82)
         Assert.Equal(YogaBookingStatus.Confirmed, (await db.YogaBookings.AsNoTracking().SingleAsync(b => b.MemberUserId == "b3")).BookingStatus);
 

@@ -112,7 +112,7 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
         Context.Gyms.AnyAsync(gym => gym.IsAcceptingTrainerApplications, cancellationToken);
 
     public Task<ApplicationUser?> GetUserAsync(string userId, CancellationToken cancellationToken = default) =>
-        Context.ApplicationUsers.FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
+        Context.ApplicationUsers.Include(x => x.PhysicalProfile).FirstOrDefaultAsync(x => x.UserId == userId, cancellationToken);
 
     public Task<TrainerProfile?> GetProfileAsync(int id, CancellationToken cancellationToken = default) =>
         Context.TrainerProfiles.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -151,6 +151,11 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
         {
             var trackingCode = filter.TrackingCode.Trim();
             query = query.Where(x => x.TrackingCode == trackingCode);
+        }
+        if (!string.IsNullOrWhiteSpace(filter.Name))
+        {
+            var name = filter.Name.Trim();
+            query = query.Where(x => x.FullName.Contains(name));
         }
         if (filter.From != null)
             query = query.Where(x => x.SubmittedAt >= filter.From);
@@ -235,7 +240,7 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
 
     public async Task<IReadOnlyList<ApplicationUser>> FindMatchingAccountsAsync(string email, string? phoneNumber,
         CancellationToken cancellationToken = default)
-        => await AccountsWithContacts(email, phoneNumber).ToListAsync(cancellationToken);
+        => await AccountsWithContacts(email, phoneNumber).Include(u => u.PhysicalProfile).ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<string>> GetUsersWithAnyRoleAsync(IReadOnlyCollection<string> userIds,
         IReadOnlyCollection<string> roleNames, CancellationToken cancellationToken = default) =>
@@ -244,20 +249,9 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
 
     public Task<bool> HasUnfinishedPTContractAsync(string userId, DateTime now, DateOnly makeUpFrom,
         CancellationToken cancellationToken = default) =>
-        Context.PTPurchases.AnyAsync(p => p.MemberUserId == userId && !p.IsCompleted &&
+        Context.PTPurchases.AnyAsync(p => p.MemberUserId == userId && p.Status != PTPurchaseStatus.Completed &&
             (p.Status == PTPurchaseStatus.PendingPayment && p.HoldExpiresAt > now ||
              (p.Status == PTPurchaseStatus.Active || p.Status == PTPurchaseStatus.Frozen) && p.EndDate >= makeUpFrom), cancellationToken);
-
-    public Task<DateOnly?> GetLatestGymMembershipEndAsync(string userId, DateOnly today, CancellationToken cancellationToken = default) =>
-        Context.MemberMemberships.Where(m => m.MemberUserId == userId && m.MembershipStatus == MembershipStatus.Active &&
-                m.EndDate >= today && m.PackageComponent.ComponentType == ComponentType.GYM)
-            .OrderByDescending(m => m.EndDate).Select(m => (DateOnly?)m.EndDate).FirstOrDefaultAsync(cancellationToken);
-
-    public Task<DateOnly?> GetLatestLockerRentalEndAsync(string userId, CancellationToken cancellationToken = default) =>
-        Context.LockerRentalContracts.Where(c => c.CustomerUserId == userId &&
-                (c.ContractStatus == LockerContractStatus.Active || c.ContractStatus == LockerContractStatus.Overdue ||
-                 c.ContractStatus == LockerContractStatus.PendingHandover))
-            .OrderByDescending(c => c.EndDate).Select(c => (DateOnly?)c.EndDate).FirstOrDefaultAsync(cancellationToken);
 
     public Task<TrainerProfile?> FindProfileForHireAsync(string userId, CancellationToken cancellationToken = default) =>
         Context.TrainerProfiles.FirstOrDefaultAsync(x => x.PTUserId == userId,
@@ -317,10 +311,12 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
     // ── Public directory (UC 3.4) ────────────────────────────────
 
     // UC 3.4: the directory lists active PT and Yoga trainers; Yoga trainers teaching classes stay visible.
-    private IQueryable<TrainerProfileResponse> PublicProfiles() =>
+    // The level filter compares the enum column before projection: EF cannot translate Level.ToString() in a WHERE.
+    private IQueryable<TrainerProfileResponse> PublicProfiles(TrainerLevel? level = null) =>
         from profile in Context.TrainerProfiles
         join user in Context.ApplicationUsers on profile.PTUserId equals user.UserId
-        where profile.IsActive && user.AccountStatus == AccountStatus.Active && !user.IsBanned
+        where profile.IsActive && user.AccountStatus == AccountStatus.Active && !user.IsBanned &&
+            (level == null || profile.Level == level)
         select new TrainerProfileResponse
         {
             Id = profile.Id,
@@ -328,22 +324,20 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
             FullName = user.FullName,
             Level = profile.Level.ToString(),
             Specialty = profile.Specialty,
-            Gender = profile.Gender,
+            Gender = user.PhysicalProfile != null ? user.PhysicalProfile.Gender ?? "" : "",
             ExperienceYears = profile.ExperienceYears,
             Bio = profile.Bio,
-            AvatarUrl = profile.AvatarJson != null && profile.AvatarJson != ""
-                ? "/api/trainers/" + profile.Id + "/avatar"
-                : profile.AvatarUrl,
+            AvatarUrl = user.AvatarUrl,
             // Written inline: EF cannot translate a helper method call inside this projection.
             AverageRating = Context.TrainerReviews
                 .Where(r => r.TrainerUserId == profile.PTUserId && r.PTPurchaseId != null && r.IsVisible &&
                     r.ReviewStatus == TrainerReviewStatus.Approved)
                 .Select(r => (decimal?)r.Rating).Average() ?? 0,
             IsAcceptingNewMembers = profile.AcceptingNewMembers,
-            NotAcceptingSince = profile.NotAcceptingSince,
-            NotAcceptingCountFrom = profile.NotAcceptingCountFrom ?? profile.NotAcceptingSince,
+            NotAcceptingSince = profile.AcceptingNewMembers ? null : profile.ReadinessSince,
+            NotAcceptingCountFrom = profile.NotAcceptingCountFrom ?? (profile.AcceptingNewMembers ? null : profile.ReadinessSince),
             NotAcceptingAccumulatedDays = profile.NotAcceptingAccumulatedDays,
-            AcceptingSince = profile.AcceptingSince,
+            AcceptingSince = profile.AcceptingNewMembers ? profile.ReadinessSince : null,
             TrainerRole = profile.TrainerRole != null ? profile.TrainerRole.RoleName : ""
         };
 
@@ -355,7 +349,14 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
     public async Task<(IReadOnlyList<TrainerProfileResponse> Items, int TotalCount)> SearchPublicProfilesAsync(TrainerSearch search,
         CancellationToken cancellationToken = default)
     {
-        var query = PublicProfiles();
+        TrainerLevel? level = null;
+        if (!string.IsNullOrEmpty(search.Level))
+        {
+            if (!Enum.TryParse<TrainerLevel>(search.Level, out var parsedLevel))
+                return ([], 0);
+            level = parsedLevel;
+        }
+        var query = PublicProfiles(level);
         if (search.Search != null)
             query = query.Where(x => x.FullName.Contains(search.Search) || x.Specialty.Contains(search.Search));
         if (!string.IsNullOrEmpty(search.TrainerRole))
@@ -364,8 +365,6 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
             query = query.Where(x => x.Gender == search.Gender);
         if (search.MinimumRating != null)
             query = query.Where(x => x.AverageRating >= search.MinimumRating);
-        if (!string.IsNullOrEmpty(search.Level))
-            query = query.Where(x => x.Level == search.Level);
         if (search.AcceptingNewMembers != null)
             query = query.Where(x => x.IsAcceptingNewMembers == search.AcceptingNewMembers);
         var total = await query.CountAsync(cancellationToken);
@@ -381,7 +380,7 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
         CancellationToken cancellationToken = default) =>
         Context.PTPurchases.AnyAsync(x => x.MemberUserId == memberId && x.PTUserId == trainerUserId &&
             (x.Status == PTPurchaseStatus.Active || x.Status == PTPurchaseStatus.Frozen) &&
-            !x.IsCompleted && x.EndDate >= today, cancellationToken);
+            x.Status != PTPurchaseStatus.Completed && x.EndDate >= today, cancellationToken);
 
     public Task<int> CountPublishedReviewsAsync(string trainerUserId, CancellationToken cancellationToken = default) =>
         PublishedReviews(trainerUserId).CountAsync(cancellationToken);
@@ -398,19 +397,6 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
         CancellationToken cancellationToken = default) =>
         Context.PTPurchases.Where(p => p.PTUserId == trainerUserId).Where(PersonalTrainingRules.StillRunning(today))
             .AnyAsync(cancellationToken);
-
-    public async Task<IReadOnlyList<PTPurchase>> GetContractsWithTrainerChangeDeadlineAsync(string trainerUserId,
-        CancellationToken cancellationToken = default) =>
-        await Context.PTPurchases.Where(p => p.PTUserId == trainerUserId && p.TrainerChangeDeadline != null)
-            .ToListAsync(cancellationToken);
-
-    public async Task<IReadOnlyList<PTPurchase>> GetUntouchedRunningContractsAsync(string trainerUserId, DateOnly today,
-        CancellationToken cancellationToken = default) =>
-        await Context.PTPurchases.Where(p => p.PTUserId == trainerUserId &&
-            p.Status == PTPurchaseStatus.Active && !p.IsCompleted && p.EndDate >= today &&
-            !p.Sessions.Any(s => s.SessionStatus == PTSessionStatus.Completed || s.SessionStatus == PTSessionStatus.AutoCompleted ||
-                s.SessionStatus == PTSessionStatus.NoShow || s.SessionStatus == PTSessionStatus.Disputed))
-            .ToListAsync(cancellationToken);
 
     // ── Files and email queue ────────────────────────────────────
 
