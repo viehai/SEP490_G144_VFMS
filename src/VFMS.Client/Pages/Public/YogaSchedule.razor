@@ -45,7 +45,7 @@
     {
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#6F6966]" aria-label="Chú thích">
             <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm border border-[#D8D1CD] bg-white"></span>Còn chỗ</span>
-            <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm border border-amber-200 bg-amber-50"></span>Hết chỗ (vào danh sách chờ)</span>
+            <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm border border-amber-200 bg-amber-50"></span>Hết chỗ (đăng ký hàng chờ)</span>
             @if (_isMember)
             {
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm border border-[#B83A3A] bg-[#F3E4E2]"></span>Lớp bạn đã đặt hoặc đang chờ: không đặt lại được</span>
@@ -171,13 +171,13 @@
                 }
                 else
                 {
-                    <p class="text-sm text-[#242424]">Lớp đã đủ chỗ. Bạn sẽ được vào danh sách chờ miễn phí và được báo khi có chỗ trống.</p>
+                    <p class="text-sm text-[#242424]">Lớp đã đủ chỗ. Bạn sẽ vào hàng chờ miễn phí; khi có chỗ trống, người đăng ký trước được tự động xếp vào lớp trước và nhận thông báo. Hàng chờ bị hủy khi hết hạn đăng ký.</p>
                 }
                 <StatusMessage Error="@_bookingError" />
                 <div class="flex justify-end gap-2">
                     <button type="button" class="@Ui.Button" @onclick="CloseBooking">Hủy</button>
                     <button type="button" class="@Ui.PrimaryButton disabled:opacity-50" disabled="@_bookingBusy" @onclick="ConfirmBooking">
-                        @(_bookingBusy ? "Đang gửi…" : b.FreeSeats > 0 ? "Xác nhận đặt chỗ" : "Vào danh sách chờ")
+                        @(_bookingBusy ? "Đang gửi…" : b.FreeSeats > 0 ? "Xác nhận đặt chỗ" : "Đăng ký hàng chờ")
                     </button>
                 </div>
             }
@@ -261,7 +261,7 @@
         if (_booked.TryGetValue(s.YogaClassId, out var b))
             return ("Confirmed", b.MatNumber is { } mat ? $"Đã đặt · thảm {mat}" : "Đã đặt", false, true);
         if (_waiting.TryGetValue(s.YogaClassId, out var w))
-            return w.SeatOffered ? ("Available", "Có chỗ cho bạn", true, true) : ("Waitlisted", $"Đang chờ · #{w.Position}", false, true);
+            return ("Waitlisted", $"Đang chờ · #{w.Position}", false, true);
         return s.FreeSeats > 0 ? ("Available", $"Còn {s.FreeSeats} chỗ", true, false) : ("Full", "Hết chỗ", true, false);
     }
 
@@ -293,7 +293,7 @@
                 @if (canBook)
                 {
                     <button type="button" class="@($"block w-full rounded-lg px-2 py-1.5 text-xs font-semibold transition {(s.FreeSeats > 0 || mine ? "bg-[#B83A3A] text-white hover:bg-[#9F3030]" : "border border-[#C9C0BB] bg-[#F8F5F2] text-[#242424] hover:bg-[#ECE8E4]")}")" @onclick="() => OpenBooking(s)">
-                        @(mine || s.FreeSeats > 0 ? "Đặt chỗ" : "Vào danh sách chờ")
+                        @(mine || s.FreeSeats > 0 ? "Đặt chỗ" : "Đăng ký hàng chờ")
                     </button>
                 }
                 else

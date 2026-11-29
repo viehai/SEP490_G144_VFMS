@@ -18,6 +18,7 @@ public sealed class YogaBookingService : IYogaBookingService
     public static readonly TimeSpan Suspension = TimeSpan.FromDays(7);
     public const int NoShowLimit = 3;
     public static readonly TimeSpan LateCancellationCutoff = TimeSpan.FromHours(2);   // GBR-83
+    public const string RegistrationClosedCancelMessage = "Lớp đã hết hạn đăng ký nên không thể hủy đặt chỗ nữa.";   // MSG-62
 
     private readonly IYogaBookingRepository _repository;
     private readonly TimeProvider _clock;
@@ -115,7 +116,7 @@ public sealed class YogaBookingService : IYogaBookingService
         };
         _repository.Add(booking);
         if (myWaitlistEntry is not null)
-            myWaitlistEntry.WaitlistStatus = YogaWaitlistStatus.Promoted;   // GBR-82: the notified member took the seat
+            myWaitlistEntry.WaitlistStatus = YogaWaitlistStatus.Promoted;   // a waiting member who booked a free seat leaves the queue
         if (confirmed.Count + 1 >= yogaClass.MaxParticipants)
             yogaClass.ClassStatus = YogaClassStatus.Full;   // GBR-80
         // GBR-21: booking confirmations are in-app only.
@@ -154,7 +155,8 @@ public sealed class YogaBookingService : IYogaBookingService
             .Select(x => new MyYogaBookingResponse(x.Booking.Id, x.Booking.YogaClassId, x.Booking.YogaClass.ClassName,
                 x.Next!.ScheduledDate, x.Next.StartTime, x.Next.EndTime, x.Next.YogaStudio.StudioName, x.Booking.MatNumber, "Confirmed",
                 !MembershipRules.CoversYogaClass(memberships, x.Booking.YogaClass.DifficultyLevel, x.Next.ScheduledDate),
-                x.Booking.YogaClass.DifficultyLevel))
+                x.Booking.YogaClass.DifficultyLevel,
+                now < x.Booking.YogaClass.RegistrationDeadline))   // GBR-83: cancel only while registration is open
             .ToList();
 
         // Past tab: sessions that started while the member held the booking.
@@ -173,10 +175,21 @@ public sealed class YogaBookingService : IYogaBookingService
 
         var waitlist = (await _repository.GetMemberWaitlistAsync(memberUserId, cancellationToken))
             .Select(w => new MyYogaWaitlistResponse(w.YogaClassSchedule.YogaClassId, w.YogaClassSchedule.YogaClass.ClassName,
-                w.Position, w.NotifiedAt is not null))
+                w.Position))
+            .ToList();
+        // Classes the gym cancelled while the member held a seat (GBR-146, GBR-81), so they see why; hidden once the class would have ended.
+        // The class cancel closes the seat in the same save; SaveChanges restamps UpdatedAt a moment later, hence the window.
+        // A seat the member gave up earlier is older than that, and none can be given up after the class is cancelled.
+        var today = YogaTime.Today(_clock);
+        var cancelled = bookings
+            .Where(b => b.BookingStatus == YogaBookingStatus.Cancelled && b.YogaClass.ClassStatus == YogaClassStatus.Cancelled &&
+                        b.CancelledAt >= b.YogaClass.UpdatedAt.AddMinutes(-1) && b.YogaClass.EndDate >= today)
+            .OrderByDescending(b => b.CancelledAt)
+            .Select(b => new MyYogaCancelledClassResponse(b.YogaClassId, b.YogaClass.ClassName, b.YogaClass.CancellationReason,
+                DateTime.SpecifyKind(b.CancelledAt!.Value, DateTimeKind.Utc)))
             .ToList();
         // An empty result is still 200; the screen shows MSG-01 "No matching records found."
-        return Result<MyYogaBookingsResponse>.Success(new MyYogaBookingsResponse(upcoming, past, waitlist));
+        return Result<MyYogaBookingsResponse>.Success(new MyYogaBookingsResponse(upcoming, past, waitlist, cancelled));
     }
 
     private static string ResultOf(YogaAttendance? attendance) => attendance?.AttendanceStatus switch
@@ -207,11 +220,15 @@ public sealed class YogaBookingService : IYogaBookingService
     {
         var now = _clock.GetUtcNow().UtcDateTime;
         var yogaClass = (await _repository.GetClassAsync(booking.YogaClassId, cancellationToken))!;
+        // GBR-83: a booking can be cancelled only while registration is open; after that a missed lesson is simply an absence.
+        if (now >= yogaClass.RegistrationDeadline)
+            return Result<YogaBookingResponse>.Failure(RegistrationClosedCancelMessage, "YOGA_CANCEL_REGISTRATION_CLOSED", 409);   // MSG-62
         var next = NextSession(yogaClass, now);
         if (next is null)
             return Result<YogaBookingResponse>.Failure("Lớp này không còn buổi học sắp tới để hủy.", "NO_UPCOMING_SESSION", 409);
 
-        // GBR-83: free up to 2 hours before the next session; later only after the member accepts MSG-34.
+        // GBR-83: free up to 2 hours before the next session (only possible when a lesson starts before the deadline);
+        // later only after the member accepts MSG-34.
         var late = YogaTime.ToUtc(next.ScheduledDate, next.StartTime) - now < LateCancellationCutoff;
         if (late && !request.ConfirmLateCancellation)
             return Result<YogaBookingResponse>.Failure(
@@ -239,25 +256,9 @@ public sealed class YogaBookingService : IYogaBookingService
         if (yogaClass.ClassStatus == YogaClassStatus.Full)
             yogaClass.ClassStatus = YogaClassStatus.Open;   // the seat is free again
 
-        // GBR-82: offer the seat to the first waiting member who could book it (a usable plan covering the class, TC-YEXP).
-        // shortcut: the seat is not held for them, anyone may book it first; hold it if members complain.
-        YogaWaitlist? first = null;
-        foreach (var waiting in (await _repository.GetWaitlistAsync(yogaClass.Id, cancellationToken)).Where(w => w.NotifiedAt is null))
-            if (MembershipRules.CoversYogaClass(await _repository.GetMembershipsAsync(waiting.MemberUserId, cancellationToken),
-                    yogaClass.DifficultyLevel, YogaTime.Today(_clock)))
-            {
-                first = waiting;
-                break;
-            }
-        if (first is not null)
-        {
-            first.NotifiedAt = now;
-            var notice = AuditedWriter.Notify(first.MemberUserId, null, "Lớp yoga vừa có chỗ trống",
-                $"Lớp {yogaClass.ClassName} vừa có chỗ trống. Hãy đặt ngay để giữ chỗ.", nameof(YogaClass),
-                NotificationType.YogaBookingConfirmed);
-            notice.EntityId = yogaClass.Id;
-            _repository.Add(notice);
-        }
+        // GBR-82: while registration is open the freed seat goes straight to the first waiting member who could book it.
+        if (now < yogaClass.RegistrationDeadline)
+            await PlaceFirstWaitingAsync(yogaClass, booking.MatNumber, next, now, cancellationToken);
         await _repository.SaveChangesAsync(cancellationToken);
 
         var message = "Cập nhật đặt lớp yoga thành công.";   // MSG-03
@@ -266,6 +267,53 @@ public sealed class YogaBookingService : IYogaBookingService
                 $" Đây là lần vắng mặt thứ ba trong 30 ngày nên bạn bị khóa đặt lớp yoga đến {until + YogaTime.GymOffset:dd/MM/yyyy HH:mm}.");
         return Result<YogaBookingResponse>.Success(new YogaBookingResponse(
             booking.Id, yogaClass.Id, yogaClass.ClassName, "Cancelled", booking.MatNumber, null, message));
+    }
+
+    /// <summary>
+    /// GBR-82: books the freed seat (the same mat when it is free) for the first waiting member, in queue order, who has a
+    /// usable plan covering the class and its next session (GBR-133, GBR-143) and no booking ban (GBR-84), and tells them (MSG-60).
+    /// Members who can't take it keep their place. Runs inside the cancellation's class lock.
+    /// </summary>
+    private async Task PlaceFirstWaitingAsync(
+        YogaClass yogaClass, int? freedMat, YogaClassSchedule next, DateTime now, CancellationToken cancellationToken)
+    {
+        var confirmed = Confirmed(yogaClass).ToList();
+        if (confirmed.Count >= yogaClass.MaxParticipants)
+            return;
+        foreach (var waiting in await _repository.GetWaitlistAsync(yogaClass.Id, cancellationToken))
+        {
+            if (confirmed.Any(b => b.MemberUserId == waiting.MemberUserId))
+                continue;
+            var memberships = await _repository.GetMembershipsAsync(waiting.MemberUserId, cancellationToken);
+            var plan = MembershipRules.Usable(
+                memberships.Where(m => YogaRules.PlanCovers(m.PackageComponent.YogaDifficultyLevel, yogaClass.DifficultyLevel)),
+                YogaTime.Today(_clock), ComponentType.YOGA);
+            if (plan is null || !MembershipRules.CoversYogaClass(memberships, yogaClass.DifficultyLevel, next.ScheduledDate) ||
+                SuspendedUntil(await _repository.GetNoShowTimesAsync(waiting.MemberUserId, now - NoShowWindow - Suspension, cancellationToken), now) is not null)
+                continue;
+
+            var taken = confirmed.Where(b => b.MatNumber is not null).Select(b => b.MatNumber!.Value).ToHashSet();
+            var mat = freedMat is { } m && !taken.Contains(m) ? m : Enumerable.Range(1, yogaClass.MaxParticipants).First(n => !taken.Contains(n));
+            _repository.Add(new YogaBooking
+            {
+                YogaClassId = yogaClass.Id,
+                OrderItemId = plan.OrderItemId,
+                MemberUserId = waiting.MemberUserId,
+                MatNumber = mat,
+                BookedAt = now,
+                BookingStatus = YogaBookingStatus.Confirmed
+            });
+            waiting.WaitlistStatus = YogaWaitlistStatus.Promoted;
+            waiting.NotifiedAt = now;
+            if (confirmed.Count + 1 >= yogaClass.MaxParticipants)
+                yogaClass.ClassStatus = YogaClassStatus.Full;   // GBR-80
+            var notice = AuditedWriter.Notify(waiting.MemberUserId, null, "Bạn đã có chỗ trong lớp yoga",
+                $"Lớp {yogaClass.ClassName} vừa có chỗ trống nên bạn đã được xếp vào lớp từ danh sách chờ (thảm số {mat}).",
+                nameof(YogaClass), NotificationType.YogaBookingConfirmed);   // MSG-60
+            notice.EntityId = yogaClass.Id;
+            _repository.Add(notice);
+            return;
+        }
     }
 
     /// <summary>
@@ -289,7 +337,7 @@ public sealed class YogaBookingService : IYogaBookingService
         await _repository.SaveChangesAsync(cancellationToken);
         return Result<YogaBookingResponse>.Success(new YogaBookingResponse(
             null, yogaClass.Id, yogaClass.ClassName, "Waitlisted", null, entry.Position,
-            $"Lớp đã đủ chỗ. Bạn ở vị trí số {entry.Position} trong danh sách chờ; chúng tôi sẽ báo khi có chỗ trống."), 202);
+            $"Lớp đã đủ chỗ. Bạn ở vị trí số {entry.Position} trong danh sách chờ; khi có chỗ trống bạn sẽ được tự động xếp vào lớp và nhận thông báo."), 202);
     }
 
     /// <summary>GBR-84: end of the booking ban if some no-show in the last 7 days was the 3rd within 30 days, else null.</summary>

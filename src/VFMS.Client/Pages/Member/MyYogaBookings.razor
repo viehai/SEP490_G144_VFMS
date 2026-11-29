@@ -34,6 +34,17 @@
     }
     else if (_data is not null)
     {
+        @* GBR-146/GBR-81: classes the gym cancelled while the member held a seat, with the reason. *@
+        @foreach (var c in _data.Cancelled ?? [])
+        {
+            <div role="alert" class="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">
+                <p><b>Lớp @c.ClassName đã bị hủy</b> ngày @DateTime.SpecifyKind(c.CancelledAt, DateTimeKind.Utc).AddHours(7).ToString("dd/MM/yyyy HH:mm").</p>
+                @if (!string.IsNullOrWhiteSpace(c.Reason))
+                {
+                    <p class="mt-1"><b>Lý do:</b> @c.Reason</p>
+                }
+            </div>
+        }
         @if (_tab == "upcoming")
         {
             @if (_data.Upcoming.Count == 0)
@@ -101,7 +112,14 @@
                                         <a href="@BuyNewHref(b.DifficultyLevel)" aria-describedby="hold-@b.BookingId"
                                            class="inline-flex min-h-[44px] items-center rounded-lg bg-[#B83A3A] px-5 py-2 text-sm font-semibold text-white hover:bg-[#9F2F2F] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B83A3A]">Mua gói mới</a>
                                     }
-                                    <button type="button" class="@Ui.DangerButton" disabled="@_working" @onclick="() => _confirmId = b.BookingId">Hủy đặt chỗ</button>
+                                    @if (b.CanCancel)
+                                    {
+                                        <button type="button" class="@Ui.DangerButton" disabled="@_working" @onclick="() => _confirmId = b.BookingId">Hủy đặt chỗ</button>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-sm text-[#6F6966]">Lớp đã hết hạn đăng ký nên không thể hủy đặt chỗ.</span>   @* GBR-83 *@
+                                    }
                                 }
                             </div>
                         </li>
@@ -150,14 +168,7 @@
                                 <p class="font-semibold">@w.ClassName</p>
                                 <p class="text-xs text-[#6F6966]">Vị trí thứ @w.Position trong danh sách chờ</p>
                             </div>
-                            @if (w.SeatOffered)
-                            {
-                                <a href="/yoga/schedule" class="@Ui.PrimaryButton">Có chỗ trống · Đặt ngay</a>
-                            }
-                            else
-                            {
-                                <StatusBadge Status="Waitlisted" Label="Đang chờ" />
-                            }
+                            <StatusBadge Status="Waitlisted" Label="Đang chờ" />
                         </li>
                     }
                 </ul>

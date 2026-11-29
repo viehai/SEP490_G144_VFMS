@@ -63,6 +63,19 @@ public static class PersonalTrainingRules
         return cached.Check(p);
     }
 
+    /// <summary>Contract status shared by PT scheduling and gym entry. The caller can supply StillRunning from its database query.</summary>
+    public static PTPurchaseStatus EffectiveStatus(PTPurchase p, DateOnly today, DateTime nowUtc, bool? stillRunning = null)
+    {
+        if (p.Status == PTPurchaseStatus.Completed) return PTPurchaseStatus.Completed;
+        if (p.Status == PTPurchaseStatus.PendingPayment)
+            return p.HoldExpiresAt <= nowUtc ? PTPurchaseStatus.Expired : p.Status;
+        if (p.Status == PTPurchaseStatus.Expired) return p.Status;
+        if (p.PTFreezes.Any(f => f.RequestStatus is PTFreezeRequestStatus.Approved or PTFreezeRequestStatus.Active or PTFreezeRequestStatus.Completed
+            && f.ActualStartDate <= today && today < f.ActualEndDate))
+            return PTPurchaseStatus.Frozen;
+        return (stillRunning ?? IsStillRunning(p, today)) ? PTPurchaseStatus.Active : PTPurchaseStatus.Expired;
+    }
+
     public static Expression<Func<T, bool>> Not<T>(Expression<Func<T, bool>> predicate) =>
         Expression.Lambda<Func<T, bool>>(Expression.Not(predicate.Body), predicate.Parameters);
 
@@ -93,7 +106,8 @@ public static class PersonalTrainingRules
             session.PTPurchase.Status == PTPurchaseStatus.PendingPayment &&
             session.PTPurchase.HoldExpiresAt > now);
 
-    /// <summary>Completes the contract once nothing is left. Requires the sessions and purchased order item.</summary>
+    /// <summary>Recounts the remaining sessions and completes the contract once nothing is left; needs p.Sessions loaded.
+    /// Unrecorded sessions keep their reserved credit.</summary>
     public static void Settle(PTPurchase p)
     {
         var (used, reserved) = Credits(p.Sessions);

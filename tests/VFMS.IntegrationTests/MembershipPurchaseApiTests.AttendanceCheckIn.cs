@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using VFMS.Contracts.CheckIn;
 using VFMS.Contracts.Common;
 using VFMS.Contracts.PersonalTraining;
 using VFMS.Domain.Entities;
@@ -10,7 +11,7 @@ using VFMS.Infrastructure.Data;
 
 namespace VFMS.IntegrationTests;
 
-// UC 4.6 / UC 4.11 / GBR-103 after GBR-92: check-in 'Present', the PT's response period and the dispute check-in view.
+// PT attendance, facility visits and the trainer's response to a member report.
 public sealed partial class MembershipPurchaseApiTests
 {
     [Fact]
@@ -39,6 +40,69 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
         Assert.False(Assert.Single((await manager.GetFromJsonAsync<PagedResponse<PTAttendanceDispute>>(
             "/api/pt/manager/attendance-disputes?processed=false&page=1"))!.Items).TrainerRecordedPresent);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FacilityEntryAndExitDuringPtAppointmentLeaveAttendanceAndCreditsUntouched(bool kiosk)
+    {
+        using var member = Client("member", "Member");
+        using var staff = Client("staff", "Staff");
+        var (id, contract) = await ActivatedPTContract(member);
+        var session = contract.Sessions[0];
+        _clock.Now = LocalTime(session.Date, session.StartTime);
+        var qr = await member.GetFromJsonAsync<MemberQrResponse>("/api/my-qr");
+        var scan = new KioskScanRequest(null, qr!.Token);
+        using var entered = kiosk
+            ? await staff.PostAsJsonAsync("/api/kiosk/check-in", scan)
+            : await staff.PostAsJsonAsync("/api/check-ins/manual", new ManualCheckInRequest("member"));
+        Assert.True(entered.StatusCode == HttpStatusCode.Created, await entered.Content.ReadAsStringAsync());
+        var entry = (await entered.Content.ReadFromJsonAsync<CheckInResultResponse>())!;
+        Assert.Null(entry.CompletedPtSessionId);
+        using var exited = kiosk
+            ? await staff.PostAsJsonAsync("/api/kiosk/check-out", scan)
+            : await staff.PostAsync($"/api/check-ins/{entry.CheckInId}/check-out", null);
+        Assert.Equal(HttpStatusCode.OK, exited.StatusCode);
+
+        var after = await ContractOf(member, id);
+        Assert.Equal("Scheduled", after.Sessions.Single(s => s.Id == session.Id).Status);
+        Assert.Equal((contract.UsedCredits, contract.RemainingCredits), (after.UsedCredits, after.RemainingCredits));
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+        var stored = await db.PTSessions.SingleAsync(s => s.Id == session.Id);
+        Assert.Null(stored.CheckInCompletedAt);
+        Assert.Null(stored.AttendanceRecordedAt);
+        Assert.Equal(CheckInStatus.CheckedOut, (await db.CheckIns.SingleAsync(c => c.Id == entry.CheckInId)).Status);
+    }
+
+    [Fact]
+    public async Task OnlyTheTrainerAssignedToTheSessionCanRecordLateAttendanceAfterAContractTransfer()
+    {
+        using var member = Client("member", "Member");
+        using var original = Client("buyer", "PT");
+        using var successor = Client("gift", "PT");
+        var (id, contract) = await ActivatedPTContract(member);
+        var session = contract.Sessions[0];
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            db.ApplicationUserRoles.Add(new ApplicationUserRole
+            {
+                UserId = "gift", Role = await db.ApplicationRoles.SingleAsync(r => r.RoleName == "PT")
+            });
+            (await db.PTPurchases.SingleAsync(p => p.Id == id)).PTUserId = "gift";
+            await db.SaveChangesAsync();
+        }
+        _clock.Now = LocalTime(session.Date.AddDays(2), new TimeOnly(10, 0));
+        var detail = $"/api/pt/contracts/{id}/teaching-sessions/{session.Id}";
+        var attendance = $"/api/pt/sessions/{session.Id}/attendance";
+        Assert.Equal(HttpStatusCode.NotFound, (await original.GetAsync($"/api/pt/contracts/{id}")).StatusCode);
+        Assert.True((await original.GetFromJsonAsync<PTSessionResponse>(detail))!.CanRecordAttendance);
+        Assert.Equal(HttpStatusCode.NotFound, (await successor.GetAsync(detail)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await successor.PostAsJsonAsync(attendance, true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await original.PostAsJsonAsync(attendance, true)).StatusCode);
+        Assert.Equal(1, (await ContractOf(member, id)).UsedCredits);
     }
 
     [Fact]
@@ -70,7 +134,7 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task AMemberVisitIsNotAPTRecordAndTheManagerSeesTheMembersVisits()   // GBR-92
+    public async Task HistoricalKioskAttendanceIsNotATrainerRecordForDisputes()
     {
         using var member = Client("member", "Member");
         using var trainer = Client("buyer", "PT");
@@ -81,6 +145,9 @@ public sealed partial class MembershipPurchaseApiTests
         await using (var scope = _app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            var stored = await db.PTSessions.SingleAsync(s => s.Id == session.Id);
+            stored.SessionStatus = PTSessionStatus.Completed;   // Historical data from before trainer-only attendance.
+            stored.CheckInCompletedAt = start.AddMinutes(-10);
             db.CheckIns.Add(new CheckIn
             {
                 MemberUserId = "member", CheckinTime = start.AddMinutes(-10), CheckinMethod = CheckInMethod.QRCode,
@@ -93,10 +160,9 @@ public sealed partial class MembershipPurchaseApiTests
             });
             await db.SaveChangesAsync();
         }
-        // GBR-92: the visit alone leaves the session unrecorded.
-        Assert.Equal("Scheduled", (await ContractOf(member, contract.Id)).Sessions.Single(s => s.Id == session.Id).Status);
+        Assert.True((await ContractOf(member, contract.Id)).Sessions.Single(s => s.Id == session.Id).CompletedByCheckIn);
 
-        // GBR-103: no PT record, so the report gives a make-up unit, not a dispute.
+        // GBR-103: only a check-in 'Present' and no PT record, so the report gives a make-up unit, not a dispute.
         _clock.Now = LocalTime(session.Date, session.EndTime).AddMinutes(5);
         using var reported = await member.PostAsJsonAsync($"/api/pt/sessions/{session.Id}/trainer-absence", new PTTrainerAbsenceReportRequest());
         Assert.Equal("Cancelled", (await reported.Content.ReadFromJsonAsync<PTSessionResponse>())!.Status);

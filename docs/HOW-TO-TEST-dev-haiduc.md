@@ -48,6 +48,7 @@ dotnet user-secrets set "Gemini:ApiKey" "YOUR_KEY" --project src/VFMS.API
 | Manager        | manager@test.vn | Test@1234 |
 | Staff          | staff@test.vn   | Test@1234 |
 | YogaInstructor | yoga@test.vn    | Test@1234 |
+| YogaInstructor (2nd) | huong.yoga@test.vn | Test@1234|
 | Member         | member@test.vn  | Test@1234 |
 | Member (demo)  | demo1@example.com, demo2@example.com, demo3@example.com | Test@1234 |
 | Member (yoga only) | yoga1@example.com | Test@1234 |
@@ -57,7 +58,15 @@ dotnet user-secrets set "Gemini:ApiKey" "YOUR_KEY" --project src/VFMS.API
 
 Member user id: `b7a2e8b5-23e2-4415-8679-357bb5c33ad3`. Use an InPrivate window to be signed in as two roles at once.
 
-The three demo members (Demo Hội Viên Một / Hai / Ba, phones `0900000011`–`0900000013`) were made for the live check-in demo through the real flow: register, buy "Gym 1 Month" with cash, cash confirmed by staff (16/11/2026). The gym plan is valid to 15/12/2026. On 20/11/2026 each also bought "Yoga 1 Tháng" the same way (cash, confirmed by staff), valid 20/11 to 19/12/2026. They exist only in this local database. On 16/11 Demo Hai was left checked in and Demo Một checked out; on 17/11 Demo Một was checked in again at the front desk (gym check-in test).
+**Yoga demo data (29/11/2026).** Display names are real-looking; logins and passwords above are unchanged. Manager = Phan Quốc Việt, yoga instructor = Trần Minh Anh, member@test.vn = Nguyễn Thu Hà, demo1/2/3 = Lê Hoàng Nam / Phạm Ngọc Lan / Võ Thanh Tùng, yoga1 = Đặng Mai Phương, yoga2 = Bùi Quang Huy, expired.yoga = Hoàng Bảo Ngọc, expired.gym = Trịnh Gia Bảo. The Test classes are soft-deleted (`IsDeleted = 1`). The demo, in tab order on Quản lý Yoga:
+1. Phòng tập: Phòng Sen, Phòng Trúc, Phòng Mây, Phòng Thiền.
+2. Loại lớp: Hatha, Vinyasa, Ashtanga, Yin, each with a description.
+3. Yêu cầu mở lớp: "Hatha Phục Hồi Buổi Sáng" from Trần Minh Anh, pending (approve or reject it).
+4. Lớp & lịch học: "Vinyasa Khởi Động Buổi Trưa" is Nháp with no sessions (create sessions, then publish); "Hatha Nền Tảng Buổi Tối" is full (3/3) and Chưa bắt đầu, with Đặng Mai Phương and Nguyễn Thu Hà on the waitlist, first session 07/12; "Yin Restore" is Đã công bố at 1/3; "Hatha Morning" and "Zen Weekend" are Đang diễn ra; "Yin Thư Giãn Cuối Tuần" is Đã hủy with a reason that Nguyễn Thu Hà and Lê Hoàng Nam see in Lịch yoga của tôi.
+Same time slot, different instructor and studio: "Hatha Thư Giãn Buổi Tối" (Trần Minh Anh, Phòng Sen, 2/2 members, Chưa bắt đầu) and "Vinyasa Năng Động Buổi Tối" (Lý Thanh Hương = huong.yoga@test.vn, phone 0900000005, made by Admin through `POST /api/admin/users/staff`; Phòng Trúc, 1/3, Đã công bố), both Tuesday and Friday 20:00–21:00 on 08/12 and 11/12. A cancelled class shows its reason on the instructor page `/pt/yoga` too.
+Automatic changes (API running): Ashtanga Flow (0/3) is cancelled at 29/11 22:00 and Vinyasa Dynamic (2/3) at 30/11 22:00 for too few members (GBR-81); Yin Restore at 06/12 22:00 if still below 3; Hatha Nền Tảng Buổi Tối turns Đang diễn ra at 07/12 17:30.
+
+The three demo members (Lê Hoàng Nam / Phạm Ngọc Lan / Võ Thanh Tùng (demo1/2/3), phones `0900000011`–`0900000013`) were made for the live check-in demo through the real flow: register, buy "Gym 1 Month" with cash, cash confirmed by staff (16/11/2026). The gym plan is valid to 15/12/2026. On 20/11/2026 each also bought "Yoga 1 Tháng" the same way (cash, confirmed by staff), valid 20/11 to 19/12/2026. They exist only in this local database. On 16/11 Demo Hai was left checked in and Demo Một checked out; on 17/11 Demo Một was checked in again at the front desk (gym check-in test).
 
 Demo Yoga (`yoga1@example.com`, phone `0900000021`) has only a yoga plan. It was registered on 16/11/2026 and bought "Yoga 1 Tháng" (600.000 ₫, 30 days) on the home page with cash; staff confirmed the cash on `/staff/membership-cash-receipt` (order ORD-20261116-72A8729070BF). The yoga plan is valid 16/11 to 15/12/2026, and the account has booked Hatha Morning on mat 1.
 
@@ -78,7 +87,7 @@ sqlcmd -S localhost -d VfmsDb -E -I -Q "UPDATE MemberMemberships SET StartDate='
 Data that already exists:
 - The member has "Gym 1 Month" (order ORD-20261112-367A858627B3, paid in cash), valid 12/11 to 11/12/2026, and "Yoga 1 Tháng" (order ORD-20261120-D5FCE39ABCD6, paid in cash, confirmed by staff), valid 20/11 to 19/12/2026.
 - The member's face is registered.
-- Yoga: Studio A (floor 2, 20 mats) and Studio B (floor 1, 20 mats); class types Hatha, Vinyasa, Ashtanga and Yin; one instructor, Test Yoga Instructor. Classes (all published, sessions to 31/12/2026). The "registration closes" time is gym time:
+- Yoga: Phòng Sen (floor 2, 20 mats), Phòng Trúc (floor 1, 20 mats), Phòng Mây (floor 1, 30 mats) and Phòng Thiền (floor 2, 15 mats); class types Hatha, Vinyasa, Ashtanga and Yin; one instructor, Trần Minh Anh. Classes (all published, sessions to 31/12/2026). The "registration closes" time is gym time:
 
   | Class | Type, level | When | Studio | Mats | First session | Registration closes |
   |---|---|---|---|---|---|---|
@@ -96,9 +105,7 @@ Data that already exists:
 
 ### Kiosk: `/kiosk`
 
-Open to Staff, Manager, Customer and Member.
-- **Staff and Manager** can scan anyone.
-- **Customers and Members** can only scan themselves: a face or QR that belongs to someone else is refused.
+Staff or Manager opens the gate kiosk. Members present their registered face or personal QR at the gate. A locked member account is refused for both entry and exit at the kiosk and front desk.
 
 **One scan decides the direction.** A member who is outside gets **CHECK-IN**; a member who is inside gets **CHECK-OUT**.
 
@@ -116,13 +123,13 @@ Things that look like errors but are the rules:
 - **QR codes (25/11/2026)** work **all gym day**, until 24:00 gym time, for check-in, check-out and yoga attendance; scanning does not use them up. Opening `/my-qr` again shows **the same code** (`GET /api/my-qr`). **Tạo mã mới** (`POST /api/my-qr`) replaces it, and the old one stops working. The next day `/my-qr` gives a new code. To test: open `/my-qr`, note the first characters of the text code, reload: they are the same; check in and then check out at `/kiosk` with that one code.
 - "Từ chối truy cập: không tìm thấy gói hội viên còn hiệu lực hoặc không xác thực được khuôn mặt/mã QR…" means one of these:
   - the face didn't match, or the QR expired (after 24:00) or was replaced by Tạo mã mới (code `SCAN_NOT_RECOGNISED`; for a QR the kiosk adds how to make a new code);
-  - the person has no usable membership (code `ACCESS_DENIED`, and the message adds "Trạng thái gói: …", for example "Chưa có gói Gym").
+  - the member has no active Gym, Yoga or PT plan. The kiosk returns `ACCESS_DENIED` and shows the plan status, for example "Hết hạn" or "Chưa có gói".
 
 ### Member pages
 
 - `/my-qr` (Customer, Member): the check-in QR image, "Dùng được đến hết ngày dd/MM/yyyy" and a **Tạo mã mới** button.
 - `/face-id` (Customer, Member): consent, camera capture, delete.
-- The profile page's **TIỆN ÍCH HỘI VIÊN** box links to these pages, the kiosk, the yoga schedule and the workout plan.
+- The profile page's **TIỆN ÍCH HỘI VIÊN** box links to these pages, the yoga schedule and the workout plan.
 
 ### Front desk: `/staff/check-ins` (Staff, Manager)
 
@@ -135,7 +142,7 @@ Things that look like errors but are the rules:
 **Live demo (two front desks):**
 1. Edge window A (normal): sign in as `staff@test.vn`, open `/staff/check-ins`. Don't touch it from now on.
 2. Edge window B (InPrivate): sign in as `manager@test.vn`, open `/staff/check-ins`.
-3. In B, search `0900000011` and press **Check-in**. Within 5 seconds A shows Demo Hội Viên Một, and "Đang có mặt" goes up by 1.
+3. In B, search `0900000011` and press **Check-in**. Within 5 seconds A shows Lê Hoàng Nam, and "Đang có mặt" goes up by 1.
 4. In B, press **Check-out** on that row. Within 5 seconds the row leaves A.
 5. Repeat with `0900000012` and `0900000013`, or check the same member in again right away: there is no waiting time any more.
 6. The kiosk works the same way: a scan at `/kiosk` shows up in A within 5 seconds.
@@ -196,7 +203,7 @@ How to tell which plan you got:
 - **Timetable `/yoga/schedule`, for everyone.** Each class you have not booked shows one of:
   - signed out, or signed in without a usable yoga plan (a Customer, or a Member with only a gym plan): **Mua gói và đăng ký**;
   - a yoga plan of a lower level: the amber note "Mua gói có độ khó cao hơn để được đăng ký." with an up-arrow icon, and an outline **Mua gói** button;
-  - a plan that covers the class: **Đặt chỗ** / **Vào danh sách chờ**, as before.
+  - a plan that covers the class: **Đặt chỗ** / **Đăng ký hàng chờ**, as before.
   Both buy buttons open `/membership-plans?type=yoga&level=…&classId=…&date=…&className=…`: only the plans that book that class, under "Các gói dưới đây cho phép đăng ký lớp X (level)", with **Xem tất cả gói Yoga**. The timetable asks `GET /api/yoga/my-plan` (any signed-in user) for `{ hasPlan, maxLevel }`.
 - Booking a class above your plan's level through the API is refused with 403 `YOGA_LEVEL_NOT_COVERED` ("Gói yoga của bạn chưa bao gồm lớp Nâng cao…"); no yoga plan at all is still `MEMBERSHIP_REQUIRED`. Joining the waitlist follows the same rule.
 - **Coming back to the class.** The filtered plans page remembers the class (sessionStorage `vfms.yoga.pendingClass`). When an order with one of those plans is **Paid**, the checkout page shows "Kích hoạt gói trong Gói của tôi, rồi đăng ký lớp đã chọn." and **Đăng ký lớp X ngay**, which opens the timetable on that class. Booking is not automatic: activate the plan in `/my-memberships`, then pick a mat.
@@ -222,12 +229,12 @@ How to tell which plan you got:
   - To support the deadline pill, the schedule response (`YogaSessionResponse`) now also carries `registrationDeadline` (UTC).
   - In the local database there are five classes (see section 2): Hatha Morning shows **HẾT HẠN** (its registration closed on 18/11), the other four show **CÒN CHỖ** until their registration closes between 27/11 and 06/12.
 - **Gym plans in the local database (17/11/2026).** Three gym plans copied from the old sample cards were created through the Manager API: **3 Tháng** (2.400.000 ₫, 90 days), **6 Tháng** (4.200.000 ₫, 180 days) and **1 Năm (12 Tháng)** (7.200.000 ₫, 365 days). "Gym 1 Month" (500.000 ₫) was set to **INACTIVE**, so it is no longer sold; members who bought it keep their memberships. The old freeze-day lines ("Bảo lưu thẻ (Freeze): tối đa 15/30/60 ngày") were left out, because no freeze policy is set up in this database (FreezePolicies and FreezePolicyTierQuotas are empty). These plans are only in this local database, not in DbInitializer.
-- **A yoga class needs an active yoga trainer.** A class's trainer counts as active only while the account status is **Active**, the account is not banned, and it still has the **YogaInstructor** role (`YogaClassRules.ActiveInstructor`). If the trainer fails any of these, the whole class is hidden. It disappears from the public timetable `/yoga/schedule` and the home page YOGA STUDIO cards. Booking it, or opening its mat map, returns "Yoga class not found." (404). Publishing it is refused with `YOGA_INSTRUCTOR_INACTIVE`. It also no longer counts as a bookable class, so on its own it does not keep yoga plans on sale. The Manager still sees it on `/manager/yoga` and can assign an active trainer. Members already booked keep their bookings. The trainer dropdown already lists only Active accounts, and now leaves out banned ones too. To test: there is no Admin page for this in the client yet. Signed in as Admin, call `PATCH /api/admin/users/{userId}/lock` in Swagger for "Test Yoga Instructor" (user id `c85e1592-122e-4809-bdc6-839aefb9dd9b`), or remove the role with `PUT /api/admin/users/{userId}/roles`. Every local class disappears from the Yoga tab and "Yoga 1 Tháng" stops selling. `PATCH /api/admin/users/{userId}/unlock` brings them back.
+- **A yoga class needs an active yoga trainer.** A class's trainer counts as active only while the account status is **Active**, the account is not banned, and it still has the **YogaInstructor** role (`YogaClassRules.ActiveInstructor`). If the trainer fails any of these, the whole class is hidden. It disappears from the public timetable `/yoga/schedule` and the home page YOGA STUDIO cards. Booking it, or opening its mat map, returns "Yoga class not found." (404). Publishing it is refused with `YOGA_INSTRUCTOR_INACTIVE`. It also no longer counts as a bookable class, so on its own it does not keep yoga plans on sale. The Manager still sees it on `/manager/yoga` and can assign an active trainer. Members already booked keep their bookings. The trainer dropdown already lists only Active accounts, and now leaves out banned ones too. To test: there is no Admin page for this in the client yet. Signed in as Admin, call `PATCH /api/admin/users/{userId}/lock` in Swagger for "Trần Minh Anh" (user id `c85e1592-122e-4809-bdc6-839aefb9dd9b`), or remove the role with `PUT /api/admin/users/{userId}/roles`. Every local class disappears from the Yoga tab and "Yoga 1 Tháng" stops selling. `PATCH /api/admin/users/{userId}/unlock` brings them back.
 - Yoga plans are sold only while at least one yoga class **their level covers** can be booked: a published class (Open, or Full with a waitlist) whose registration deadline hasn't passed (`YogaClassRules.Bookable`, the same rule as booking). Otherwise the yoga tab says "Hiện chưa có gói Yoga mở bán.", the plan's catalog page is not found, and buying it is refused with `PLAN_NOT_PURCHASABLE`. The Manager still sees and edits the plan. Gym plans are not affected. To test: cancel every yoga class on `/manager/yoga`, or let their registration deadlines pass. In the local database the last registration deadline is Yin Restore's, **06/12/2026 22:00** (gym time), so "Yoga 1 Tháng" stops selling then: create and publish another class on `/manager/yoga` to keep selling yoga plans.
 - Payment is the same as for gym plans. With cash, staff enter the order number and amount on `/staff/membership-cash-receipt`; VietQR is confirmed by the bank webhook. After payment a Customer becomes a Member, and `/my-memberships` shows the plan with **Dịch vụ: Yoga**.
-- A yoga plan lets the member book the yoga classes its level covers but gives no gym access. The kiosk and the front desk only count gym plans (`MembershipRules.Gym` in `GymAccessServices.cs`): a yoga-only member is refused with "Membership status: No gym plan.", and the front-desk search shows **Chưa có gói Gym**. A member with gym and yoga checks in on the gym plan. Check-out is never blocked.
-  - Try it: front desk `/staff/check-ins`, search `0900000021` (Demo Yoga) → Chưa có gói Gym, check-in refused; `0900000011` (Demo Một) → Active.
-  - A yoga-only member still sees and can buy gym plans (home → GYM MEMBERSHIP tab). Other features that need a gym plan refuse them with a message saying so: PT packages ("Cần gói Gym đang hoạt động…") and locker rental ("Hội viên cần có gói Gym đang hiệu lực.").
+- At both the kiosk and the front desk, any one active Gym, Yoga or PT plan permits check-in (GBR-89), including a standalone PT contract. An unlocked member with an open visit can check out even if their last plan has since expired (GBR-91). Locking the account blocks both actions.
+  - During a PT appointment, check in and out at the kiosk or front desk. The visit appears in the facility log. After the session ends, confirm that it shows **Chờ PT điểm danh** and the PT credit balance is the same the next day. Open the session as its trainer, record **Hội viên có mặt** and verify that exactly one session is used.
+  - At `/staff/check-ins`, look up Demo Yoga (`0900000021`) while their Yoga plan is active. The desk should show **Còn hiệu lực**. Check in at the desk, then scan the member’s QR code at the kiosk to check out. Repeat with a member whose only active plan is PT.
   - Still open to Customers and to yoga-only members, because they need no plan: `/workout` (AI workout plan), `/face-id`, and `/my-qr` (yoga attendance scans it). Equipment-issue reports stay open to every Member.
 - API: `POST /api/manager/membership-plans` takes `"serviceType": "YOGA"` (default `GYM`) and, for yoga, `"yogaDifficultyLevel": "Beginner" | "Intermediate" | "Advanced"`; `GET /api/membership-plans?serviceType=YOGA` and the manager list filter by it.
 
@@ -251,7 +258,7 @@ the plan reaches its end date (status Expired). C still has sessions after that 
 | TC-YEXP-01 | M opens `/yoga/my-bookings` → **Sắp tới** | Booking still Confirmed with its mat, badge **Tạm giữ**, note "Gói yoga của bạn đã hết hạn nên chỗ đang được tạm giữ…" and a **Mua gói mới** button (plans of the class level). It is never the highlighted "Buổi yoga tiếp theo". |
 | TC-YEXP-02 | Instructor opens the roster of C's next session; M shows their QR | M is listed with "Tạm giữ chỗ · gói yoga đã hết hạn" instead of the Có mặt / Vắng buttons. The scan is refused with `YOGA_PLAN_ON_HOLD`; a submitted "Có mặt" for M is refused too |
 | TC-YEXP-03 | M tries to book another class (or C again after cancelling) | Refused, `MEMBERSHIP_REQUIRED` |
-| TC-YEXP-04 | M was on C's waitlist; a seat frees after M's plan ended | M is skipped; the next waiting member with a covering plan is offered the seat |
+| TC-YEXP-04 | M was on C's waitlist; a seat frees after M's plan ended | M is skipped; the next waiting member with a covering plan is placed in the seat |
 | TC-YEXP-05 | M buys a covering plan, then the next session comes | The hold is lifted once the new plan is usable: after payment the plan waits for activation ("Chọn ngày kích hoạt" on `/my-memberships`), and from its start date Sắp tới shows the normal card and countdown and the scan marks Có mặt. Until then the card still says Tạm giữ. A plan of a lower level than the class does not lift it |
 | TC-YEXP-06 | No-show counting for sessions while held | The roster submits without a mark for M and writes no row, so M is not counted absent; a late cancel while held is not a no-show |
 | TC-YEXP-07 | M opens `/my-memberships` | The expired yoga plan shows **Mua gói mới** (no **Gia hạn gói**), which opens the yoga plans filtered to its level |
@@ -270,7 +277,7 @@ a Yoga Instructor asks the Manager to open a class; the Manager approves it by s
   - **Từ chối** opens a reason box; **Xác nhận từ chối** stays off until a reason is typed (GBR-129, `YOGA_REQUEST_REASON_REQUIRED`). The instructor's notification includes the reason (MSG-56).
   - A request already decided or withdrawn can't be approved, rejected or withdrawn again: 409 `YOGA_REQUEST_ALREADY_DECIDED`, "Yêu cầu này đã được xử lý. Hãy tải lại trang." (MSG-57). If the class form fails a check (e.g. start in the past) nothing is saved and the request stays pending.
 - API: `GET /api/yoga/class-requests/options`, `GET …/mine`, `POST /api/yoga/class-requests`, `POST …/{id}/withdraw` (YogaInstructor); `GET /api/yoga/class-requests?status=Pending`, `POST …/{id}/approve` (body = the create-class `YogaClassRequest`), `POST …/{id}/reject` `{ "reason": "…" }` (Manager). Notification type `YogaClassRequest`.
-- Try it: sign in as Test Yoga Instructor (section 2), send a request for 2 buổi/tuần T3 + T5 at 06:30, studio A. Sign in as Manager, open the tab, **Duyệt & tạo lớp**, save, press **Tạo lịch**. Send a second request and reject it with a reason; the instructor sees it on the page and in notifications.
+- Try it: sign in as Trần Minh Anh (section 2), send a request for 2 buổi/tuần T3 + T5 at 06:30, studio A. Sign in as Manager, open the tab, **Duyệt & tạo lớp**, save, press **Tạo lịch**. Send a second request and reject it with a reason; the instructor sees it on the page and in notifications.
 - Automated tests: `YogaClassOpeningTests` (unit), `YogaClassRequestPrefillTests` (client), `YogaClassOpeningPersistenceTests` (integration).
 - **Shipped 27/11/2026** in the PR after #23, together with `AddExerciseDefaultMachine` (the model snapshot contains both migrations). The migration is already applied to the local VfmsDb (empty table).
 
@@ -283,13 +290,15 @@ a Yoga Instructor asks the Manager to open a class; the Manager approves it by s
 
 
 **Book (Member, on `/yoga/schedule`):**
-- Each session shows **Đặt chỗ**, or **Vào danh sách chờ (miễn phí)** when the class is full, when your yoga plan's level covers the class (see "Yoga plan levels" above for the other cases).
+- Each session shows **Đặt chỗ**, or **Đăng ký hàng chờ** when the class is full, when your yoga plan's level covers the class (see "Yoga plan levels" above for the other cases).
 - A booking is **per class**: one booking holds the mat for every session of that class. Pick a mat or leave it to the system.
 - For a signed-in Member, sessions of a class they already booked or are waitlisted for are tinted red and show **Đã đặt · thảm N** or **Đang chờ · #N**, with a link to `/yoga/my-bookings` instead of a booking button (GBR-79: one booking per class). The API refuses a second booking anyway (`ALREADY_BOOKED`).
 - There is no time-clash check between different classes; only the same class is refused.
 - To test the waitlist, use a class with maxParticipants 1 and a second member.
+- **Waitlist (GBR-82, GBR-147, 29/11/2026):** when a booked member cancels while registration is open, the first waiting member who can take the seat (in the order they joined; skipped if they already have a booking, have no covering plan, are on hold or are suspended for no-shows) is booked into it automatically, on the freed mat, and gets the notification "Bạn đã có chỗ trong lớp yoga" (MSG-60). They no longer need to book again. Members can't cancel after the deadline, so seats only free up before it. At the deadline, a class that goes ahead closes its waitlist: the remaining members become Expired and get "Danh sách chờ lớp yoga đã đóng" (MSG-61).
 
 **Cancel (Member, on `/yoga/my-bookings`):**
+- Only until the class registration deadline (GBR-83). After it the card shows "Lớp đã hết hạn đăng ký nên không thể hủy đặt chỗ." instead of **Hủy đặt chỗ**, and the API refuses with 409 `YOGA_CANCEL_REGISTRATION_CLOSED` (MSG-62); a missed lesson is just marked absent by the instructor.
 - More than 2 hours before the next session it cancels after one confirm.
 - Within 2 hours a warning explains it counts as a no-show (3 in 30 days suspend booking for 7 days). **Giữ chỗ** keeps it; **Vẫn hủy** cancels.
 
@@ -380,10 +389,9 @@ Try it: book a mat someone else just took, cancel a yoga booking less than 2 hou
 
 - **Yoga plans can't be renewed yet.** Renewal (`/my-memberships` → gia hạn) still only covers gym plans, so a yoga member buys a new yoga plan instead; it starts after the current one ends.
 - **Old SQL yoga parts removed (20/11/2026).** Before yoga plans existed, a YOGA part was added by SQL to the gym package "Gym 1 Month", so its buyers (the member and the three demo members) also got a yoga membership. That part and those 4 yoga memberships are now soft-deleted (`IsDeleted = 1`, by SQL, because no API removes a membership); nothing used them. The 4 accounts bought "Yoga 1 Tháng" through the real flow instead, so `/my-memberships` shows one Gym card and one Yoga card.
-- **The yoga instructor account was made by SQL.** `yoga@test.vn` (Test Yoga Instructor) was created by SQL before any screen could make one, and every local class and session points to it, so it stays. Hiring a yoga trainer through recruitment still gives the PT role, not YogaInstructor (left as is: changing it touches the recruitment module and database). Without SQL, an Admin can make one with `POST /api/admin/users/staff` (role `YogaInstructor`) or add the role with `PUT /api/admin/users/{userId}/roles`; there is no Admin user page in the client for this yet.
+- **The yoga instructor account was made by SQL.** `yoga@test.vn` (Trần Minh Anh) was created by SQL before any screen could make one, and every local class and session points to it, so it stays. Hiring a yoga trainer through recruitment still gives the PT role, not YogaInstructor (left as is: changing it touches the recruitment module and database). Without SQL, an Admin can make one with `POST /api/admin/users/staff` (role `YogaInstructor`) or add the role with `PUT /api/admin/users/{userId}/roles`; there is no Admin user page in the client for this yet.
 - **Trainer roles are only in the database so far.** Profiles and applications created after the migration get no trainer role (`TrainerRoleId` is NULL) until `TrainerService` sets it, and merging `PT` and `YogaInstructor` into one `Trainer` login role is not done. Both belong to the trainer module owner.
 - **Still showing written-in demo content (not changed here):** the PT dashboard `/pt/dashboard` (PT module, another team member), the home page equipment showcase (static), and the template pages Weather and Counter with their menu links.
 - **Business reports made while testing.** On 20/11/2026 two business reports were generated on the local database to check the Manager dashboard: Monthly 2026-10 (empty) and Daily 2026-11-16. The dashboard shows the newest one.
-- **Self check-in from anywhere.** Because the kiosk is open to Customers and Members, one can check in from anywhere with `/my-qr` plus `/kiosk` on one phone. That check-in can also mark a PT session as done.
 - **A shared QR screenshot works all day (25/11/2026, by request).** The QR code now lasts until 24:00 and can be scanned many times, so a photo of it passed to someone else also works for the rest of the day (before, a code lasted 2 minutes and worked once). The member can stop it with **Tạo mã mới**.
 - **Phones can't open localhost.** To test QR with a phone, photograph the code shown on the laptop.

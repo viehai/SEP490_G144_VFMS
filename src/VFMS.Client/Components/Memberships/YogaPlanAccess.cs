@@ -6,7 +6,7 @@ namespace VFMS.Client.Components.Memberships;
 /// <summary>What a timetable card offers a visitor for a class they have not booked yet.</summary>
 public enum YogaCardAction
 {
-    /// <summary>Their yoga plan covers the class: "Đặt chỗ" / "Vào danh sách chờ".</summary>
+    /// <summary>Their yoga plan covers the class: "Đặt chỗ" / "Đăng ký hàng chờ".</summary>
     Book,
     /// <summary>They have a yoga plan, but of a lower level: note plus "Mua gói".</summary>
     Upgrade,

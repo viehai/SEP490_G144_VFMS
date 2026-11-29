@@ -173,6 +173,7 @@ public class VfmsDbContext : DbContext
             entity.Property(e => e.ResetTokenHash).HasMaxLength(64);
             entity.HasIndex(e => e.ResetTokenHash).IsUnique();
             entity.Property(e => e.AccountStatus).HasConversion<string>().HasMaxLength(50);
+            entity.Property(e => e.LockReason).HasMaxLength(500);
             entity.Property(e => e.AccountStatusBeforeLock).HasConversion<string>().HasMaxLength(50);
 
             if (Database.IsSqlServer())
@@ -650,6 +651,7 @@ public class VfmsDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.ClassName).HasMaxLength(256).IsRequired();
             entity.Property(e => e.ClassStatus).HasConversion<string>().HasMaxLength(20);
+            entity.Property(e => e.CancellationReason).HasMaxLength(500);
             entity.Property(e => e.DifficultyLevel).HasMaxLength(20).IsRequired();
 
             entity.HasOne(e => e.YogaClassType)

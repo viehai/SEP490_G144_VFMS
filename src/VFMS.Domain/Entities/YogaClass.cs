@@ -27,6 +27,8 @@ public class YogaClass : BaseEntity
     public DateOnly EndDate { get; set; }
     public bool IsTemplate { get; set; } = false;
     public string? ImageUrl { get; set; }
+    /// <summary>Why the class was cancelled (GBR-146 Manager reason, GBR-81 too few members); shown to members.</summary>
+    public string? CancellationReason { get; set; }
 
     // ── Navigation Properties ──────────────────────────────────
     public YogaClassType YogaClassType { get; set; } = null!;

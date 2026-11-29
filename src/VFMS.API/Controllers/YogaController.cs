@@ -112,9 +112,9 @@ public sealed class YogaClassesController : ControllerBase
             : Unauthorized();
 
     [HttpPost("classes/{id:int}/cancel")]
-    public async Task<IActionResult> CancelClass(int id, CancellationToken cancellationToken) =>
+    public async Task<IActionResult> CancelClass(int id, [FromBody] CancelYogaClassRequest request, CancellationToken cancellationToken) =>
         User.GetUserId() is { } userId
-            ? this.ToActionResult(await _service.CancelClassAsync(id, userId, ClientIp, cancellationToken))
+            ? this.ToActionResult(await _service.CancelClassAsync(id, request, userId, ClientIp, cancellationToken))
             : Unauthorized();
 
     [HttpGet("classes/{id:int}/sessions")]
@@ -169,6 +169,13 @@ public sealed class YogaInstructorController : ControllerBase
     public async Task<IActionResult> GetAssigned([FromQuery] YogaScheduleQuery query, CancellationToken cancellationToken) =>
         User.GetUserId() is { } userId
             ? this.ToActionResult(await _service.GetAssignedSessionsAsync(userId, query with { InstructorUserId = null }, cancellationToken))
+            : Unauthorized();
+
+    /// <summary>GBR-146: the instructor's classes that were cancelled, with the reason.</summary>
+    [HttpGet("cancelled")]
+    public async Task<IActionResult> GetCancelled(CancellationToken cancellationToken) =>
+        User.GetUserId() is { } userId
+            ? this.ToActionResult(await _service.GetAssignedCancelledClassesAsync(userId, cancellationToken))
             : Unauthorized();
 }
 

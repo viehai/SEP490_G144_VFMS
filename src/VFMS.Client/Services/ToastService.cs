@@ -1,6 +1,9 @@
 namespace VFMS.Client.Services;
 
-/// <summary>Action feedback. Errors can also remain inline beside the affected form.</summary>
+/// <summary>
+/// Success toasts (spec MSG-03, MSG-04, MSG-05) and, with <see cref="ShowError"/>, request errors.
+/// Field validation errors stay inline next to the field.
+/// </summary>
 public sealed class ToastService
 {
     public static readonly TimeSpan Duration = TimeSpan.FromSeconds(5);
@@ -11,11 +14,13 @@ public sealed class ToastService
     public event Action? Changed;
 
     public void Show(string message) => Add(message, false);
+
+    /// <summary>A failed save or action (red toast). Field validation errors stay inline.</summary>
     public void ShowError(string message) => Add(message, true);
 
-    private void Add(string message, bool error)
+    private void Add(string message, bool isError)
     {
-        var toast = new Toast(++_nextId, message, error);
+        var toast = new Toast(++_nextId, message, isError);
         _items.Add(toast);
         Changed?.Invoke();
         _ = DismissLaterAsync(toast);

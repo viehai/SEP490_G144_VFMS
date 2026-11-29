@@ -10,7 +10,7 @@ using VFMS.Infrastructure.Repositories;
 namespace VFMS.IntegrationTests;
 
 /// <summary>Runs the yoga flow against the real EF model, so mapping errors (wrong FKs, indexes) fail here, not in production.</summary>
-public sealed class YogaPersistenceTests : IAsyncLifetime
+public sealed partial class YogaPersistenceTests : IAsyncLifetime
 {
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private DbContextOptions<VfmsDbContext> _options = null!;
@@ -86,12 +86,10 @@ public sealed class YogaPersistenceTests : IAsyncLifetime
 
         var cancelled = await service.CancelAsync("b1", first.Data!.BookingId!.Value, new CancelYogaBookingRequest());   // SCRUM-107
         Assert.True(cancelled.IsSuccess, cancelled.ErrorMessage);
-        Assert.Equal(YogaClassStatus.Open, (await db.YogaClasses.AsNoTracking().SingleAsync()).ClassStatus);
-        Assert.NotNull((await db.YogaWaitlists.AsNoTracking().SingleAsync()).NotifiedAt);
-        Assert.Equal("b3", (await db.Notifications.AsNoTracking().SingleAsync(n => n.Title == "Lớp yoga vừa có chỗ trống")).RecipientUserId);
-        var seatTaken = await service.BookAsync("b3", new YogaBookingRequest(classId));
-        Assert.True(seatTaken.IsSuccess, seatTaken.ErrorMessage);
-        Assert.Equal(YogaWaitlistStatus.Promoted, (await db.YogaWaitlists.AsNoTracking().SingleAsync()).WaitlistStatus);
+        Assert.Equal(YogaClassStatus.Full, (await db.YogaClasses.AsNoTracking().SingleAsync()).ClassStatus);   // b3 took the freed seat
+        Assert.Equal("b3", (await db.Notifications.AsNoTracking().SingleAsync(n => n.Title == "Bạn đã có chỗ trong lớp yoga")).RecipientUserId);
+        Assert.Equal(YogaWaitlistStatus.Promoted, (await db.YogaWaitlists.AsNoTracking().SingleAsync()).WaitlistStatus);   // placed automatically (GBR-82)
+        Assert.Equal(YogaBookingStatus.Confirmed, (await db.YogaBookings.AsNoTracking().SingleAsync(b => b.MemberUserId == "b3")).BookingStatus);
 
         var mine = (await service.GetMyBookingsAsync("b3")).Data!;   // SCRUM-108
         Assert.Equal(("Morning Flow", "Lotus"), (mine.Upcoming.Single().ClassName, mine.Upcoming.Single().StudioName));
@@ -211,6 +209,7 @@ public sealed class YogaPersistenceTests : IAsyncLifetime
             YogaClassId = classId, YogaStudioId = session.YogaStudioId, InstructorUserId = session.InstructorUserId,
             ScheduledDate = session.ScheduledDate.AddDays(7), StartTime = session.StartTime, EndTime = session.EndTime
         });
+        (await db.YogaClasses.SingleAsync(c => c.Id == classId)).RegistrationDeadline = start.AddDays(8).UtcDateTime;   // still open (GBR-83)
         await db.SaveChangesAsync();
         Assert.True((await late.CancelAsync("e1", row.BookingId, new CancelYogaBookingRequest(ConfirmLateCancellation: true))).IsSuccess);
         Assert.False(await db.YogaAttendances.AnyAsync(a => a.MemberUserId == "e1"));

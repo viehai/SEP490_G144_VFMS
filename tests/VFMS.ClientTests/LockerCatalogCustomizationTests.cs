@@ -46,7 +46,7 @@ public sealed partial class LockerClientTests
             (await renderer.RenderComponentAsync<VFMS.Client.Components.UI.ToastHost>()).ToHtmlString()));
         Assert.Contains("Đã tạo khu.", html);
         Assert.Contains("Không thể tạo khu.", html);
-        Assert.Contains("toast-item--error", html);
+        Assert.Contains("toast-error", html);
         Assert.Contains("role=\"alert\"", html);
     }
 

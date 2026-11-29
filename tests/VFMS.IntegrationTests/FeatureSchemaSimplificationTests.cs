@@ -16,7 +16,7 @@ public class FeatureSchemaSimplificationTests
     [InlineData(typeof(TrainerRole), 7)]
     [InlineData(typeof(TrainerReview), 15)]
     [InlineData(typeof(PTPurchase), 16)]
-    [InlineData(typeof(PTSession), 31)]
+    [InlineData(typeof(PTSession), 32)]
     [InlineData(typeof(PTFreeze), 26)]
     [InlineData(typeof(PTAvailability), 8)]
     [InlineData(typeof(Locker), 7)]
@@ -35,7 +35,7 @@ public class FeatureSchemaSimplificationTests
     }
 
     [Theory]
-    [InlineData(typeof(ApplicationUser), 19)]
+    [InlineData(typeof(ApplicationUser), 21)]
     [InlineData(typeof(PhysicalProfile), 18)]
     [InlineData(typeof(UploadedImage), 9)]
     [InlineData(typeof(Order), 9)]
