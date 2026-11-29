@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
 using VFMS.Client.Components.Auth;
@@ -14,6 +15,7 @@ namespace VFMS.Client.Pages.Manager;
 public partial class MembershipFreezeReviews : IDisposable
 {
     [Inject] private MembershipPlanApiClient Api { get; set; } = default!;
+    [Inject] private ToastService Toasts { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
     private readonly CancellationTokenSource _lifetime = new();
@@ -25,8 +27,7 @@ public partial class MembershipFreezeReviews : IDisposable
     private RejectForm _rejectForm = new();
     private ContractValidation<RejectMembershipFreezeRequest>? _rejectValidation;
     private ElementReference _detailHeading;
-    private ElementReference _noticeElement;
-    private ElementReference _decisionErrorElement;
+    private InputTextArea? _rejectReasonInput;
     private string _typeInput = "";
     private string _statusInput = "Pending";
     private string _searchInput = "";
@@ -37,29 +38,22 @@ public partial class MembershipFreezeReviews : IDisposable
     private string? _queueError;
     private string? _filterError;
     private string? _detailError;
-    private string? _decisionError;
-    private string? _notice;
     private bool _loading;
     private bool _loadingDetail;
     private bool _working;
     private bool _focusDetail;
-    private bool _focusNotice;
-    private bool _focusDecisionError;
+    private bool _focusRejectReason;
     private bool Busy => _loading || _loadingDetail || _working;
 
     protected override Task OnInitializedAsync() => LoadQueueCoreAsync(1);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_focusDecisionError)
+        if (_focusRejectReason)
         {
-            _focusDecisionError = false;
-            await _decisionErrorElement.FocusAsync();
-        }
-        else if (_focusNotice)
-        {
-            _focusNotice = false;
-            await _noticeElement.FocusAsync();
+            _focusRejectReason = false;
+            if (_detail is { CanReject: true } && _rejectReasonInput?.Element is { } input)
+                await input.FocusAsync();
         }
         else if (_focusDetail)
         {
@@ -110,7 +104,6 @@ public partial class MembershipFreezeReviews : IDisposable
         }
 
         CloseDetail();
-        _notice = null;
         _filters = new()
         {
             Type = _typeInput,
@@ -142,7 +135,6 @@ public partial class MembershipFreezeReviews : IDisposable
         if (Busy)
             return Task.CompletedTask;
 
-        _notice = _decisionError = null;
         return LoadDetailCoreAsync(request.FreezeRequestId, request.RequestType, focus: true);
     }
 
@@ -189,7 +181,6 @@ public partial class MembershipFreezeReviews : IDisposable
             return;
 
         _working = true;
-        _notice = _decisionError = null;
         var ct = _lifetime.Token;
         try
         {
@@ -206,8 +197,8 @@ public partial class MembershipFreezeReviews : IDisposable
             _detail = result;
             _rejectForm = new();
             _rejectValidation = null;
-            _notice = approve ? "Đã duyệt yêu cầu thành công." : "Đã từ chối yêu cầu và ghi nhận lý do.";
-            _focusNotice = true;
+            Toasts.Show(approve ? "Đã duyệt yêu cầu thành công." : "Đã từ chối yêu cầu và ghi nhận lý do.");
+            _focusDetail = true;
             await LoadQueueCoreAsync(_requestedPage);
         }
         catch (AuthApiException error)
@@ -215,15 +206,16 @@ public partial class MembershipFreezeReviews : IDisposable
             if (ct.IsCancellationRequested)
                 return;
 
-            _decisionError = error.Message;
+            Toasts.ShowError(error.Message);
             _rejectValidation?.ShowErrors(error.Errors);
-            _focusDecisionError = true;
             if (error.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound ||
                 (approve && error.StatusCode == HttpStatusCode.BadRequest && error.Errors.Count == 0))
             {
                 await LoadDetailCoreAsync(detail.Request.FreezeRequestId, detail.Request.RequestType, focus: false);
                 await LoadQueueCoreAsync(_requestedPage);
             }
+            else if (!approve && error.Errors.Count > 0)
+                FocusRejectReason();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
@@ -234,17 +226,13 @@ public partial class MembershipFreezeReviews : IDisposable
 
     private RejectMembershipFreezeRequest CreateRejectRequest() => new(_rejectForm.Reason.Trim());
 
-    private void InvalidReject()
-    {
-        _decisionError = "Vui lòng nhập lý do từ chối hợp lệ.";
-        _focusDecisionError = true;
-    }
+    private void FocusRejectReason() => _focusRejectReason = true;
 
     private void CloseDetail()
     {
         _detail = null;
         _selection = null;
-        _detailError = _decisionError = null;
+        _detailError = null;
         _rejectValidation = null;
     }
 

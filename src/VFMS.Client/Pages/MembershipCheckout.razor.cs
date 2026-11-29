@@ -19,7 +19,7 @@ public partial class MembershipCheckout : IDisposable
         Dispose();
         // Optional: the checkout page tests render without a JS runtime, and then there is just no class link.
         _pendingClass = Services.GetService(typeof(IJSRuntime)) is IJSRuntime js ? await PendingYogaClass.LoadAsync(js) : null;
-        var checkout = _checkout = new(Plans, OrderNumber);
+        var checkout = _checkout = new(Plans, OrderNumber, Toasts);
         var ct = checkout.CancellationToken;
         await checkout.RefreshAsync();
         if (!ct.IsCancellationRequested)

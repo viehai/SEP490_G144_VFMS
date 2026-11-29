@@ -8,6 +8,7 @@
 @using VFMS.Contracts.Yoga.Validators
 @attribute [Authorize(Roles = "Manager")]
 @inject MembershipPlanApiClient Api
+@inject ToastService Toasts
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -21,15 +22,6 @@
         </div>
         <button type="button" class="@PrimaryButton" disabled="@ListDisabled" @onclick="OpenCreateAsync">Thêm gói mới</button>
     </header>
-
-    @if (_notice is not null)
-    {
-        <p role="status" class="rounded-xl border p-4 text-sm @(_noticeIsWarning ? "border-amber-300 bg-amber-50 text-amber-900" : "border-emerald-300 bg-emerald-50 text-emerald-900")">@_notice</p>
-    }
-    @if (_actionError is not null)
-    {
-        <p role="alert" class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">@_actionError</p>
-    }
 
     @if (_form is { } form)
     {
@@ -299,10 +291,7 @@
     private MembershipFreezePolicyConfiguration? _policy;
     private bool _policyLoading;
     private string? _policyError;
-    private string? _actionError;
     private string? _listError;
-    private string? _notice;
-    private bool _noticeIsWarning;
     private bool _loading;
     private bool _working;
     private bool _focusPanel;
@@ -355,7 +344,6 @@
 
     private Task OpenCreateAsync()
     {
-        _actionError = _notice = null;
         _form = new() { Status = Active };
         _focusPanel = true;
         return LoadPolicyAsync();
@@ -422,12 +410,12 @@
         if (_selected is { } plan)
         {
             await Api.UpdateAsync(plan.Id, request, _lifetime.Token);
-            _notice = "Đã cập nhật gói hội viên.";
+            Toasts.Show("Đã cập nhật gói hội viên.");
         }
         else
         {
             await Api.CreateAsync(request, _lifetime.Token);
-            _notice = "Đã tạo gói hội viên mới.";
+            Toasts.Show("Đã tạo gói hội viên mới.");
         }
         ClosePanel();
         await LoadPlansAsync();
@@ -437,7 +425,7 @@
     {
         var status = IsActive(plan.Status) ? Inactive : Active;
         var updated = await Api.ChangeStatusAsync(plan.Id, status, _lifetime.Token);
-        _notice = IsActive(updated.Status) ? "Đã mở bán gói hội viên." : "Đã ngừng bán gói hội viên.";
+        Toasts.Show(IsActive(updated.Status) ? "Đã mở bán gói hội viên." : "Đã ngừng bán gói hội viên.");
         await LoadPlansAsync();
     });
 
@@ -447,8 +435,7 @@
             $"Xóa gói hội viên “{plan.Name}”? Hệ thống sẽ kiểm tra lịch sử bán và lượt đăng ký trước khi xóa.");
         if (!confirmed) return;
         var result = await Api.DeleteAsync(plan.Id, _lifetime.Token);
-        _notice = result.Message;
-        _noticeIsWarning = result.Deactivated;
+        Toasts.Show(result.Message);
         await LoadPlansAsync();
     });
 
@@ -456,15 +443,13 @@
     {
         if (_working || _loading) return;
         _working = true;
-        _actionError = _notice = null;
-        _noticeIsWarning = false;
         try { await action(); }
-        catch (AuthApiException error)
+        catch (AuthApiException error) when (!_lifetime.IsCancellationRequested)
         {
-            _actionError = error.Message;
+            Toasts.ShowError(error.Message);
             _validation?.ShowErrors(error.Errors);
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception error) when (_lifetime.IsCancellationRequested && error is OperationCanceledException or AuthApiException) { }
         finally { _working = false; }
     }
 
@@ -473,7 +458,6 @@
         _form = null;
         _selected = null;
         _validation = null;
-        _actionError = null;
         _policyLoading = false;
     }
 

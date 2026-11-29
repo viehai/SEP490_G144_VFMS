@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
@@ -7,7 +8,9 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using VFMS.Client.Components.Memberships;
+using VFMS.Client.Components.UI;
 using VFMS.Client.Pages;
+using VFMS.Client.Services;
 using VFMS.Contracts.Memberships;
 using Xunit;
 
@@ -61,30 +64,62 @@ public sealed partial class MembershipPlanApiClientTests
     }
 
     [Fact]
-    public async Task CheckoutVoucherPanel_ShowsSpecificErrorsAndSuccessAnnouncements()
+    public async Task CheckoutVoucherFeedback_ShowsSpecificErrorsAndSuccessToasts()
     {
-        var html = WebUtility.HtmlDecode(await RenderVoucherPanelAsync(VoucherPurchase(0), true,
-            error: "Mỗi đơn hàng chỉ được áp dụng một mã giảm giá.", notice: "Đã cập nhật tổng thanh toán."));
-        Assert.Contains("role=\"alert\"", html);
-        Assert.Contains("Mỗi đơn hàng chỉ được áp dụng một mã giảm giá.", html);
-        Assert.Contains("role=\"status\"", html);
-        Assert.Contains("Đã cập nhật tổng thanh toán.", html);
+        var toasts = new ToastService();
+        toasts.ShowError("Mỗi đơn hàng chỉ được áp dụng một mã giảm giá.");
+        var errorHtml = await RenderToastHostAsync(toasts);
+        Assert.Contains("toast-item toast-error", errorHtml);
+        Assert.Contains("role=\"alert\"", errorHtml);
+        Assert.Contains("Mỗi đơn hàng chỉ được áp dụng một mã giảm giá.", WebUtility.HtmlDecode(errorHtml));
+
+        toasts.Dismiss(Assert.Single(toasts.Items).Id);
+        toasts.Show("Đã bỏ mã giảm giá. Tổng thanh toán đã được cập nhật.");
+        var successHtml = await RenderToastHostAsync(toasts);
+        Assert.DoesNotContain("toast-error", successHtml);
+        Assert.Contains("role=\"status\"", successHtml);
+        Assert.Contains("Đã bỏ mã giảm giá.", WebUtility.HtmlDecode(successHtml));
 
         if (Environment.GetEnvironmentVariable("VFMS_UC19_PREVIEW_DIR") is { Length: > 0 } output)
         {
-            var purchase = VoucherPurchase(0);
-            var checkout = await RenderCheckoutPageAsync(purchase);
-            var initialPanel = await RenderVoucherPanelAsync(purchase, true);
-            Assert.Contains(initialPanel, checkout);
-            var validationError = await RenderVoucherPanelAsync(purchase, true,
-                error: "Đơn hàng chưa đạt giá trị tối thiểu để áp dụng mã giảm giá này. Vui lòng kiểm tra điều kiện của chương trình.");
-            var removedVoucher = await RenderVoucherPanelAsync(purchase, true,
-                notice: "Đã bỏ mã giảm giá. Tổng thanh toán đã được cập nhật.");
-            await WriteCheckoutPreviewAsync(checkout.Replace(initialPanel, validationError, StringComparison.Ordinal), output,
-                "checkout-validation-error.html");
-            await WriteCheckoutPreviewAsync(checkout.Replace(initialPanel, removedVoucher, StringComparison.Ordinal), output,
-                "checkout-removed-voucher.html");
+            var checkout = await RenderCheckoutPageAsync(VoucherPurchase(0));
+            await WriteCheckoutPreviewAsync(checkout + errorHtml, output, "checkout-validation-error.html");
+            await WriteCheckoutPreviewAsync(checkout + successHtml, output, "checkout-removed-voucher.html");
         }
+    }
+
+    [Fact]
+    public async Task MembershipCartShowsUnavailableYogaPlanAsAnErrorToast()
+    {
+        const string message = "Hiện chưa có lớp Yoga đang mở đăng ký phù hợp với “Gói Yoga Cơ bản”.";
+        using var api = CreateClient(_ => Task.FromResult(Json(new
+        {
+            code = "PLAN_NOT_PURCHASABLE",
+            detail = message
+        }, HttpStatusCode.BadRequest)), role: "Customer");
+        var cart = new MembershipCart();
+        cart.Add(4, "Gói Yoga Cơ bản", 1_200_000m);
+        var toasts = new ToastService();
+        var capture = new MembershipCartActivator();
+        await using var provider = new ServiceCollection().AddLogging().AddSingleton(api).AddSingleton(cart)
+            .AddSingleton(toasts).AddSingleton<NavigationManager>(new MembershipCartNavigation())
+            .AddSingleton<IComponentActivator>(capture).BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var view = await renderer.RenderComponentAsync<MembershipCartPage>();
+            var page = capture.Page!;
+            var submit = typeof(MembershipCartPage).GetMethod("SubmitAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .CreateDelegate<Func<Task>>(page);
+            await ((IHandleEvent)page).HandleEventAsync(new EventCallbackWorkItem(submit), null);
+            await ((IHandleEvent)page).HandleEventAsync(new EventCallbackWorkItem(submit), null);
+
+            var toast = Assert.Single(toasts.Items);
+            Assert.True(toast.IsError);
+            Assert.Equal(message, toast.Message);
+            Assert.DoesNotContain(message, WebUtility.HtmlDecode(view.ToHtmlString()));
+            Assert.Equal(1, cart.Count);
+        });
     }
 
     [Fact]
@@ -162,7 +197,7 @@ public sealed partial class MembershipPlanApiClientTests
     }
 
     private static async Task<string> RenderVoucherPanelAsync(MembershipPurchaseResponse purchase, bool canManage,
-        bool busy = false, bool applying = false, string? error = null, string? notice = null)
+        bool busy = false, bool applying = false)
     {
         var services = new ServiceCollection().AddLogging();
         await using var provider = services.BuildServiceProvider();
@@ -174,9 +209,7 @@ public sealed partial class MembershipPlanApiClientTests
                 [nameof(CheckoutVoucherPanel.Purchase)] = purchase,
                 [nameof(CheckoutVoucherPanel.CanManageVoucher)] = canManage,
                 [nameof(CheckoutVoucherPanel.IsBusy)] = busy,
-                [nameof(CheckoutVoucherPanel.IsApplying)] = applying,
-                [nameof(CheckoutVoucherPanel.Error)] = error,
-                [nameof(CheckoutVoucherPanel.Notice)] = notice
+                [nameof(CheckoutVoucherPanel.IsApplying)] = applying
             });
             return (await renderer.RenderComponentAsync<CheckoutVoucherPanel>(parameters)).ToHtmlString();
         });
@@ -185,7 +218,7 @@ public sealed partial class MembershipPlanApiClientTests
     private static async Task<string> RenderCheckoutPageAsync(MembershipPurchaseResponse purchase)
     {
         using var api = CreateClient(_ => Task.FromResult(Json(purchase)), role: "Customer");
-        var services = new ServiceCollection().AddLogging().AddSingleton(api);
+        var services = new ServiceCollection().AddLogging().AddSingleton(api).AddSingleton<ToastService>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () =>
@@ -193,6 +226,31 @@ public sealed partial class MembershipPlanApiClientTests
             {
                 [nameof(MembershipCheckout.OrderNumber)] = purchase.OrderNumber
             }))).ToHtmlString());
+    }
+
+    private static async Task<string> RenderToastHostAsync(ToastService toasts)
+    {
+        await using var provider = new ServiceCollection().AddLogging().AddSingleton(toasts).BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        return await renderer.Dispatcher.InvokeAsync(async () =>
+            (await renderer.RenderComponentAsync<ToastHost>()).ToHtmlString());
+    }
+
+    private sealed class MembershipCartActivator : IComponentActivator
+    {
+        public MembershipCartPage? Page { get; private set; }
+
+        public IComponent CreateInstance(Type type)
+        {
+            var component = (IComponent)Activator.CreateInstance(type)!;
+            if (component is MembershipCartPage cartPage) Page = cartPage;
+            return component;
+        }
+    }
+
+    private sealed class MembershipCartNavigation : NavigationManager
+    {
+        public MembershipCartNavigation() => Initialize("https://client.example.test/", "https://client.example.test/membership-cart");
     }
 
     private static async Task WriteCheckoutPreviewAsync(string html, string output, string fileName)

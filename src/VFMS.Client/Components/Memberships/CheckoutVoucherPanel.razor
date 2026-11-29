@@ -34,13 +34,9 @@
             </fieldset>
         </form>
     }
-    @if (Error is not null || _localError is not null)
+    @if (_localError is not null)
     {
-        <p id="checkout-voucher-error" role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">@(Error ?? _localError)</p>
-    }
-    @if (Notice is not null)
-    {
-        <p role="status" class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">@Notice</p>
+        <p id="checkout-voucher-error" role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">@_localError</p>
     }
     <dl class="space-y-3 border-t border-vfms-border pt-4 text-sm">
         <div class="flex flex-wrap items-baseline justify-between gap-2"><dt class="text-vfms-text-secondary">Tạm tính</dt><dd class="font-semibold text-vfms-text">@Vnd.Format(Purchase.Subtotal)</dd></div>
@@ -55,8 +51,6 @@
     [Parameter] public bool IsBusy { get; set; }
     [Parameter] public bool IsApplying { get; set; }
     [Parameter] public bool IsRemoving { get; set; }
-    [Parameter] public string? Error { get; set; }
-    [Parameter] public string? Notice { get; set; }
     [Parameter] public EventCallback<string> OnApply { get; set; }
     [Parameter] public EventCallback OnRemove { get; set; }
     private string _code = "";

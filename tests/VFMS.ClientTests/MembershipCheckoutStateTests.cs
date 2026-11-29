@@ -19,7 +19,8 @@ public sealed partial class MembershipPlanApiClientTests
             posts++;
             return pending.Task;
         }, role: "Customer");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        var toasts = new ToastService();
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", toasts);
         await state.RefreshAsync();
         var apply = state.ApplyVoucherAsync("SAVE20");
 
@@ -35,7 +36,7 @@ public sealed partial class MembershipPlanApiClientTests
 
         Assert.False(state.IsBusy);
         Assert.Equal(400_000m, state.Purchase?.AmountDue);
-        Assert.NotNull(state.VoucherNotice);
+        Assert.False(Assert.Single(toasts.Items).IsError);
     }
 
     [Fact]
@@ -48,7 +49,7 @@ public sealed partial class MembershipPlanApiClientTests
             calls++;
             return calls == 1 ? refresh.Task : Task.FromResult(Json(VoucherPurchase()));
         }, role: "Customer");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", new ToastService());
         var read = state.RefreshAsync();
         await state.ApplyVoucherAsync("SAVE20");
         Assert.Equal(1, calls);
@@ -65,14 +66,15 @@ public sealed partial class MembershipPlanApiClientTests
         var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var api = CreateClient(request => request.Method == HttpMethod.Get
             ? Task.FromResult(Json(VoucherPurchase(0))) : pending.Task, role: "Customer");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        var toasts = new ToastService();
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", toasts);
         await state.RefreshAsync();
         var apply = state.ApplyVoucherAsync("SAVE20");
         state.Dispose();
         pending.SetResult(Json(VoucherPurchase()));
         await apply;
         Assert.Equal(500_000m, state.Purchase?.AmountDue);
-        Assert.Null(state.VoucherNotice);
+        Assert.Empty(toasts.Items);
     }
 
     [Theory]
@@ -84,12 +86,13 @@ public sealed partial class MembershipPlanApiClientTests
         var calls = 0;
         var response = VoucherPurchase(0) with { OrderStatus = status, ExpiresAt = expired ? DateTimeOffset.UtcNow.AddSeconds(-5) : DateTimeOffset.UtcNow.AddMinutes(10) };
         using var api = CreateClient(_ => { calls++; return Task.FromResult(Json(response)); }, role: "Member");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        var toasts = new ToastService();
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", toasts);
         await state.RefreshAsync();
         await state.ApplyVoucherAsync("SAVE20");
         Assert.Equal(1, calls);
         Assert.False(state.CanManageVoucher);
-        Assert.NotNull(state.VoucherError);
+        Assert.True(Assert.Single(toasts.Items).IsError);
     }
 
     [Fact]
@@ -97,11 +100,12 @@ public sealed partial class MembershipPlanApiClientTests
     {
         var calls = 0;
         using var api = CreateClient(_ => { calls++; return Task.FromResult(Json(VoucherPurchase(0))); }, role: "Customer");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        var toasts = new ToastService();
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", toasts);
         await state.RefreshAsync();
         await state.ApplyVoucherAsync("   ");
         Assert.Equal(1, calls);
-        Assert.Contains("nhập mã", state.VoucherError);
+        Assert.Contains("nhập mã", Assert.Single(toasts.Items).Message);
     }
 
     [Fact]
@@ -109,12 +113,13 @@ public sealed partial class MembershipPlanApiClientTests
     {
         var calls = 0;
         using var api = CreateClient(_ => { calls++; return Task.FromResult(Json(VoucherPurchase(0) with { Items = [] })); }, role: "Customer");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        var toasts = new ToastService();
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", toasts);
         await state.RefreshAsync();
         await state.ApplyVoucherAsync("SAVE20");
         Assert.Equal(1, calls);
         Assert.False(state.CanManageVoucher);
-        Assert.NotNull(state.VoucherError);
+        Assert.True(Assert.Single(toasts.Items).IsError);
     }
 
     [Fact]
@@ -122,10 +127,11 @@ public sealed partial class MembershipPlanApiClientTests
     {
         using var api = CreateClient(request => Task.FromResult(request.Method == HttpMethod.Get ? Json(VoucherPurchase(0))
             : Json(new { errors = new { VoucherCode = new[] { "Mã giảm giá không được vượt quá 50 ký tự." } } }, HttpStatusCode.BadRequest)), role: "Customer");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        var toasts = new ToastService();
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", toasts);
         await state.RefreshAsync();
         await state.ApplyVoucherAsync(new string('X', 51));
-        Assert.Equal("Mã giảm giá không được vượt quá 50 ký tự.", state.VoucherError);
+        Assert.Equal("Mã giảm giá không được vượt quá 50 ký tự.", Assert.Single(toasts.Items).Message);
         Assert.Equal(500_000m, state.Purchase?.AmountDue);
     }
 
@@ -134,24 +140,28 @@ public sealed partial class MembershipPlanApiClientTests
     {
         using var api = CreateClient(request => Task.FromResult(request.Method == HttpMethod.Get
             ? Json(VoucherPurchase(0)) : Json(new { code = "MSG-22", detail = "Đơn hàng chưa đạt giá trị tối thiểu." }, HttpStatusCode.BadRequest)), role: "Customer");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        var toasts = new ToastService();
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", toasts);
         await state.RefreshAsync();
         await state.ApplyVoucherAsync("SAVE20");
         Assert.Equal(500_000m, state.Purchase?.AmountDue);
         Assert.Null(state.Purchase?.AppliedVoucher);
-        Assert.Null(state.VoucherNotice);
-        Assert.Equal("Đơn hàng chưa đạt giá trị tối thiểu.", state.VoucherError);
+        var toast = Assert.Single(toasts.Items);
+        Assert.True(toast.IsError);
+        Assert.Equal("Đơn hàng chưa đạt giá trị tối thiểu.", toast.Message);
     }
 
     [Fact]
     public async Task Checkout_RemoveRestoresFullPriceAndAllowsReplacement()
     {
         using var api = CreateClient(request => Task.FromResult(Json(request.Method == HttpMethod.Delete ? VoucherPurchase(0) : VoucherPurchase())), role: "Member");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        var toasts = new ToastService();
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", toasts);
         await state.RefreshAsync();
         await state.RemoveVoucherAsync();
         Assert.Equal(500_000m, state.Purchase?.AmountDue);
         Assert.Null(state.Purchase?.AppliedVoucher);
+        Assert.StartsWith("Đã bỏ mã giảm giá.", Assert.Single(toasts.Items).Message);
         await state.ApplyVoucherAsync("NEXT");
         Assert.Equal(400_000m, state.Purchase?.AmountDue);
     }
@@ -160,10 +170,12 @@ public sealed partial class MembershipPlanApiClientTests
     public async Task Checkout_FullDiscountStaysPendingUntilExplicitFreeOrderCompletion()
     {
         var paid = VoucherPurchase(500_000) with { OrderStatus = "Paid", PaymentStatus = "Paid", PaymentMethod = "NoCharge",
+            Message = MembershipPurchaseMessages.Paid,
             AppliedVoucher = new("FREE", "Free campaign", 500_000m, "Confirmed") };
         using var api = CreateClient(request => Task.FromResult(Json(request.RequestUri!.AbsolutePath.EndsWith("complete-no-charge", StringComparison.Ordinal)
             ? paid : request.Method == HttpMethod.Get ? VoucherPurchase(0) : VoucherPurchase(500_000))), role: "Customer");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        var toasts = new ToastService();
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", toasts);
         await state.RefreshAsync();
         await state.ApplyVoucherAsync("FREE");
         Assert.Equal("Pending", state.Purchase?.OrderStatus);
@@ -173,6 +185,9 @@ public sealed partial class MembershipPlanApiClientTests
         await state.CompleteNoChargeAsync();
         Assert.Equal("Paid", state.Purchase?.OrderStatus);
         Assert.Equal("Confirmed", state.Purchase?.AppliedVoucher?.RedemptionStatus);
+        await state.CompleteNoChargeAsync();
+        var paidToast = Assert.Single(toasts.Items, toast => toast.Message == MembershipPurchaseMessages.Paid);
+        Assert.False(paidToast.IsError);
     }
 
     [Fact]
@@ -180,7 +195,7 @@ public sealed partial class MembershipPlanApiClientTests
     {
         var calls = 0;
         using var api = CreateClient(_ => { calls++; return Task.FromResult(Json(VoucherPurchase(0))); }, role: "Customer");
-        using var state = new MembershipCheckoutState(api, "ORD-TEST");
+        using var state = new MembershipCheckoutState(api, "ORD-TEST", new ToastService());
         await state.RefreshAsync();
         await state.CompleteNoChargeAsync();
         Assert.Equal(1, calls);
