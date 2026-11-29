@@ -7,6 +7,8 @@
 @attribute [Authorize(Roles = "Admin,Manager,Staff,PT,YogaInstructor,Customer,Member")]
 @inject VfmsApiClient Api
 @inject ToastService Toast
+@inject NavigationManager Nav
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Auth
 @implements IDisposable
 
 <PageTitle>Thông báo | Victor Fitness</PageTitle>
@@ -16,7 +18,7 @@
         <div class="dash-heading-end"><DashboardNotifications @ref="_dropdown" OnRead="Reload" OnSavingChanged="SetDropdownSaving" Disabled="@(_loading || _saving)" /></div>
     </header>
     <section class="dash-panel" aria-label="Lịch sử thông báo">
-        <header><h2>Thông báo của tôi</h2>
+        <header>
             <button type="button" class="@Ui.Button" disabled="@(Busy || _history is null || _history.TotalCount == 0)" @onclick="MarkAllRead">Đánh dấu tất cả đã đọc</button>
         </header>
         @if (_loading) { <p role="status">Đang tải thông báo…</p> }
@@ -29,15 +31,11 @@
         {
             @foreach (var notice in _history.Items)
             {
-                <article class="notification-row" @key="notice.Id">
-                    <h3>@notice.Title</h3>
-                    <small>@notice.SentAt.AddHours(7).ToString("dd/MM/yyyy HH:mm") · @(notice.Read ? "Đã đọc" : "Chưa đọc")</small>
-                    <p>@notice.Message</p>
-                    @if (!notice.Read && notice.Id is { } id)
-                    {
-                        <button type="button" class="@Ui.Button" disabled="@Busy" @onclick="() => MarkRead(id)" aria-label="@($"Đánh dấu đã đọc: {notice.Title}")">Đánh dấu đã đọc</button>
-                    }
-                </article>
+                <button type="button" class="dash-notice dash-notice-row @(notice.Read ? "is-read" : "is-unread")" @key="notice.Id" disabled="@Busy" @onclick="() => Open(notice)">
+                    <strong>@notice.Title</strong>
+                    <small>@notice.SentAt.AddHours(7).ToString("dd/MM/yyyy HH:mm")</small>
+                    <span>@notice.Message</span>
+                </button>
             }
         }
         @if (_history is { TotalCount: > 10 } && _error is null)
@@ -77,16 +75,21 @@
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _loading = false; }
     }
-    private Task MarkRead(int id) => Save($"api/dashboards/notifications/{id}/read", "Đã đánh dấu thông báo là đã đọc.");
+    private async Task Open(DashboardNotice notice)
+    {
+        if (!notice.Read && notice.Id is { } id) await Save($"api/dashboards/notifications/{id}/read", null);
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (NotificationLinks.For(notice, user.IsInRole) is { } link) Nav.NavigateTo(link);
+    }
     private Task MarkAllRead() => Save("api/dashboards/notifications/read-all", "Đã đánh dấu tất cả thông báo là đã đọc.");
-    private async Task Save(string path, string message)
+    private async Task Save(string path, string? message)
     {
         if (Busy) return;
         _saving = true;
         try
         {
             await Api.PostAsync<DashboardInbox>(path, cancellationToken: _lifetime.Token);
-            Toast.Show(message);
+            if (message is not null) Toast.Show(message);
             await Reload();
             if (_dropdown is not null) await _dropdown.RefreshAsync();
         }

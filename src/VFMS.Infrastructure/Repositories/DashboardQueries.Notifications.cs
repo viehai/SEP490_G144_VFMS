@@ -11,7 +11,7 @@ public sealed partial class DashboardQueries
         var rows = db.Notifications.Where(n => n.RecipientUserId == user && n.NotifiedAt >= since);
         return new(page, 10, await rows.CountAsync(ct), await rows.OrderByDescending(n => n.NotifiedAt)
             .ThenByDescending(n => n.Id).Skip((page - 1) * 10).Take(10)
-            .Select(n => new DashboardNotice(n.Title, n.Message, n.NotifiedAt, n.IsRead, n.Id)).ToListAsync(ct));
+            .Select(n => new DashboardNotice(n.Title, n.Message, n.NotifiedAt, n.IsRead, n.Id, n.EntityType, n.EntityId)).ToListAsync(ct));
     }
 
     public async Task<bool> MarkNotificationReadAsync(string user, int id, DateTime now, CancellationToken ct)
