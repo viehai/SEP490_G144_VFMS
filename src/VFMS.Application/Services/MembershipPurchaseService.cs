@@ -266,6 +266,19 @@ public sealed partial class MembershipPurchaseService(
         await PromoteAsync(beneficiaries, ct);
 
         RecordPaidOrder(order, amount, transferredAt, gatewayReference, now);
+        // GBR-21: payment confirmations are in-app only. The buyer and each beneficiary are told once.
+        foreach (var recipient in userIds.Append(order.PurchaserUserId).Distinct())
+            repository.Add(new Notification
+            {
+                RecipientUserId = recipient,
+                SenderUserId = null,
+                NotificationType = nameof(NotificationType.PaymentConfirmed),
+                Title = "Đã thanh toán gói tập",
+                Message = $"Đơn {order.OrderNumber} đã được thanh toán. Hóa đơn {order.PaymentTransaction!.Invoice!.InvoiceNumber}.",
+                NotifiedAt = now.UtcDateTime,
+                EntityType = nameof(Order),
+                EntityId = order.Id
+            });
         await repository.SaveChangesAsync(ct);
     }
 

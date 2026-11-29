@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using VFMS.Contracts.Common;
 using VFMS.Contracts.PersonalTraining;
 using VFMS.Domain.Entities;
@@ -224,7 +224,7 @@ public sealed partial class PersonalTrainingService
             return Result<PTFreezeResponse>.Failure("Yêu cầu của bạn đang chờ Quản lý duyệt.", "PT_FREEZE_CHANGE_PENDING", 409);
         StartChangeRequest(f, PTFreezeChangeState.WithdrawPending, null);
         Audit(actor, nameof(PTFreeze), id, "WithdrawRequested");
-        Notify(actor, "Đã gửi yêu cầu rút bảo lưu", "Bảo lưu vẫn giữ nguyên cho đến khi Quản lý duyệt yêu cầu rút.", nameof(PTFreeze), id);
+
         foreach (var manager in await ManagerIds(p.PTUserId, ct))
             Notify(manager, "Yêu cầu rút bảo lưu PT", $"{p.Member.FullName} xin rút yêu cầu bảo lưu từ {f.RequestedStartDate:dd/MM/yyyy}.",
                 nameof(PTFreeze), id);

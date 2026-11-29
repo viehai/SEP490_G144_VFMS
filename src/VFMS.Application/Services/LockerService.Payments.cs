@@ -245,7 +245,7 @@ public sealed partial class LockerService
     }
 
     private async Task ApplyPayment(PaymentTransaction charge, decimal amount, DateTimeOffset paidAt, string? reference,
-        DateTimeOffset now, string? actor, CancellationToken ct)
+        DateTimeOffset now, string? actor, CancellationToken ct, bool keyHandedOver = false)
     {
         var rental = charge.LockerRentalContract!;
         MembershipPurchaseService.RecordPaidOrder(charge.Order, amount, paidAt, reference, now);
@@ -258,9 +258,11 @@ public sealed partial class LockerService
                     rental.CollectBy = AtClose(LocalDate(paidAt.UtcDateTime).AddDays(2), rental.Locker.LockerZone.Gym);
                 rental.ContractStatus = LockerContractStatus.PendingHandover;
                 rental.Locker.LockerStatus = LockerStatus.Reserved;
-                Notify(rental, "Đã thanh toán thuê tủ", rental.CollectBy is { } deadline
-                    ? FormattableString.Invariant($"Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
-                    : $"Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa.", now.UtcDateTime);
+                // Cash taken together with the key handover: the key is already in the Member's hand, so there is nothing to collect.
+                if (!keyHandedOver)
+                    Notify(rental, "Đã thanh toán thuê tủ", rental.CollectBy is { } deadline
+                        ? FormattableString.Invariant($"Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
+                        : $"Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa.", now.UtcDateTime);
                 break;
             case LockerPaymentPurpose.Renewal:
                 var previousExpiry = RentalExpiry(rental);

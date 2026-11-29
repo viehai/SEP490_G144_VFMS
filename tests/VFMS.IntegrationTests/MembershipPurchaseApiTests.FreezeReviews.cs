@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -131,7 +131,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal("manager", freeze.ReviewedByUserId);
         Assert.Equal(_clock.Now.UtcDateTime, freeze.ReviewedAt);
         Assert.Equal(startOffset == 0 ? Today : (DateOnly?)null, freeze.ActualStartDate);
-        Assert.Equal("member", (await db.Notifications.SingleAsync()).RecipientUserId);
+        Assert.Equal("member", (await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).SingleAsync()).RecipientUserId);
         var audit = await db.AuditLogs.SingleAsync(row => row.AuditEntity == nameof(MembershipFreeze));
         Assert.Equal("manager", audit.ActorUserId);
         Assert.Equal(freeze.Id, audit.EntityId);
@@ -172,7 +172,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(membership.EndDate.AddDays(7), stored.EndDate);
         Assert.Equal(7, stored.TotalFrozenDays);
         Assert.Equal(1, stored.FreezeCount);
-        Assert.Single(await db.Notifications.ToListAsync());
+        Assert.Single(await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).ToListAsync());
     }
 
     [Theory]
@@ -225,7 +225,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal("manager", freeze.ReviewedByUserId);
         Assert.Equal(_clock.Now.UtcDateTime, freeze.ReviewedAt);
         Assert.Null(freeze.AppliedExpiryExtensionDays);
-        Assert.Contains("Insufficient evidence", (await db.Notifications.SingleAsync()).Message);
+        Assert.Contains("Insufficient evidence", (await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).SingleAsync()).Message);
     }
 
     [Theory]
@@ -287,7 +287,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(_clock.Now.UtcDateTime, freeze.EarlyUnfreezeAt);
         Assert.Equal("manager", freeze.EarlyUnfreezeReviewedByUserId);
         Assert.Equal(_clock.Now.UtcDateTime, freeze.EarlyUnfreezeReviewedAt);
-        Assert.Equal(2, await db.Notifications.CountAsync());
+        Assert.Equal(2, await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync());
         Assert.Equal(2, await db.AuditLogs.CountAsync(row => row.AuditEntity == nameof(MembershipFreeze)));
         var tracked = await ReadOwnedFreezeRequestAsync(member, request.FreezeRequestId);
         Assert.Equal("Completed", tracked.Status);
@@ -394,7 +394,7 @@ public sealed partial class MembershipPurchaseApiTests
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         var beforeMembership = await db.MemberMemberships.AsNoTracking().SingleAsync();
-        var beforeNotifications = await db.Notifications.CountAsync();
+        var beforeNotifications = await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync();
         var beforeAudits = await db.AuditLogs.CountAsync();
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TRIGGER reject_freeze_decision_notification BEFORE INSERT ON Notifications
@@ -413,7 +413,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(beforeMembership.MembershipStatus, afterMembership.MembershipStatus);
         Assert.Equal(beforeMembership.TotalFrozenDays, afterMembership.TotalFrozenDays);
         Assert.Equal(beforeMembership.FreezeCount, afterMembership.FreezeCount);
-        Assert.Equal(beforeNotifications, await db.Notifications.CountAsync());
+        Assert.Equal(beforeNotifications, await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync());
         Assert.Equal(beforeAudits, await db.AuditLogs.CountAsync());
     }
 
@@ -465,7 +465,7 @@ public sealed partial class MembershipPurchaseApiTests
             Assert.Equal(approved ? 4 : 0, storedMembership.TotalFrozenDays);
             Assert.Equal(approved ? 1 : 0, storedMembership.FreezeCount);
             Assert.Equal(results[0].IsSuccess ? "manager" : "review-manager-2", storedRequest.ReviewedByUserId);
-            Assert.Single(await verification.Notifications.ToListAsync());
+            Assert.Single(await verification.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).ToListAsync());
             Assert.Single(await verification.AuditLogs.Where(row => row.AuditEntity == nameof(MembershipFreeze)).ToListAsync());
         }
         finally
@@ -509,7 +509,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(2, await verification.MembershipFreezes.CountAsync());
         var approved = await verification.MembershipFreezes.SingleAsync(request => request.RequestStatus == FreezeRequestStatus.Approved);
         Assert.Equal(7, approved.AppliedExpiryExtensionDays);
-        Assert.Single(await verification.Notifications.ToListAsync());
+        Assert.Single(await verification.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).ToListAsync());
     }
 
     private Task<Result<MembershipFreezeReviewDetailResponse>> RunConcurrentReviewAsync(

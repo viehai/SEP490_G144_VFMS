@@ -57,6 +57,14 @@ public static class CheckoutRefunds
         if (!notify)
             return;
         var order = payment.SourcePaymentTransaction?.Order ?? payment.Order;
+        if (reason == "KeyNotCollected")
+        {
+            // Outside the spec: say that the rental was cancelled, not only that a payment is unapplied.
+            Notify(db, order, "Đã hủy thuê tủ do chưa nhận chìa",
+                $"Hợp đồng thuê tủ của đơn {order.OrderNumber} đã bị hủy vì chưa nhận chìa đúng hạn. " +
+                $"Khoản {payment.RefundAmount:N0} VND đang chờ quầy lễ tân xử lý.", now);
+            return;
+        }
         Notify(db, order, "Thanh toán chưa được áp dụng",
             $"Đã nhận {payment.RefundAmount:N0} VND cho đơn {order.OrderNumber} nhưng chưa thể xác nhận đơn. " +
             "Vui lòng liên hệ quầy lễ tân để được xử lý.", now);

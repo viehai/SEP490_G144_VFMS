@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using VFMS.Application.Interfaces;
 using VFMS.Contracts.Common;
 using VFMS.Contracts.PersonalTraining;
@@ -427,8 +427,11 @@ public sealed partial class PersonalTrainingService
             f.ReviewNote = input.Reason?.Trim();
             var message = input.Approve ? "Yêu cầu bảo lưu đã được duyệt. Hãy kiểm tra lịch PT đã cập nhật." :
                 "Yêu cầu bảo lưu bị từ chối. Lượt bảo lưu chưa bị tính, bạn có thể gửi yêu cầu mới.";
+            var member = purchase.Member?.FullName ?? "hội viên";
+            var trainerMessage = input.Approve ? $"Yêu cầu bảo lưu của {member} đã được duyệt. Hãy kiểm tra lịch PT đã cập nhật." :
+                $"Yêu cầu bảo lưu của {member} bị từ chối. Lịch tập giữ nguyên.";
             Notify(purchase.MemberUserId, "Kết quả bảo lưu PT", message, nameof(PTFreeze), id);
-            Notify(previousTrainer, "Kết quả bảo lưu PT", message, nameof(PTFreeze), id);
+            Notify(previousTrainer, "Kết quả bảo lưu PT", trainerMessage, nameof(PTFreeze), id);
             Audit(actor, nameof(PTFreeze), id, f.RequestStatus.ToString());
             await repo.SaveChangesAsync(ct);
             return Result<PTFreezeResponse>.Success(FreezeResponse(f, purchase));

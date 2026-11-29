@@ -24,8 +24,8 @@ public class FeatureSchemaSimplificationTests
     [InlineData(typeof(LockerPricingPolicy), 10)]
     [InlineData(typeof(LockerRentalContract), 25)]
     [InlineData(typeof(LockerIncidentLog), 15)]
-    [InlineData(typeof(GymAnnouncement), 11)]
-    [InlineData(typeof(Notification), 13)]
+    [InlineData(typeof(GymAnnouncement), 16)]
+    [InlineData(typeof(Notification), 14)]
     [InlineData(typeof(PaymentTransaction), 29)]
     [InlineData(typeof(PackageComponent), 17)]
     public void Agreed_table_shape_has_one_persisted_source(Type entity, int expected)

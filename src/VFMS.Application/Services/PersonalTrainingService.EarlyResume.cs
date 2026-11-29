@@ -1,4 +1,4 @@
-using VFMS.Contracts.Common;
+﻿using VFMS.Contracts.Common;
 using VFMS.Contracts.PersonalTraining;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
@@ -38,8 +38,7 @@ public sealed partial class PersonalTrainingService
             System.Text.Json.JsonSerializer.Serialize(request));
         Audit(actor, nameof(PTFreeze), id,
             FormattableString.Invariant($"EarlyResumeRequested:{plan.Preview.CurrentResumeDate:yyyy-MM-dd}->{request.ResumeDate:yyyy-MM-dd}"));
-        Notify(actor, "Đã gửi yêu cầu tập lại sớm",
-            $"Bảo lưu vẫn giữ nguyên cho đến khi Quản lý duyệt ngày tập lại {request.ResumeDate:dd/MM/yyyy}.", nameof(PTFreeze), id);
+
         foreach (var manager in await ManagerIds(plan.Purchase.PTUserId, ct))
             Notify(manager, "Yêu cầu tập lại sớm PT",
                 $"Hội viên xin tập lại sớm từ {request.ResumeDate:dd/MM/yyyy}.", nameof(PTFreeze), id);

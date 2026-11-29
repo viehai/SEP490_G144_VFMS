@@ -345,8 +345,8 @@ public sealed partial class PersonalTrainingService
         var message = $"Buổi {session.SessionDate:dd/MM/yyyy} {session.StartTime:HH:mm} đã được hủy theo thỏa thuận và trả lại thành buổi bù " +
             $"(dùng được đến {PersonalTrainingRules.MakeUpDeadline(contract.EndDate):dd/MM/yyyy}).";
         Audit(actor, nameof(PTSession), session.Id, "CancellationAccepted");
-        Notify(session.MemberUserId, "Đã hủy buổi PT", message, nameof(PTSession), session.Id);
-        Notify(session.PTUserId, "Đã hủy buổi PT", message, nameof(PTSession), session.Id);
+        foreach (var recipient in new[] { session.MemberUserId, session.PTUserId }.Where(id => id != actor))
+            Notify(recipient, "Đã hủy buổi PT", message, nameof(PTSession), session.Id);
     }
 
     /// <summary>The Member answers a PT proposal: reschedule, cancellation or make-up.</summary>
@@ -391,7 +391,9 @@ public sealed partial class PersonalTrainingService
         var message = !valid ? "Đề xuất không còn khả dụng hoặc đã quá hạn trả lời. Lịch cũ được giữ nguyên." :
             request.Accept ? "Hội viên đã đồng ý thay đổi lịch PT." : "Hội viên đã từ chối. Lịch cũ được giữ nguyên.";
         Notify(s.PTUserId, "Đề xuất lịch PT", message, nameof(PTSession), s.Id);
-        Notify(s.MemberUserId, "Đề xuất lịch PT", message, nameof(PTSession), s.Id);
+        // The Member decided just now and sees the result on screen; spec 4.7 step 8.1 tells both parties only when it failed.
+        if (!valid)
+            Notify(s.MemberUserId, "Đề xuất lịch PT", message, nameof(PTSession), s.Id);
         await repo.SaveChangesAsync(ct);
         return valid ? Result<PTSessionResponse>.Success(SessionResponse(s, now)) : Conflict<PTSessionResponse>(message);
     }, ct);
@@ -430,8 +432,8 @@ public sealed partial class PersonalTrainingService
             accept ? "Buổi bù PT đã được xác nhận." : "Đề xuất buổi bù bị từ chối. Lượt tập bù vẫn được giữ.";
         Audit(actor, nameof(PTSession), session.Id,
             !valid ? "MakeUpUnavailable" : accept ? "MakeUpAccepted" : "MakeUpDeclined");
-        Notify(session.PTUserId, "Buổi bù PT", message, nameof(PTSession), session.Id);
-        Notify(session.MemberUserId, "Buổi bù PT", message, nameof(PTSession), session.Id);
+        foreach (var recipient in new[] { session.MemberUserId, session.PTUserId }.Where(id => id != actor))
+            Notify(recipient, "Buổi bù PT", message, nameof(PTSession), session.Id);
         await repo.SaveChangesAsync(ct);
         return valid ? Result<PTSessionResponse>.Success(SessionResponse(session, now)) : Conflict<PTSessionResponse>(message);
     }
@@ -472,6 +474,7 @@ public sealed partial class PersonalTrainingService
         // UC 4.11: once disputed, the Manager reviews the PT's record as it stands.
         if (s.SessionStatus == PTSessionStatus.Disputed)
             return Conflict<PTSessionResponse>("Buổi đang chờ quản lý xử lý tranh chấp, không sửa điểm danh được.");
+        var wasNoShow = false;
         var memberReported = s.TrainerAbsenceReportedAt != null && s.TrainerAbsenceReviewedAt == null &&
             s.SessionStatus == PTSessionStatus.Cancelled;
         var lastDay = memberReported ? PersonalTrainingRules.TrainerResponseLastDay(s.SessionDate) : s.SessionDate;
@@ -494,9 +497,14 @@ public sealed partial class PersonalTrainingService
             foreach (var manager in await ManagerIds(actor, ct))
                 Notify(manager, "Tranh chấp điểm danh PT",
                     $"Hội viên báo PT vắng mặt nhưng PT ghi hội viên {(attended ? "có mặt" : "vắng mặt")}.", nameof(PTSession), id);
+            // Outside the spec: the Member learns that the report is now with the Manager.
+            Notify(s.MemberUserId, "Báo cáo PT vắng mặt đang được xem xét",
+                $"PT đã ghi buổi {s.SessionDate:dd/MM/yyyy} {s.StartTime:HH:mm} là {(attended ? "có mặt" : "hội viên vắng mặt")}. Quản lý sẽ xem xét và thông báo kết quả.",
+                nameof(PTSession), id);
         }
         else if (AwaitingAttendance(s.SessionStatus) || s.SessionStatus is PTSessionStatus.Completed or PTSessionStatus.NoShow)
         {
+            wasNoShow = s.SessionStatus == PTSessionStatus.NoShow;
             if (PersonalTrainingRules.PublicSessionStatus(s.SessionStatus) == PTSessionStatus.RescheduleRequested)
                 CloseMemberReschedule(s, null, "RescheduleExpired", "Yêu cầu đổi lịch đã hết hạn.");
             else if (AwaitingAttendance(s.SessionStatus))
@@ -513,6 +521,11 @@ public sealed partial class PersonalTrainingService
         s.AttendanceRecordedPresent = attended;
         SettleCredits(p);
         Audit(actor, nameof(PTSession), s.Id, attended ? "AttendancePresent" : "AttendanceAbsent");
+        // Outside the spec: an absence costs the Member a session, so the Member is told while the same-day dispute window is open (GBR-103).
+        if (s.SessionStatus == PTSessionStatus.NoShow && !wasNoShow)
+            Notify(s.MemberUserId, "PT ghi bạn vắng mặt",
+                $"Buổi {s.SessionDate:dd/MM/yyyy} {s.StartTime:HH:mm} được ghi hội viên vắng mặt. Nếu chưa đúng, hãy báo trong ngày tập.",
+                nameof(PTSession), id);
         await repo.SaveChangesAsync(ct);
         return Result<PTSessionResponse>.Success(SessionResponse(s, now));
     }, ct);
@@ -537,14 +550,14 @@ public sealed partial class PersonalTrainingService
         session.StatusBeforeTrainerAbsenceReport = session.SessionStatus;
         session.TrainerAbsenceReason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
         session.TrainerAbsenceReportedAt = now;
-        string message, trainerMessage;
+        string trainerMessage;
         // GBR-103: a PT record (Present or Absent) disagrees with the report.
         var trainerRecorded = session.SessionStatus is PTSessionStatus.Completed or PTSessionStatus.NoShow;
         if (trainerRecorded)
         {
             var recorded = session.SessionStatus == PTSessionStatus.Completed ? "có mặt" : "vắng mặt";
             session.SessionStatus = PTSessionStatus.Disputed;
-            message = trainerMessage = $"PT đã ghi hội viên {recorded} nên báo cáo được chuyển quản lý xem xét.";
+            trainerMessage = $"PT đã ghi hội viên {recorded} nên báo cáo được chuyển quản lý xem xét.";
             foreach (var manager in await ManagerIds(session.PTUserId, ct))
                 Notify(manager, "Tranh chấp điểm danh PT", $"Hội viên báo PT vắng mặt nhưng PT đã ghi hội viên {recorded}.", nameof(PTSession), id);
         }
@@ -557,15 +570,12 @@ public sealed partial class PersonalTrainingService
             session.TrainerAbsenceApproved = true;
             ReopenIfCompleted(contract, Today);
             var lastDay = PersonalTrainingRules.TrainerResponseLastDay(session.SessionDate);
-            message = $"Buổi tập thành buổi bù. PT có thể phản hồi đến hết ngày {lastDay:dd/MM/yyyy}; sau đó bạn đặt lịch buổi bù được " +
-                $"(dùng được đến {PersonalTrainingRules.MakeUpDeadline(contract.EndDate):dd/MM/yyyy}).";
             trainerMessage = $"Hội viên báo bạn vắng buổi {session.StartTime:HH:mm} ngày {session.SessionDate:dd/MM/yyyy}. " +
                 $"Nếu bạn đã dạy, hãy điểm danh trước hết ngày {lastDay:dd/MM/yyyy} để quản lý xem xét.";
         }
         SettleCredits(contract);
         Audit(actor, nameof(PTSession), id, $"TrainerAbsentReported:{session.SessionStatus}");
         Notify(session.PTUserId, "Hội viên báo PT vắng mặt", trainerMessage, nameof(PTSession), id);
-        Notify(actor, "Đã ghi nhận báo PT vắng mặt", message, nameof(PTSession), id);
         await repo.SaveChangesAsync(ct);
         return Result<PTSessionResponse>.Success(SessionResponse(session, now));
     }, ct);

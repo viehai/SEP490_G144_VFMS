@@ -1,4 +1,4 @@
-using VFMS.Application.Interfaces;
+﻿using VFMS.Application.Interfaces;
 using VFMS.Application.Services;
 using VFMS.Contracts.Workout;
 using VFMS.Contracts.Workout.Validators;
@@ -19,7 +19,7 @@ public sealed partial class WorkoutPlanTests
 
     private static bool SurveyIsValid(FitnessSurveyRequest request) => new FitnessSurveyRequestValidator().Validate(request).IsValid;
 
-    // ── WorkoutPlanService.SaveSurveyAsync + FitnessSurveyRequestValidator (UC-48) ──
+    // â”€â”€ WorkoutPlanService.SaveSurveyAsync + FitnessSurveyRequestValidator (UC-48) â”€â”€
 
     [Fact]
     public async Task SaveSurvey_UTCID01_FirstSurveyCreatesTheProfile()
@@ -85,7 +85,7 @@ public sealed partial class WorkoutPlanTests
     public void SaveSurvey_UTCID13_HealthNotesOver500CharactersAreRejected() =>
         Assert.False(SurveyIsValid(Survey(health: new string('a', 501))));
 
-    // ── WorkoutPlanService.GenerateAsync (UC-49, GBR-93..95) ────
+    // â”€â”€ WorkoutPlanService.GenerateAsync (UC-49, GBR-93..95) â”€â”€â”€â”€
 
     [Fact]
     public async Task GeneratePlan_UTCID01_AiPlanIsSavedAndTheOldPlanArchived()
@@ -100,7 +100,7 @@ public sealed partial class WorkoutPlanTests
         Assert.True(result.IsSuccess, result.ErrorMessage);
         Assert.False(result.Data!.IsFallback);
         Assert.Equal(WorkoutPlanStatus.Archived, old.PlanStatus);
-        Assert.Single(repo.Notifications);
+        Assert.Empty(repo.Notifications);
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed partial class WorkoutPlanTests
         Assert.Equal(Clock.GetUtcNow().UtcDateTime, repo.Profile!.AiConsentGrantedAt);
     }
 
-    // ── WorkoutPlanService.SetItemCompletionAsync (UC-50) ───────
+    // â”€â”€ WorkoutPlanService.SetItemCompletionAsync (UC-50) â”€â”€â”€â”€â”€â”€â”€
 
     /// <summary>Member u1's active plan 5 with item 50 (Squat 3 x 12).</summary>
     private static (WorkoutPlanService Service, RepoFake Repo, WorkoutPlan Plan, PlanItem Item) PlanWithItem()

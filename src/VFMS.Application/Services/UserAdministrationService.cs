@@ -308,7 +308,30 @@ public sealed class UserAdministrationService : IUserAdministrationService
             return Result<bool>.Failure("New password must differ from the old password.", "AUTH_PASSWORD_UNCHANGED", 400);
 
         user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
-        return await _repository.UpdateUserAsync(user, cancellationToken);
+        // GBR-21: an account security alert goes out in-app and by email.
+        user.Notifications.Add(new Notification
+        {
+            RecipientUserId = user.UserId,
+            NotificationType = nameof(NotificationType.SystemAlert),
+            Title = "Mật khẩu đã được thay đổi",
+            Message = "Mật khẩu tài khoản của bạn vừa được thay đổi. Nếu không phải bạn, hãy liên hệ phòng tập ngay.",
+            NotifiedAt = _clock.GetUtcNow().UtcDateTime,
+            EntityType = nameof(ApplicationUser)
+        });
+        var updated = await _repository.UpdateUserAsync(user, cancellationToken);
+        if (updated.IsSuccess && _emailService is not null)
+        {
+            try
+            {
+                await _emailService.SendAsync(user.Email, "VICTOR FITNESS - Mật khẩu đã được thay đổi",
+                    "Mật khẩu tài khoản Victor Fitness của bạn vừa được thay đổi.\nNếu không phải bạn, hãy liên hệ phòng tập ngay.", cancellationToken);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The password is already changed; email delivery is best effort.
+            }
+        }
+        return updated;
     }
 
     public async Task<Result<PagedUsersResponse>> GetUsersAsync(

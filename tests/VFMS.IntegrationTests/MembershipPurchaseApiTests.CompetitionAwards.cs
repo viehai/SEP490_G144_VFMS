@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -69,7 +69,7 @@ public sealed partial class MembershipPurchaseApiTests
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         var grant = await db.VoucherGrants.SingleAsync();
         Assert.Equal(grant.Id, (await db.VoucherRedemptions.SingleAsync()).VoucherGrantId);
-        var notification = await db.Notifications.SingleAsync(n => n.NotificationType == nameof(NotificationType.CompetitionResult));
+        var notification = await db.Notifications.SingleAsync(n => n.NotificationType == nameof(NotificationType.CompetitionResult) && n.Title == "Bạn nhận được voucher cuộc thi");
         Assert.Equal("member", notification.RecipientUserId);
         Assert.Contains(voucher.Name, notification.Message);
     }

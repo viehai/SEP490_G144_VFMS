@@ -1,4 +1,4 @@
-using Microsoft.Data.Sqlite;
+﻿using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Services;
 using VFMS.Contracts.Yoga;
@@ -88,7 +88,7 @@ public sealed class YogaPersistenceTests : IAsyncLifetime
         Assert.True(cancelled.IsSuccess, cancelled.ErrorMessage);
         Assert.Equal(YogaClassStatus.Open, (await db.YogaClasses.AsNoTracking().SingleAsync()).ClassStatus);
         Assert.NotNull((await db.YogaWaitlists.AsNoTracking().SingleAsync()).NotifiedAt);
-        Assert.Equal("b3", (await db.Notifications.AsNoTracking().SingleAsync()).RecipientUserId);
+        Assert.Equal("b3", (await db.Notifications.AsNoTracking().SingleAsync(n => n.Title == "Lớp yoga vừa có chỗ trống")).RecipientUserId);
         var seatTaken = await service.BookAsync("b3", new YogaBookingRequest(classId));
         Assert.True(seatTaken.IsSuccess, seatTaken.ErrorMessage);
         Assert.Equal(YogaWaitlistStatus.Promoted, (await db.YogaWaitlists.AsNoTracking().SingleAsync()).WaitlistStatus);

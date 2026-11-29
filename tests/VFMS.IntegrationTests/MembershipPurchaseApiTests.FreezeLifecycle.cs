@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -83,9 +83,9 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(membership.EndDate.AddDays(3), stored.EndDate);
         Assert.Equal(3, stored.TotalFrozenDays);
         Assert.Equal(1, stored.FreezeCount);
-        var notifications = await db.Notifications.CountAsync();
+        var notifications = await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync();
         await RunFreezeLifecycleAsync();
-        Assert.Equal(notifications, await db.Notifications.CountAsync());
+        Assert.Equal(notifications, await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync());
     }
 
     [Fact]
@@ -264,7 +264,7 @@ public sealed partial class MembershipPurchaseApiTests
 
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-        var notifications = await db.Notifications.CountAsync();
+        var notifications = await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync();
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TRIGGER reject_one_freeze_notification BEFORE INSERT ON Notifications
             WHEN NEW.RecipientUserId = 'member'
@@ -279,11 +279,11 @@ public sealed partial class MembershipPurchaseApiTests
             (await db.MemberMemberships.AsNoTracking().SingleAsync(row => row.Id == membership.Id)).MembershipStatus);
         Assert.Equal(completing ? FreezeRequestStatus.Completed : FreezeRequestStatus.Active,
             (await db.MembershipFreezes.AsNoTracking().SingleAsync(row => row.Id == otherRequest.FreezeRequestId)).RequestStatus);
-        Assert.Equal(notifications + 1, await db.Notifications.CountAsync());
+        Assert.Equal(notifications + 1, await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync());
 
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_one_freeze_notification");
         await RunFreezeLifecycleAsync();
-        Assert.Equal(notifications + 2, await db.Notifications.CountAsync());
+        Assert.Equal(notifications + 2, await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync());
         var recovered = await db.MemberMemberships.AsNoTracking().SingleAsync(row => row.Id == membership.Id);
         Assert.Equal(membership.EndDate.AddDays(3), recovered.EndDate);
         Assert.Equal(3, recovered.TotalFrozenDays);
@@ -306,7 +306,7 @@ public sealed partial class MembershipPurchaseApiTests
             Assert.Equal(membership.EndDate.AddDays(3), stored.EndDate);
             Assert.Equal(3, stored.TotalFrozenDays);
             Assert.Equal(FreezeRequestStatus.Active, (await context.MembershipFreezes.SingleAsync()).RequestStatus);
-            Assert.Equal(2, await context.Notifications.CountAsync());
+            Assert.Equal(2, await context.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync());
         });
     }
 
@@ -355,11 +355,11 @@ public sealed partial class MembershipPurchaseApiTests
             }
             else
                 Assert.Contains(freeze.RequestStatus, new[] { FreezeRequestStatus.Approved, FreezeRequestStatus.Active });
-            Assert.InRange(await context.Notifications.CountAsync(), early ? 2 : 1, early ? 3 : 2);
-            var notifications = await context.Notifications.CountAsync();
+            Assert.InRange(await context.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync(), early ? 2 : 1, early ? 3 : 2);
+            var notifications = await context.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync();
             using var followupWorker = NewFreezeLifecycleWorker(services);
             await followupWorker.RunOnceAsync(CancellationToken.None);
-            var afterFollowup = await context.Notifications.CountAsync();
+            var afterFollowup = await context.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync();
             Assert.InRange(afterFollowup, notifications, notifications + (early ? 0 : 1));
         });
     }
@@ -472,13 +472,13 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(expiry, membership.EndDate);
         Assert.Equal(usedDays, membership.TotalFrozenDays);
         Assert.Equal(usedDays == 0 ? 0 : 1, membership.FreezeCount);
-        Assert.Equal(notifications, await db.Notifications.CountAsync());
+        Assert.Equal(notifications, await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync());
     }
 
     private async Task<int> FreezeLifecycleNotificationCountAsync()
     {
         await using var scope = _app.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<VfmsDbContext>().Notifications.CountAsync();
+        return await scope.ServiceProvider.GetRequiredService<VfmsDbContext>().Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync();
     }
 
     private async Task<int> FreezeLifecycleAuditCountAsync()

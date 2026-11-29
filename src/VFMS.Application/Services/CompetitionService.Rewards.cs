@@ -146,7 +146,14 @@ public sealed partial class CompetitionService
             _repository.Add(notification);
         }
         var audit = AuditedWriter.Audit(manager, AuditActionType.Update, Entity, ip, newValue: $"Confirmed={selected.Length}");
-        await AuditedWriter.SaveChangedAsync(_repository, competition, audit, null, ct);
+        // Winner announcement (spec 10.7): once every ranked result is confirmed, tell the participants who got no voucher notice.
+        var announce = pending.Length == selected.Length
+            ? (await _repository.GetParticipantUserIdsAsync(id, ct)).Except(awards.Select(a => a.Join.MemberUserId))
+                .Select(memberId => AuditedWriter.Notify(memberId, manager, "Kết quả cuộc thi đã được công bố",
+                    $"Kết quả cuộc thi {competition.CompetitionName} đã được công bố. Xem bảng xếp hạng để biết chi tiết.",
+                    Entity, NotificationType.CompetitionResult)).ToArray()
+            : [];
+        await AuditedWriter.SaveChangedAsync(_repository, competition, audit, announce, ct);
         return Result<int>.Success(selected.Length);
     }
 

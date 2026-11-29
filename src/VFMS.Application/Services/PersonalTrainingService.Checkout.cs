@@ -309,6 +309,7 @@ public sealed partial class PersonalTrainingService
                 };
                 MembershipPurchaseService.RecordPaidOrder(order, 0, now, null, now);
                 ActivatePTContract(purchase);
+                NotifyTrainerOfContract(purchase);
                 Notify(actor, "Đã thanh toán gói PT", $"Hóa đơn {order.PaymentTransaction.Invoice!.InvoiceNumber}. Lịch tập đã được xác nhận.",
                     nameof(PTPurchase), purchase.Id);
                 await repo.SaveChangesAsync(ct);
@@ -372,6 +373,7 @@ public sealed partial class PersonalTrainingService
             };
             MembershipPurchaseService.RecordPaidOrder(order, amount, now, null, now);
             ActivatePTContract(contract);
+            NotifyTrainerOfContract(contract);
             Audit(staffId, nameof(PTPurchase), contract.Id, "CashPaymentConfirmed");
             Notify(contract.MemberUserId, "Đã thanh toán gói PT", $"Hóa đơn {order.PaymentTransaction.Invoice!.InvoiceNumber}. Lịch tập đã được xác nhận.",
                 nameof(PTPurchase), contract.Id);
@@ -495,12 +497,18 @@ public sealed partial class PersonalTrainingService
 
         MembershipPurchaseService.RecordPaidOrder(order, transfer.Amount, transfer.TransferredAt, transfer.TransactionId, now);
         ActivatePTContract(contract);
+        NotifyTrainerOfContract(contract);
         Notify(contract.MemberUserId, "Đã thanh toán gói PT", $"Hóa đơn {payment.Invoice!.InvoiceNumber}. Lịch tập đã được xác nhận.",
             nameof(PTPurchase), contract.Id);
         Audit(null, nameof(PTPurchase), contract.Id, nameof(PTPurchaseStatus.Active));
         await repo.SaveChangesAsync(ct);
         return Result<SepayWebhookResponse>.Success(new(true));
     }
+
+    /// <summary>Outside the spec: the PT also learns that a Member has paid, so the new schedule is not a surprise.</summary>
+    private void NotifyTrainerOfContract(PTPurchase contract) =>
+        Notify(contract.PTUserId, "Hợp đồng PT mới",
+            $"Có hội viên vừa thanh toán gói PT {contract.TotalSessions} buổi. Hãy kiểm tra lịch dạy.", nameof(PTPurchase), contract.Id);
 
     private static void ActivatePTContract(PTPurchase contract)
     {

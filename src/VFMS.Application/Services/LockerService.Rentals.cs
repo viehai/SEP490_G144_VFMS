@@ -46,7 +46,7 @@ public sealed partial class LockerService
                 (today != LocalDate(paidAt) || !OpenForDailyRental(rental.Locker.LockerZone.Gym, now)))
                 return Conflict<LockerRentalView>("Chỉ giao chìa thuê ngày trong giờ mở cửa của ngày đã thanh toán.");
             if (collectCash)
-                await ApplyPayment(payment, payment.AmountDue, current, null, current, actor, ct);
+                await ApplyPayment(payment, payment.AmountDue, current, null, current, actor, ct, keyHandedOver: true);
             if (Type(rental) == RentalType.Daily)
             {
                 var gym = rental.Locker.LockerZone.Gym;
