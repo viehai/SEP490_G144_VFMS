@@ -28,8 +28,6 @@ public sealed partial class LockerService
         var now = Now.UtcDateTime;
         if (member is null || member.GymId != user.GymId)
             return Missing<LockerCheckout>();
-        if (!await Eligible(memberId, now, ct))
-            return MembershipRequired<LockerCheckout>();
         if (await repo.HasAllocationAsync(now, null, memberId, null, ct))
             return AlreadyHolding<LockerCheckout>();
         var unpaid = await repo.GetUnpaidAmountAsync(memberId, ct);
@@ -228,8 +226,7 @@ public sealed partial class LockerService
                 (rental.ReturnedAt is null || quote.OverdueFees == charge.OverdueFees) &&
                 !rental.Payments.Any(p => p.Id != charge.Id && IsPaidSettlement(p));
         }
-        if (rental.Locker.LockerStatus is LockerStatus.Maintenance or LockerStatus.Damaged ||
-            !await Eligible(rental.CustomerUserId, now, ct))
+        if (rental.Locker.LockerStatus is LockerStatus.Maintenance or LockerStatus.Damaged)
             return false;
         if (charge.LockerPurpose == LockerPaymentPurpose.Renewal)
             return InUse(rental) && rental.ReturnedAt is null && paidAt < ClearanceAt(rental) &&

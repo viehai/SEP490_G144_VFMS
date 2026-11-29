@@ -18,7 +18,7 @@ namespace VFMS.API.Controllers;
 public sealed class CheckoutRefundsController(VfmsDbContext db) : ControllerBase
 {
     [HttpGet("mine")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = "Member,Customer")]
     public async Task<IActionResult> Mine(CancellationToken ct)
     {
         if (User.GetUserId() is not { } actor)

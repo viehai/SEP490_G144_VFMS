@@ -38,6 +38,22 @@
             {
                 <p role="alert" class="@Ui.Error mt-4">@_formError</p>
             }
+            @if (_pinLimit)
+            {
+                <div class="@Ui.Error mt-4 space-y-3" data-testid="pin-limit">
+                    <p>Bỏ ghim một thông báo để ghim thông báo này, hoặc đăng không ghim.</p>
+                    <ul class="space-y-2">
+                        @foreach (var pinned in PinnedRows)
+                        {
+                            <li class="flex flex-wrap items-center justify-between gap-2">
+                                <span>@pinned.Title</span>
+                                <button type="button" class="@Ui.Button min-h-[44px]" disabled="@Busy" @onclick="() => UnpinAndRetryAsync(pinned)">Bỏ ghim</button>
+                            </li>
+                        }
+                    </ul>
+                    <button type="button" class="@Ui.Button min-h-[44px]" disabled="@Busy" @onclick="PublishUnpinnedAsync">Đăng không ghim</button>
+                </div>
+            }
             <EditForm Model="_form" OnValidSubmit="SaveAsync" novalidate>
                 <fieldset disabled="@_working" aria-busy="@(_working ? "true" : "false")" class="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
                     <legend class="sr-only">Nội dung thông báo</legend>
@@ -146,13 +162,16 @@
     private IReadOnlyList<AnnouncementResponse>? _items;
     private AnnouncementForm? _form;
     private int? _editingId;
-    private bool _loading, _working, _focusForm;
+    private bool _loading, _working, _focusForm, _pinLimit;
     private string? _error, _formError;
     private string _statusFilter = string.Empty;
     private ElementReference _formTitle;
     private bool Busy => _loading || _working;
     private IReadOnlyList<AnnouncementResponse> Rows =>
         (_items ?? []).Where(a => _statusFilter.Length == 0 || a.Status == _statusFilter).ToArray();
+
+    private IReadOnlyList<AnnouncementResponse> PinnedRows =>
+        (_items ?? []).Where(a => a.IsPinned && a.Status == "Published" && a.Id != _editingId).ToArray();
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -195,6 +214,7 @@
         if (_working || _form is null) return;
         _working = true;
         _formError = null;
+        _pinLimit = false;
         try
         {
             var body = _form.ToRequest();
@@ -205,9 +225,41 @@
             _loading = false;
             await LoadAsync();
         }
-        catch (ApiException ex) { _formError = ex.Message; }   // includes the pin limit: unpin an older item or publish without pinning
+        catch (ApiException ex)
+        {
+            _formError = ex.Message;
+            _pinLimit = ex.ErrorCode == "ANNOUNCEMENT_PIN_LIMIT";   // UC 6.2 AF: offer to unpin an older item or publish without pinning
+        }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _working = false; }
+    }
+
+    private async Task UnpinAndRetryAsync(AnnouncementResponse row)
+    {
+        if (_working) return;
+        _working = true;
+        try
+        {
+            var body = AnnouncementForm.From(row);
+            body.Pinned = false;
+            await Api.PutAsync<AnnouncementResponse>($"api/manager/announcements/{row.Id}", body.ToRequest(), _lifetime.Token);
+            Toast.Show("Đã bỏ ghim thông báo.");
+            _loading = false;
+            await LoadAsync();
+            _pinLimit = false;
+        }
+        catch (ApiException ex) { _formError = ex.Message; }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _working = false; }
+        await SaveAsync();
+    }
+
+    private async Task PublishUnpinnedAsync()
+    {
+        if (_form is null) return;
+        _form.Pinned = false;
+        _pinLimit = false;
+        await SaveAsync();
     }
 
     private async Task ArchiveAsync(AnnouncementResponse row)

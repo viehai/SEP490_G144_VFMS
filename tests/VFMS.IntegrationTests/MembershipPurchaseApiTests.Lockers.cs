@@ -243,7 +243,7 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task LockerRentalRequiresAnActiveGymMembership()
+    public async Task LockerRentalDoesNotRequireAGymMembership()
     {
         var (lockerId, policyId) = await PrepareLocker();
         await using (var scope = _app.Services.CreateAsyncScope())
@@ -254,9 +254,7 @@ public sealed partial class MembershipPurchaseApiTests
             await db.SaveChangesAsync();
         }
         using var member = Client("member", "Member");
-        using var response = await member.PostAsJsonAsync("/api/lockers/rentals", new { lockerId, policyId });
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Contains("LOCKER_MEMBERSHIP_REQUIRED", await response.Content.ReadAsStringAsync());
+        await CreateLockerCheckout(member, "/api/lockers/rentals", new { lockerId, policyId });
     }
 
     [Theory]

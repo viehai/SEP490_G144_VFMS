@@ -60,9 +60,6 @@ public sealed partial class LockerService(ILockerRepository repo, TimeProvider c
     private Task<ApplicationUser?> Actor(string id, UserRole role, CancellationToken ct) =>
         repo.GetActiveUserInRoleAsync(id, role, ct);
 
-    private Task<bool> Eligible(string member, DateTime now, CancellationToken ct) =>
-        repo.HasEligibleGymMembershipAsync(member, LocalDate(now), ct);
-
     private Task<Result<T>> Write<T>(Func<Task<Result<T>>> action, CancellationToken ct) =>
         repo.RunSerializableAsync(action, ct);
 
@@ -70,8 +67,6 @@ public sealed partial class LockerService(ILockerRepository repo, TimeProvider c
     private static Result<T> Conflict<T>(string message) => Result<T>.Failure(message, "LOCKER_CONFLICT", 409);
     private static Result<T> Missing<T>() => Result<T>.Failure("Không tìm thấy dữ liệu tủ.", "LOCKER_NOT_FOUND", 404);
     // MSG-44, MSG-46, MSG-47 and MSG-39 (spec v3): each keeps its own error code.
-    private static Result<T> MembershipRequired<T>() => Result<T>.Failure(
-        "Hội viên cần có gói Gym đang hiệu lực để thuê, gia hạn hoặc nhận tủ.", "LOCKER_MEMBERSHIP_REQUIRED", 409);
     private static Result<T> UnpaidAmount<T>(decimal amount) => Result<T>.Failure(FormattableString.Invariant(
         $"Bạn còn khoản phí tủ chưa thanh toán {amount:N0} VND. Vui lòng thanh toán tại quầy lễ tân trước khi thuê tủ mới."),
         "LOCKER_UNPAID_AMOUNT", 409);

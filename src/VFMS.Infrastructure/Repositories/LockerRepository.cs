@@ -44,24 +44,9 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
     public Task<ApplicationUser?> GetActiveUserInRoleAsync(string userId, UserRole role, CancellationToken cancellationToken = default) =>
         Users(role).SingleOrDefaultAsync(u => u.UserId == userId, cancellationToken);
 
-    private IQueryable<MemberMembership> EligibleMemberships(DateOnly today) =>
-        Context.MemberMemberships.Where(m => m.MembershipStatus == MembershipStatus.Active &&
-            m.PackageComponent.ComponentType == ComponentType.GYM && m.StartDate <= today && m.EndDate >= today &&
-            !m.MembershipFreezes.Any(f => (f.RequestStatus == FreezeRequestStatus.Approved ||
-                f.RequestStatus == FreezeRequestStatus.Active || f.RequestStatus == FreezeRequestStatus.Completed) &&
-                (f.ActualStartDate ?? f.RequestedStartDate) <= today && (f.ActualEndDate ?? f.RequestedEndDate) > today));
-
-    public Task<bool> HasEligibleGymMembershipAsync(string memberId, DateOnly today, CancellationToken cancellationToken = default)
-    {
-        var members = Users(UserRole.Member);
-        return EligibleMemberships(today).AnyAsync(m => m.MemberUserId == memberId &&
-            members.Any(u => u.UserId == m.MemberUserId), cancellationToken);
-    }
-
     public async Task<IReadOnlyList<LockerMember>> SearchMembersAsync(int gymId, string search, DateTime now, DateOnly today,
         CancellationToken cancellationToken = default)
     {
-        var eligible = EligibleMemberships(today);
         var allocated = Allocations(Context.LockerRentalContracts, now);
         var unpaid = Unpaid(Context.LockerRentalContracts);
         search = search.ToLowerInvariant();
@@ -69,7 +54,7 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
                 (u.FullName.ToLower().Contains(search) || u.PhoneNumber.Contains(search) || u.Email.ToLower().Contains(search)))
             .OrderBy(u => u.FullName).ThenBy(u => u.UserId).Take(25)
             .Select(u => new LockerMember(u.UserId, u.FullName, u.PhoneNumber,
-                eligible.Any(m => m.MemberUserId == u.UserId) && !allocated.Any(r => r.CustomerUserId == u.UserId) &&
+                !allocated.Any(r => r.CustomerUserId == u.UserId) &&
                 !unpaid.Any(r => r.CustomerUserId == u.UserId), u.Email))
             .ToListAsync(cancellationToken);
     }

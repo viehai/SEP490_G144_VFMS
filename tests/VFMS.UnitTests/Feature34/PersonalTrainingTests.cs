@@ -116,7 +116,7 @@ public sealed class BookingSlotsTests
     {
         var (s, r) = Setup();
         r.Returns("GetYogaSessionsAsync", new[] { new YogaClassSchedule { ScheduledDate = Wed, StartTime = new TimeOnly(6, 0), EndTime = new TimeOnly(7, 0) } } as IReadOnlyList<YogaClassSchedule>);
-        Assert.Equal("Trùng lịch PT hoặc Yoga", Ok(await s.BookingSlots("m1", Rq(), default)).Single(x => x.TemplateId == 2).BlockedReason);
+        Assert.Equal("Trùng lịch PT/Yoga của bạn", Ok(await s.BookingSlots("m1", Rq(), default)).Single(x => x.TemplateId == 2).BlockedReason);
     }
 
     [Fact] public async Task UTCID06() { var (s, _) = Setup(); Fail(await s.BookingSlots("m1", Rq(PtKit.Today), default), "PT_VALIDATION"); }

@@ -266,6 +266,24 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
+    public async Task PTTransferOlderThanTheOrderIsRecordedAsUnappliedAndTheMemberIsNotified()
+    {
+        var request = await PreparePTCheckout();
+        using var member = Client("member", "Member");
+        using var response = await member.PostAsJsonAsync("/api/pt/purchases", request);
+        var checkout = await IssueQr(member, (await response.Content.ReadFromJsonAsync<PTCheckoutResponse>())!);
+        using var payment = await NotifyTransferAsync(checkout.VietQr!.TransferContent, checkout.AmountDue, 92,
+            new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        Assert.Equal(HttpStatusCode.OK, payment.StatusCode);
+
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+        Assert.Equal("Pending", Assert.Single(await db.PaymentTransactions.Where(p => p.RefundStatus != null).ToListAsync()).RefundStatus);
+        Assert.Contains(await db.Notifications.ToListAsync(), n => n.Title == "Thanh toán PT chưa được áp dụng");
+        Assert.Single((await member.GetFromJsonAsync<VFMS.Contracts.Common.CheckoutRefundView[]>("/api/checkout-refunds/mine"))!);
+    }
+
+    [Fact]
     public async Task PTBookingSlotsShowHeldSlotsWithoutGivingSuggestionsOrMemberDetails()
     {
         var request = await PreparePTCheckout();

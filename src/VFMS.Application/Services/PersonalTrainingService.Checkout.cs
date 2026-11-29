@@ -107,22 +107,32 @@ public sealed partial class PersonalTrainingService
         if (await HasConflict(booking.Preview.TrainerId, actor, dates, now, ct))
             return await HasMemberBookingConflict(actor, dates, now, ct)
                 ? Result<bool>.Failure("Lịch dự kiến trùng lịch PT hoặc Yoga của bạn.", "PT_MEMBER_SCHEDULE_CONFLICT", 409)
-                : Result<bool>.Failure("Ca của PT đã được giữ, đã đặt hoặc trùng lịch Yoga.", "PT_TRAINER_SLOT_UNAVAILABLE", 409);
+                : SlotUnavailable<bool>();
         return Result<bool>.Success(true);
     }
 
+    /// <summary>MSG-30.</summary>
+    private static Result<T> SlotUnavailable<T>() =>
+        Result<T>.Failure("Ca của PT đã được giữ, đã đặt hoặc trùng lịch Yoga.", "PT_TRAINER_SLOT_UNAVAILABLE", 409);
+
     private async Task<bool> HasMemberBookingConflict(string actor, IReadOnlyList<PTCalendarSlot> slots, DateTime now,
+        CancellationToken ct, int? ignoreSession = null) =>
+        (await MemberConflicts(actor, slots, now, ct, ignoreSession)).Count != 0;
+
+    /// <summary>MSG-32: the slots that overlap the Member's own PT or Yoga bookings.</summary>
+    private async Task<HashSet<PTCalendarSlot>> MemberConflicts(string actor, IReadOnlyList<PTCalendarSlot> slots, DateTime now,
         CancellationToken ct, int? ignoreSession = null)
     {
+        if (slots.Count == 0)
+            return [];
         var dates = slots.Select(s => s.Date).Distinct().ToArray();
         var pt = (await repo.GetOccupyingSessionsAsync(now, dates.Min(), dates.Max(), null, actor, ignoreSession, cancellationToken: ct))
             .Where(s => dates.Contains(s.SessionDate)).ToList();
-        if (slots.Any(slot => pt.Any(s => s.SessionDate == slot.Date &&
-                PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime))))
-            return true;
         var yoga = await repo.GetYogaSessionsAsync(null, actor, dates.Min(), dates.Max(), ct);
-        return slots.Any(slot => yoga.Any(s => s.ScheduledDate == slot.Date &&
-            PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime)));
+        return slots.Where(slot => pt.Any(s => s.SessionDate == slot.Date &&
+                PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime)) ||
+            yoga.Any(s => s.ScheduledDate == slot.Date &&
+                PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime))).ToHashSet();
     }
 
     public async Task<Result<PTBookingPreview>> Preview(string actor, PTBookingRequest request, CancellationToken ct)
@@ -164,6 +174,7 @@ public sealed partial class PersonalTrainingService
         // GBR-12: busy dates move to the end, so a slot is blocked only when the schedule cannot be completed.
         var patterns = candidates.ToDictionary(item => item.Key, item => Schedule(request.StartDate, item.Value, conflicts, count).Dates);
         var dates = candidates.Values.SelectMany(slots => slots).ToArray();
+        var memberConflicts = await MemberConflicts(actor, dates.Distinct().ToArray(), now, ct);
         var through = dates.Length == 0 ? request.StartDate : dates.Max(s => s.Date);
         var trainerBusy = await repo.GetOccupyingSessionsAsync(now, request.StartDate, through, request.TrainerId, null,
             cancellationToken: ct);
@@ -187,7 +198,9 @@ public sealed partial class PersonalTrainingService
                     : proposed.Any(d => trainerBusy.Any(s => s.SessionStatus == PTSessionStatus.CheckoutHold &&
                         s.SessionDate == d.Date && PersonalTrainingRules.Overlaps(d.StartTime, d.EndTime, s.StartTime, s.EndTime)))
                         ? "Đang giữ chỗ"
-                        : proposed.Any(conflicts.Contains) ? "Trùng lịch PT hoặc Yoga" : null;
+                        : proposed.Any(conflicts.Contains)
+                            ? (proposed.Any(memberConflicts.Contains) ? "Trùng lịch PT/Yoga của bạn" : "Ca đã được giữ hoặc đặt")
+                            : null;
             return new PTWeeklySlot(slot.Id, slot.DayOfWeek!.Value, slot.StartTime, slot.EndTime, reason);
         }).ToArray());
     }
@@ -301,7 +314,7 @@ public sealed partial class PersonalTrainingService
             if (due == 0 && voucher is not null)
             {
                 if (!await HeldSlotsStillValid(purchase, now, ct))
-                    return Conflict<PTCheckoutResponse>("Lịch PT không còn hợp lệ.");
+                    return SlotUnavailable<PTCheckoutResponse>();
                 order.VoucherRedemption = voucher;
                 order.PaymentTransaction = new PaymentTransaction
                 {
@@ -363,7 +376,7 @@ public sealed partial class PersonalTrainingService
                 return Result<PTCheckoutResponse>.Failure(
                     $"Số tiền nhận phải đúng {amountDue:N0} VND.", "PT_CASH_AMOUNT_MISMATCH", 409);
             if (!await HeldSlotsStillValid(contract, now.UtcDateTime, ct))
-                return Conflict<PTCheckoutResponse>("Lịch PT không còn hợp lệ.");
+                return SlotUnavailable<PTCheckoutResponse>();
 
             order.PaymentTransaction = new PaymentTransaction
             {
@@ -456,8 +469,8 @@ public sealed partial class PersonalTrainingService
         if (await repo.IsTransferRecordedAsync(payment, transfer.TransactionId, ct))
             return Result<SepayWebhookResponse>.Success(new(true));
         var created = new DateTimeOffset(DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc));
-        if (transfer.TransferredAt.ToUnixTimeSeconds() < created.ToUnixTimeSeconds() ||
-            await payments.SepayReferenceUsedAsync(transfer.TransactionId, ct))
+        // A reference already stored on another payment cannot be stored again (unique index): that money is already on the ledger.
+        if (await payments.SepayReferenceUsedAsync(transfer.TransactionId, ct))
             return Result<SepayWebhookResponse>.Failure("Không thể xác nhận thanh toán PT.", "PT_PAYMENT_REJECTED", 409);
         if (payment.GatewayTransactionReference is not null || order.OrderStatus == OrderStatus.Paid)
         {
@@ -473,6 +486,7 @@ public sealed partial class PersonalTrainingService
         if (contract.Status is not (PTPurchaseStatus.PendingPayment or PTPurchaseStatus.Expired) ||
             order.OrderStatus is not (OrderStatus.Pending or OrderStatus.Expired) ||
             payment.AmountDue != transfer.Amount || transfer.TransferredAt.UtcDateTime >= PaymentDeadline(order) ||
+            transfer.TransferredAt.ToUnixTimeSeconds() < created.ToUnixTimeSeconds() ||
             slots.Length != contract.TotalSessions || slots.Length == 0 ||
             trainer is null || slots.Any(s => Utc(s.Date, s.StartTime) <= now.UtcDateTime ||
                 !InHours(trainer.Gym, s.StartTime, s.EndTime)) ||
