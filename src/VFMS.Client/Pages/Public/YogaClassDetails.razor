@@ -5,6 +5,7 @@
 @using VFMS.Contracts.Yoga
 @using Microsoft.AspNetCore.Components.Authorization
 @inject VfmsApiClient Api
+@inject ToastService Toasts
 
 <PageTitle>@(_detail?.ClassName ?? "Lớp yoga") | Victor Fitness</PageTitle>
 
@@ -108,7 +109,7 @@
                 <p class="text-sm text-[#6F6966]"><a href="@($"/auth/login?returnUrl={Uri.EscapeDataString($"/yoga/classes/{d.Id}")}")" class="font-semibold text-[#B83A3A] underline underline-offset-2">Đăng nhập</a> để đánh giá lớp bạn đã tham gia.</p>
             }
 
-            <StatusMessage Notice="@_notice" Error="@_formError" />
+            <StatusMessage Error="@_formError" />
 
             @if (_editing)
             {
@@ -187,7 +188,7 @@
 
     private YogaClassDetailResponse? _detail;
     private bool _loading = true, _signedIn, _isMember, _editing, _busy, _confirmDelete;
-    private string? _error, _notice, _formError, _comment;
+    private string? _error, _formError, _comment;
     private int _rating;
 
     protected override async Task OnParametersSetAsync()
@@ -211,7 +212,7 @@
     {
         _rating = _detail?.MyReview?.Rating ?? 0;
         _comment = _detail?.MyReview?.Comment;
-        _notice = _formError = null;
+        _formError = null;
         _confirmDelete = false;
         _editing = true;
     }
@@ -228,16 +229,16 @@
         if (_rating is < 1 or > 5) { _formError = "Hãy chọn từ 1 đến 5 sao."; return; }
         if (string.IsNullOrWhiteSpace(_comment)) { _formError = "Hãy nhập nhận xét."; return; }
         _busy = true;
-        _formError = _notice = null;
+        _formError = null;
         try
         {
             var isNew = _detail?.MyReview is null;
             await Api.PutAsync<YogaClassReviewResponse>($"api/yoga/classes/{ClassId}/my-review", new YogaClassReviewRequest(_rating, _comment.Trim()));
             _editing = false;
-            _notice = isNew ? "Cảm ơn bạn đã đánh giá lớp." : "Đã lưu đánh giá.";
+            Toasts.Show(isNew ? "Cảm ơn bạn đã đánh giá lớp." : "Đã lưu đánh giá.");
             await Load();
         }
-        catch (ApiException ex) { _formError = ex.Message; }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
         finally { _busy = false; }
     }
 
@@ -245,15 +246,15 @@
     {
         if (_busy) return;
         _busy = true;
-        _formError = _notice = null;
+        _formError = null;
         try
         {
             await Api.DeleteAsync<bool>($"api/yoga/classes/{ClassId}/my-review");
             _confirmDelete = false;
-            _notice = "Đã xóa đánh giá.";
+            Toasts.Show("Đã xóa đánh giá.");
             await Load();
         }
-        catch (ApiException ex) { _formError = ex.Message; }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
         finally { _busy = false; }
     }
 

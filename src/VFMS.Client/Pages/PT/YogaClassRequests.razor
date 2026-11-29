@@ -6,6 +6,7 @@
 @using VFMS.Client.Components.Operations
 @using VFMS.Contracts.Yoga
 @inject VfmsApiClient Api
+@inject ToastService Toasts
 
 @* GBR-128..GBR-130: the instructor asks the Manager to open a class; the Manager approves (creates a Draft class) or rejects. *@
 <PageTitle>Yêu cầu mở lớp Yoga | Victor Fitness</PageTitle>
@@ -13,7 +14,7 @@
 <div class="workspace-page space-y-8 font-['Inter',sans-serif] text-[#242424]">
     <PageHeader Overline="VFMS / YOGA" Title="Yêu cầu mở lớp" Description="Đề xuất lớp bạn muốn dạy. Quản lý xem xét, chỉnh nếu cần rồi tạo lớp; bạn sẽ nhận thông báo kết quả." />
 
-    <StatusMessage Notice="@_notice" Error="@_error" />
+    <StatusMessage Error="@_error" />
 
     <section class="grid gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
         <form class="@Ui.Card space-y-4" @onsubmit="Submit" aria-labelledby="request-form-title">
@@ -134,7 +135,7 @@
     private List<YogaClassOpeningRequestResponse> _items = [];
     private RequestForm _form = new();
     private bool _loading = true, _busy;
-    private string? _notice, _error;
+    private string? _error;
 
     private static DateOnly Earliest => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddDays(7);
     private string? DaysProblem => YogaClassRequestPrefill.DaysProblem(_form.Days, _form.PerWeek);
@@ -170,32 +171,32 @@
     private async Task Submit()
     {
         if (_busy) return;
-        _busy = true; _notice = null; _error = null;
+        _busy = true;
         try
         {
             var body = new YogaClassOpeningRequestRequest(_form.TypeId, _form.Name, _form.Level, _form.PerWeek, _form.Min, _form.Max,
                 _form.Duration, _form.Start, _form.End, _form.Days.ToArray(), _form.Time,
                 _form.StudioId == 0 ? null : _form.StudioId, _form.Description, _form.Note);
             await Api.PostAsync<YogaClassOpeningRequestResponse>("api/yoga/class-requests", body);
-            _notice = "Đã gửi yêu cầu mở lớp. Quản lý sẽ xem xét và thông báo kết quả cho bạn.";   // MSG-54
+            Toasts.Show("Đã gửi yêu cầu mở lớp. Quản lý sẽ xem xét và thông báo kết quả cho bạn.");   // MSG-54
             _form = new();
             _items = await Api.GetAsync<List<YogaClassOpeningRequestResponse>>("api/yoga/class-requests/mine");
         }
-        catch (ApiException ex) { _error = ex.Message; }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
         finally { _busy = false; }
     }
 
     private async Task Withdraw(YogaClassOpeningRequestResponse r)
     {
         if (_busy) return;
-        _busy = true; _notice = null; _error = null;
+        _busy = true;
         try
         {
             await Api.PostAsync<YogaClassOpeningRequestResponse>($"api/yoga/class-requests/{r.Id}/withdraw");
-            _notice = $"Đã rút yêu cầu mở lớp {r.ClassName}.";
+            Toasts.Show($"Đã rút yêu cầu mở lớp {r.ClassName}.");
             _items = await Api.GetAsync<List<YogaClassOpeningRequestResponse>>("api/yoga/class-requests/mine");
         }
-        catch (ApiException ex) { _error = ex.Message; }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
         finally { _busy = false; }
     }
 
