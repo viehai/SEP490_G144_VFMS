@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using VFMS.API.Extensions;
+using VFMS.Contracts.Dashboards;
 using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.API.Controllers;
@@ -57,12 +58,12 @@ public sealed class DashboardsController(DashboardQueries queries, TimeProvider 
 
     [Authorize(Roles = "Admin,Manager,Staff,PT,YogaInstructor,Customer,Member")]
     [HttpGet("notifications/history")]
-    public async Task<IActionResult> NotificationHistory([FromQuery] int page = 1, CancellationToken ct = default)
+    public async Task<IActionResult> NotificationHistory([FromQuery] int page = 1, [FromQuery] string? category = null, CancellationToken ct = default)
     {
         if (User.GetUserId() is not { } id) return Unauthorized();
         if (!await queries.IsActiveUserAsync(id, ct)) return Forbid();
-        if (page < 1 || page > int.MaxValue / 10) return BadRequest();
-        return Ok(await queries.NotificationHistoryAsync(id, clock.GetUtcNow().UtcDateTime.AddDays(-90), page, ct));
+        if (page < 1 || page > int.MaxValue / 10 || (category is not null && !NotificationCategories.All.Contains(category))) return BadRequest();
+        return Ok(await queries.NotificationHistoryAsync(id, clock.GetUtcNow().UtcDateTime.AddDays(-90), page, ct, category));
     }
 
     [Authorize(Roles = "Admin,Manager,Staff,PT,YogaInstructor,Customer,Member")]

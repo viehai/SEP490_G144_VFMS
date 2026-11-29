@@ -30,7 +30,7 @@ public sealed partial class RouterAuthenticationTests
                 "/manager/pt-freeze-requests", "/manager/pt-attendance-disputes",
                 "Thiết bị & mua sắm", "/manager/equipment", "/manager/exercises", "/manager/equipment-issues", "/manager/purchase-proposals",
                 "Tủ đồ", "/manager/lockers", "/manager/locker-pricing", "/manager/locker-operations", "/manager/locker-clearances",
-                "Bán hàng & Marketing", "/manager/supplement-products", "/manager/supplement-orders", "/manager/promotions",
+                "Bán hàng & Marketing", "/manager/supplement-products", "/manager/supplement-orders", "/manager/promotions", "/manager/announcements",
                 "Khách hàng", "/manager/customers/create", "/manager/feedback", "/manager/consultations", "/manager/promotions"
             ]
         },
@@ -38,7 +38,7 @@ public sealed partial class RouterAuthenticationTests
             "Admin", typeof(ManagerAdminLayout),
             [
                 "Tổng quan", "/admin/dashboard", "/admin/dashboard#quick-actions",
-                "Hoạt động & báo cáo", "/admin/business-reports",
+                "Hoạt động & báo cáo", "/admin/business-reports", "/manager/announcements",
                 "Quản trị hệ thống", "/admin/banned-words", "/admin/audit-logs"
             ]
         },

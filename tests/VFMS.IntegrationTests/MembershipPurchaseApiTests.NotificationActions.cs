@@ -83,6 +83,32 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(HttpStatusCode.BadRequest, (await member.GetAsync($"{NotificationsRoute}/history?page={int.MaxValue}")).StatusCode);
     }
 
+    [Fact]
+    public async Task NotificationHistoryFiltersByCategoryAndRejectsUnknownOnes()   // UC 6.1
+    {
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            foreach (var (type, title) in new[]
+                { ("YogaBookingConfirmed", "booking"), ("Locker", "locker"), ("PaymentConfirmed", "billing"), ("SystemAlert", "system"), ("GymAnnouncement", "news") })
+                db.Notifications.Add(new Notification
+                {
+                    RecipientUserId = "member", NotificationType = type, Title = title, Message = "m", NotifiedAt = DateTime.UtcNow
+                });
+            await db.SaveChangesAsync();
+        }
+        using var member = Client("member", "Member");
+
+        async Task<string[]> TitlesAsync(string query) => (await member.GetFromJsonAsync<JsonElement>($"{NotificationsRoute}/history{query}"))
+            .GetProperty("items").EnumerateArray().Select(item => item.GetProperty("title").GetString()!).Order().ToArray();
+
+        Assert.Equal(["booking", "locker"], await TitlesAsync("?category=Bookings"));
+        Assert.Equal(["billing"], await TitlesAsync("?category=Billing"));
+        Assert.Equal(["news", "system"], await TitlesAsync("?category=System"));
+        Assert.Equal(5, (await TitlesAsync(string.Empty)).Length);
+        Assert.Equal(HttpStatusCode.BadRequest, (await member.GetAsync($"{NotificationsRoute}/history?category=Other")).StatusCode);
+    }
+
     [Theory]
     [InlineData("member", "Member")]
     [InlineData("buyer", "Customer")]

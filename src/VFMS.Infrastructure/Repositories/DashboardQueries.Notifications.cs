@@ -6,9 +6,17 @@ namespace VFMS.Infrastructure.Repositories;
 
 public sealed partial class DashboardQueries
 {
-    public async Task<PagedResponse<DashboardNotice>> NotificationHistoryAsync(string user, DateTime since, int page, CancellationToken ct)
+    public async Task<PagedResponse<DashboardNotice>> NotificationHistoryAsync(string user, DateTime since, int page, CancellationToken ct, string? category = null)
     {
         var rows = db.Notifications.Where(n => n.RecipientUserId == user && n.NotifiedAt >= since);
+        rows = category switch
+        {
+            NotificationCategories.Bookings => rows.Where(n => NotificationCategories.BookingTypes.Contains(n.NotificationType)),
+            NotificationCategories.Billing => rows.Where(n => NotificationCategories.BillingTypes.Contains(n.NotificationType)),
+            NotificationCategories.System => rows.Where(n => !NotificationCategories.BookingTypes.Contains(n.NotificationType) &&
+                !NotificationCategories.BillingTypes.Contains(n.NotificationType)),
+            _ => rows
+        };
         return new(page, 10, await rows.CountAsync(ct), await rows.OrderByDescending(n => n.NotifiedAt)
             .ThenByDescending(n => n.Id).Skip((page - 1) * 10).Take(10)
             .Select(n => new DashboardNotice(n.Title, n.Message, n.NotifiedAt, n.IsRead, n.Id, n.EntityType, n.EntityId)).ToListAsync(ct));

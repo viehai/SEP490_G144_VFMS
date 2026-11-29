@@ -20,13 +20,21 @@
     <section class="dash-panel" aria-label="Lịch sử thông báo">
         <header>
             <button type="button" class="@Ui.Button" disabled="@(Busy || _history is null || _history.TotalCount == 0)" @onclick="MarkAllRead">Đánh dấu tất cả đã đọc</button>
+            <nav class="dash-tabs" aria-label="Lọc theo danh mục">
+                <button type="button" aria-pressed="@(_category is null ? "true" : "false")" disabled="@Busy" @onclick="() => SetCategory(null)">Tất cả</button>
+                @foreach (var category in NotificationCategories.All)
+                {
+                    var selected = _category == category;
+                    <button type="button" aria-pressed="@(selected ? "true" : "false")" disabled="@Busy" @onclick="() => SetCategory(category)">@NotificationCategories.Label(category)</button>
+                }
+            </nav>
         </header>
         @if (_loading) { <p role="status">Đang tải thông báo…</p> }
         else if (_error is not null)
         {
             <p class="dash-error" role="alert">@_error</p><button type="button" class="@Ui.Button" disabled="@Busy" @onclick="() => LoadPage(_page)">Thử lại</button>
         }
-        else if (_history is { Items.Count: 0 }) { <p role="status">Chưa có thông báo.</p> }
+        else if (_history is { Items.Count: 0 }) { <p role="status">@(_category is null ? "Chưa có thông báo." : "Không có thông báo trong danh mục này.")</p> }
         else if (_history is not null)
         {
             @foreach (var notice in _history.Items)
@@ -53,6 +61,7 @@
     private PagedResponse<DashboardNotice>? _history;
     private DashboardNotifications? _dropdown;
     private int _page = 1;
+    private string? _category;
     private bool _loading, _saving, _dropdownSaving;
     private bool Busy => _loading || _saving || _dropdownSaving;
     private string? _error;
@@ -61,6 +70,12 @@
     protected override Task OnInitializedAsync() => LoadPage(1);
     private void SetDropdownSaving(bool saving) => _dropdownSaving = saving;
     private Task Reload() => LoadPageCore(_page);
+    private Task SetCategory(string? category)
+    {
+        if (Busy || _category == category) return Task.CompletedTask;
+        _category = category;
+        return LoadPageCore(1);
+    }
     private Task LoadPage(int page) => Busy ? Task.CompletedTask : LoadPageCore(page);
     private async Task LoadPageCore(int page)
     {
@@ -68,7 +83,7 @@
         _error = null;
         try
         {
-            _history = await Api.GetAsync<PagedResponse<DashboardNotice>>($"api/dashboards/notifications/history?page={page}", _lifetime.Token);
+            _history = await Api.GetAsync<PagedResponse<DashboardNotice>>($"api/dashboards/notifications/history?page={page}{(_category is null ? null : $"&category={_category}")}", _lifetime.Token);
             _page = page;
         }
         catch (ApiException ex) { _error = ex.Message; }
