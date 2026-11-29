@@ -5,6 +5,7 @@
 @using VFMS.Client.Components.Operations
 @using VFMS.Contracts.Yoga
 @inject VfmsApiClient Api
+@inject ToastService Toasts
 
 <PageTitle>Lịch yoga của tôi | Victor Fitness</PageTitle>
 
@@ -19,7 +20,7 @@
         <a href="/yoga/schedule" class="text-sm font-semibold text-[#B83A3A] underline underline-offset-4">Xem thời khóa biểu →</a>
     </header>
 
-    <StatusMessage Notice="@_notice" Error="@_error" />
+    <StatusMessage Error="@_error" />
 
     <div class="flex flex-wrap gap-2" role="tablist" aria-label="Loại lịch">
         @foreach (var (key, label) in Tabs)
@@ -34,17 +35,6 @@
     }
     else if (_data is not null)
     {
-        @* GBR-146/GBR-81: classes the gym cancelled while the member held a seat, with the reason. *@
-        @foreach (var c in _data.Cancelled ?? [])
-        {
-            <div role="alert" class="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">
-                <p><b>Lớp @c.ClassName đã bị hủy</b> ngày @DateTime.SpecifyKind(c.CancelledAt, DateTimeKind.Utc).AddHours(7).ToString("dd/MM/yyyy HH:mm").</p>
-                @if (!string.IsNullOrWhiteSpace(c.Reason))
-                {
-                    <p class="mt-1"><b>Lý do:</b> @c.Reason</p>
-                }
-            </div>
-        }
         @if (_tab == "upcoming")
         {
             @if (_data.Upcoming.Count == 0)
@@ -159,7 +149,7 @@
                 </div>
             }
         }
-        else
+        else if (_tab == "waitlist")
         {
             @if (_data.Waitlist.Count == 0)
             {
@@ -179,6 +169,32 @@
                         </li>
                     }
                 </ul>
+            }
+        }
+        else
+        {
+            @* GBR-146/GBR-81: classes the gym cancelled while the member held a seat, with the reason. *@
+            @if ((_data.Cancelled ?? []).Count == 0)
+            {
+                <p class="@Ui.Card text-sm text-[#6F6966]">Không có lớp nào của bạn bị hủy.</p>
+            }
+            else
+            {
+                <div class="@Ui.ListCard">
+                    <ul class="divide-y divide-[#D8D1CD]">
+                        @foreach (var c in _data.Cancelled!)
+                        {
+                            <li @key="c.YogaClassId" class="space-y-1 px-5 py-4">
+                                <div class="flex flex-wrap items-center justify-between gap-3">
+                                    <p class="font-semibold">@c.ClassName</p>
+                                    <StatusBadge Status="Cancelled" Label="Đã hủy" />
+                                </div>
+                                <p class="text-xs tabular-nums text-[#6F6966]">Hủy lúc @DateTime.SpecifyKind(c.CancelledAt, DateTimeKind.Utc).AddHours(7).ToString("dd/MM/yyyy HH:mm")</p>
+                                <p class="text-sm text-[#242424]">Lý do: @(string.IsNullOrWhiteSpace(c.Reason) ? "Không ghi lý do." : c.Reason)</p>
+                            </li>
+                        }
+                    </ul>
+                </div>
             }
         }
     }
@@ -203,11 +219,11 @@
 }
 
 @code {
-    private static readonly (string Key, string Label)[] Tabs = [("upcoming", "Sắp tới"), ("past", "Đã qua"), ("waitlist", "Danh sách chờ")];
+    private static readonly (string Key, string Label)[] Tabs = [("upcoming", "Sắp tới"), ("past", "Đã qua"), ("waitlist", "Danh sách chờ"), ("cancelled", "Bị hủy")];
     private MyYogaBookingsResponse? _data;
     private MyYogaBookingResponse? _late;
     private string _tab = "upcoming";
-    private string? _notice, _error;
+    private string? _error;
     private int? _confirmId;
     private bool _loading = true, _working;
 
@@ -219,7 +235,8 @@
     {
         "upcoming" => _data?.Upcoming.Count ?? 0,
         "past" => _data?.Past.Count ?? 0,
-        _ => _data?.Waitlist.Count ?? 0
+        "waitlist" => _data?.Waitlist.Count ?? 0,
+        _ => _data?.Cancelled?.Count ?? 0
     };
 
     protected override Task OnInitializedAsync() => Load();
@@ -255,7 +272,6 @@
     {
         if (_working) return;
         _working = true;
-        _notice = _error = null;
         try
         {
             if (!await Api.CancelBookingAsync(booking.BookingId, confirmLate))
@@ -265,10 +281,10 @@
             }
             _late = null;
             _confirmId = null;
-            _notice = confirmLate ? $"Đã hủy lớp {booking.ClassName}. Lần hủy muộn này được tính là vắng mặt." : $"Đã hủy đặt chỗ lớp {booking.ClassName}.";
+            Toasts.Show(confirmLate ? $"Đã hủy lớp {booking.ClassName}. Lần hủy muộn này được tính là vắng mặt." : $"Đã hủy đặt chỗ lớp {booking.ClassName}.");
             await Load();
         }
-        catch (ApiException ex) { _error = ex.Message; _late = null; }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); _late = null; }
         finally { _working = false; }
     }
 

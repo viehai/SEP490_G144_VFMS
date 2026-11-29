@@ -6,6 +6,7 @@
 @using VFMS.Client.Components.Operations
 @using VFMS.Contracts.Yoga
 @inject VfmsApiClient Api
+@inject ToastService Toasts
 @inject IJSRuntime JS
 @using Microsoft.Extensions.Logging
 @inject ILogger<YogaAttendance> Log
@@ -146,15 +147,16 @@
     {
         if (_working || !AllMarked) return;
         _working = true;
-        _notice = _error = null;
         try
         {
             var marks = _marks.Select(m => new YogaAttendanceMark(m.Key, m.Value!.Value)).ToList();
+            _notice = null;
             Apply(await Api.PostAsync<YogaAttendanceRosterResponse>($"api/yoga/sessions/{SessionId}/attendance", new SubmitYogaAttendanceRequest(marks)));
-            _notice ??= "Đã gửi danh sách điểm danh.";
+            Toasts.Show(_notice ?? "Đã gửi danh sách điểm danh.");
+            _notice = null;
             await StopCamera();
         }
-        catch (ApiException ex) { _error = Translate(ex); }
+        catch (ApiException ex) { Toasts.ShowError(Translate(ex)); }
         finally { _working = false; }
     }
 
@@ -168,41 +170,40 @@
 
     private async Task StartCamera()
     {
-        _error = null;
         try
         {
             await JS.InvokeVoidAsync("import", "./js/qr-code.js");
             _cameraOn = await JS.InvokeAsync<bool>("vfmsQr.startCamera", _video);
         }
-        catch (JSException ex) { Log.LogWarning(ex, "YogaAttendance: vfmsQr.startCamera (qr-code.js) failed"); _error = "Không mở được camera. Hãy cấp quyền camera và thử lại."; }
+        catch (JSException ex) { Log.LogWarning(ex, "YogaAttendance: vfmsQr.startCamera (qr-code.js) failed"); Toasts.ShowError("Không mở được camera. Hãy cấp quyền camera và thử lại."); }
     }
 
     private async Task ScanQr()
     {
         _working = true;
-        _notice = _error = null;
         StateHasChanged();
         try
         {
             var token = await JS.InvokeAsync<string?>("vfmsQr.scan", _video, 10000);
             if (string.IsNullOrWhiteSpace(token))
             {
-                _error = "Không đọc được mã QR. Hãy đưa mã gần camera hơn và thử lại.";
+                Toasts.ShowError("Không đọc được mã QR. Hãy đưa mã gần camera hơn và thử lại.");
                 return;
             }
             var before = _roster!.Roster.Where(e => e.Mark == "Attended").Select(e => e.BookingId).ToHashSet();
             Apply(await Api.PostAsync<YogaAttendanceRosterResponse>($"api/yoga/sessions/{SessionId}/attendance/qr", new YogaAttendanceQrRequest(token.Trim())));
             var marked = _roster.Roster.FirstOrDefault(e => e.Mark == "Attended" && !before.Contains(e.BookingId));
-            _notice = marked is null ? "Học viên này đã được đánh dấu có mặt." : $"Đã đánh dấu {marked.MemberName} có mặt.";
+            _notice = null;   // the toast below says it in Vietnamese
+            Toasts.Show(marked is null ?"Học viên này đã được đánh dấu có mặt." : $"Đã đánh dấu {marked.MemberName} có mặt.");
         }
-        catch (JSException ex) { Log.LogWarning(ex, "YogaAttendance: vfmsQr.scan (qr-code.js) failed"); _error = "Không đọc được mã QR. Vui lòng thử lại."; }
+        catch (JSException ex) { Log.LogWarning(ex, "YogaAttendance: vfmsQr.scan (qr-code.js) failed"); Toasts.ShowError("Không đọc được mã QR. Vui lòng thử lại."); }
         catch (ApiException ex)
         {
-            _error = ex.ErrorCode switch
+            Toasts.ShowError(ex.ErrorCode switch
             {
                 "ACCESS_DENIED" => "Mã QR không hợp lệ (đã dùng, hết hạn hoặc đã được thay) hoặc người này không đặt chỗ buổi học.",
                 _ => Translate(ex)
-            };
+            });
         }
         finally { _working = false; }
     }

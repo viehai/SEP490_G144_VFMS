@@ -491,7 +491,9 @@ public sealed class YogaClassService : IYogaClassService
         var before = Describe(session);
         MarkCancelled(session, DateTime.UtcNow);
         session.CancellationReason = reason;
-        var notifications = ConfirmedMembers(session.YogaClass).Select(memberId => AuditedWriter.Notify(memberId, actorUserId,
+        // Booked members and the instructor teaching this session (a substitute, or else the class instructor) get the reason.
+        var recipients = ConfirmedMembers(session.YogaClass).Append(InstructorOf(session, session.YogaClass)).Distinct();
+        var notifications = recipients.Select(memberId => AuditedWriter.Notify(memberId, actorUserId,
             "Buổi học yoga đã bị hủy",
             $"Buổi học {session.YogaClass.ClassName} lúc {session.StartTime:HH\\:mm} ngày {session.ScheduledDate:dd/MM/yyyy} đã bị phòng tập hủy. Lý do: {reason}",
             SessionEntity, NotificationType.YogaSessionCancelled)).ToArray();

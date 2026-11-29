@@ -229,10 +229,27 @@ public sealed partial class YogaTests
         Assert.Equal(YogaScheduleStatus.Cancelled, session.ScheduleStatus);
         Assert.Equal("HLV ốm", session.CancellationReason);   // GBR-151: stored trimmed
         Assert.Equal(YogaBookingStatus.Confirmed, yogaClass.Bookings.First().BookingStatus);
-        var notification = Assert.Single(repo.Notifications);
-        Assert.Equal("m1", notification.RecipientUserId);
-        Assert.Equal(nameof(NotificationType.YogaSessionCancelled), notification.NotificationType);
-        Assert.EndsWith("Lý do: HLV ốm", notification.Message);
+        // The booked member and the class instructor are told, both with the reason; the cancelled booking is not.
+        Assert.Equal(["m1", yogaClass.InstructorUserId], repo.Notifications.Select(n => n.RecipientUserId));
+        Assert.All(repo.Notifications, n =>
+        {
+            Assert.Equal(nameof(NotificationType.YogaSessionCancelled), n.NotificationType);
+            Assert.EndsWith("Lý do: HLV ốm", n.Message);
+        });
+    }
+
+    [Fact]
+    public async Task CancellingASubstituteSessionNotifiesTheSubstituteNotTheClassInstructor()
+    {
+        var repo = Seeded(out var yogaClass, out var studio);
+        var session = Session(10, studio, yogaClass, Today.AddDays(9), new(9, 0), new(10, 0));
+        session.InstructorUserId = "pt-2";
+        repo.Sessions.Add(session);
+        var service = new YogaClassService(repo, Clock);
+
+        await service.CancelSessionAsync(10, new CancelYogaSessionRequest("Phòng hỏng điều hòa"), "manager", null);
+
+        Assert.Equal("pt-2", Assert.Single(repo.Notifications).RecipientUserId);
     }
 
     [Theory]   // GBR-151 / MSG-65: no reason, no cancel
