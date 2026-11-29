@@ -43,13 +43,13 @@ public interface IYogaBookingService
         string memberUserId, int bookingId, CancelYogaBookingRequest request, CancellationToken cancellationToken = default);
 }
 
-/// <summary>UC-42 Take Yoga Attendance (session instructor or Staff).</summary>
+/// <summary>UC-42 Take Yoga Attendance (the session's Yoga Instructor only).</summary>
 public interface IYogaAttendanceService
 {
     Task<Result<YogaAttendanceRosterResponse>> GetRosterAsync(
-        int sessionId, string userId, bool isStaff, CancellationToken cancellationToken = default);
+        int sessionId, string userId, CancellationToken cancellationToken = default);
     Task<Result<YogaAttendanceRosterResponse>> ScanQrAsync(
-        int sessionId, string userId, bool isStaff, YogaAttendanceQrRequest request, CancellationToken cancellationToken = default);
+        int sessionId, string userId, YogaAttendanceQrRequest request, CancellationToken cancellationToken = default);
     Task<Result<YogaAttendanceRosterResponse>> SubmitAsync(
-        int sessionId, string userId, bool isStaff, SubmitYogaAttendanceRequest request, CancellationToken cancellationToken = default);
+        int sessionId, string userId, SubmitYogaAttendanceRequest request, CancellationToken cancellationToken = default);
 }

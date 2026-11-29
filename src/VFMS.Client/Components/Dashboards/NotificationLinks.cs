@@ -23,7 +23,7 @@ public static class NotificationLinks
             "LockerRentalContract" => n.EntityId is { } id
                 ? manager ? $"/manager/locker-contracts/{id}" : staff ? $"/staff/locker-contracts/{id}" : "/my-locker"
                 : "/my-locker",
-            "YogaClass" or "YogaClassSchedule" => manager ? "/manager/yoga" : staff ? "/staff/yoga" : trainer ? "/pt/yoga" : "/yoga/my-bookings",
+            "YogaClass" or "YogaClassSchedule" => manager ? "/manager/yoga" : staff ? "/yoga/schedule" : trainer ? "/pt/yoga" : "/yoga/my-bookings",
             "YogaClassOpeningRequest" => manager ? "/manager/yoga" : "/pt/yoga/class-requests",
             "WorkoutPlan" => "/workout",
             "TrainerApplication" => manager ? "/manager/trainer-applications" : trainer ? "/pt/trainer-profile" : "/careers/trainer/status",

@@ -117,10 +117,10 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
         var attendance = new YogaAttendanceService(
             new YogaBookingRepository(db), new MemberQrService(checkIns, TimeProvider.System), new At(start.AddMinutes(40)));
 
-        Assert.Equal(404, (await attendance.GetRosterAsync(session.Id, "someone-else", false)).StatusCode);
-        var scan = await attendance.ScanQrAsync(session.Id, "yi-1", false, new YogaAttendanceQrRequest(token));
+        Assert.Equal(404, (await attendance.GetRosterAsync(session.Id, "someone-else")).StatusCode);
+        var scan = await attendance.ScanQrAsync(session.Id, "yi-1", new YogaAttendanceQrRequest(token));
         Assert.True(scan.IsSuccess, scan.ErrorMessage);
-        var submit = await attendance.SubmitAsync(session.Id, "yi-1", false,
+        var submit = await attendance.SubmitAsync(session.Id, "yi-1",
             new SubmitYogaAttendanceRequest([new YogaAttendanceMark(noShow, false)]));
         Assert.True(submit.IsSuccess, submit.ErrorMessage);
 
@@ -130,7 +130,7 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
         Assert.True(await db.QRCodes.AnyAsync(q => q.IsActive && q.UserId == "a2"));   // the day-long code still works after the scan
         var listed = (await new YogaClassService(new YogaRepository(db), TimeProvider.System).GetClassSessionsAsync(classId)).Data!.Single();
         Assert.True(listed.AttendanceSubmittedLate);   // the Manager sees the late roster (GBR-86)
-        Assert.Equal("ATTENDANCE_CLOSED", (await attendance.SubmitAsync(session.Id, "yi-1", false,
+        Assert.Equal("ATTENDANCE_CLOSED", (await attendance.SubmitAsync(session.Id, "yi-1",
             new SubmitYogaAttendanceRequest([new YogaAttendanceMark(noShow, true)]))).ErrorCode);
     }
 
@@ -187,12 +187,12 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
         var checkIns = new CheckInRepository(db);
         var token = (await new MemberQrService(checkIns, TimeProvider.System).GetOrIssueAsync("e1")).Data!.Token;
         var attendance = new YogaAttendanceService(new YogaBookingRepository(db), new MemberQrService(checkIns, TimeProvider.System), new At(start.AddMinutes(5)));
-        var row = Assert.Single((await attendance.GetRosterAsync(session.Id, "yi-1", false)).Data!.Roster);
+        var row = Assert.Single((await attendance.GetRosterAsync(session.Id, "yi-1")).Data!.Roster);
         Assert.True(row.OnHold);
-        Assert.Equal("YOGA_PLAN_ON_HOLD", (await attendance.ScanQrAsync(session.Id, "yi-1", false, new YogaAttendanceQrRequest(token))).ErrorCode);
-        Assert.Equal("YOGA_PLAN_ON_HOLD", (await attendance.SubmitAsync(session.Id, "yi-1", false,
+        Assert.Equal("YOGA_PLAN_ON_HOLD", (await attendance.ScanQrAsync(session.Id, "yi-1", new YogaAttendanceQrRequest(token))).ErrorCode);
+        Assert.Equal("YOGA_PLAN_ON_HOLD", (await attendance.SubmitAsync(session.Id, "yi-1",
             new SubmitYogaAttendanceRequest([new YogaAttendanceMark(row.BookingId, true)]))).ErrorCode);
-        var submitted = await attendance.SubmitAsync(session.Id, "yi-1", false, new SubmitYogaAttendanceRequest([]));
+        var submitted = await attendance.SubmitAsync(session.Id, "yi-1", new SubmitYogaAttendanceRequest([]));
         Assert.True(submitted.IsSuccess, submitted.ErrorMessage);
         Assert.False(await db.YogaAttendances.AnyAsync(a => a.MemberUserId == "e1"));   // not counted absent
 
