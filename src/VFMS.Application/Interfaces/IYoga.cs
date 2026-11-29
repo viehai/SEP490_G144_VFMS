@@ -23,8 +23,14 @@ public interface IYogaRepository : IAuditedRepository
 
     // Classes
     Task<IReadOnlyList<YogaClass>> GetClassesAsync(CancellationToken cancellationToken = default);
-    /// <summary>Class with type, instructor and sessions loaded.</summary>
+    /// <summary>Class with type, instructor, sessions (with waitlists) and bookings loaded.</summary>
     Task<YogaClass?> GetClassAsync(int id, CancellationToken cancellationToken = default);
+    /// <summary>Open/Full classes whose registration deadline is at or before nowUtc, tracked and loaded like GetClassAsync.</summary>
+    Task<IReadOnlyList<YogaClass>> GetClassesPastDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default);
+    /// <summary>Earliest registration deadline after nowUtc among Open/Full classes, or null.</summary>
+    Task<DateTime?> GetNextRegistrationDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default);
+    /// <summary>Cancelled classes the instructor leads or teaches a session of, still within their dates.</summary>
+    Task<IReadOnlyList<YogaClass>> GetCancelledClassesForInstructorAsync(string instructorUserId, DateOnly today, CancellationToken cancellationToken = default);
 
     // Sessions
     /// <summary>Session with class (type, instructor), studio and bookings loaded.</summary>
@@ -66,7 +72,11 @@ public interface IYogaClassService
     Task<Result<YogaClassResponse>> CreateClassAsync(YogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
     Task<Result<YogaClassResponse>> UpdateClassAsync(int id, YogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
     Task<Result<YogaClassResponse>> PublishClassAsync(int id, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
-    Task<Result<YogaClassResponse>> CancelClassAsync(int id, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
+    Task<Result<YogaClassResponse>> CancelClassAsync(int id, CancelYogaClassRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default);
+    /// <summary>GBR-81: cancels classes below their minimum once registration closes; returns the next deadline to check.</summary>
+    Task<DateTime?> CancelUnderfilledClassesAsync(CancellationToken cancellationToken = default);
+    /// <summary>GBR-146: classes the instructor teaches that were cancelled, with the reason.</summary>
+    Task<Result<IReadOnlyList<MyYogaCancelledClassResponse>>> GetAssignedCancelledClassesAsync(string instructorUserId, CancellationToken cancellationToken = default);
 
     // Sessions
     Task<Result<IReadOnlyList<YogaSessionResponse>>> GetClassSessionsAsync(int classId, CancellationToken cancellationToken = default);
@@ -78,4 +88,10 @@ public interface IYogaClassService
     // Views
     Task<Result<IReadOnlyList<YogaSessionResponse>>> GetPublishedScheduleAsync(YogaScheduleQuery query, CancellationToken cancellationToken = default);
     Task<Result<IReadOnlyList<YogaAssignedSessionResponse>>> GetAssignedSessionsAsync(string instructorUserId, YogaScheduleQuery query, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Wakes the GBR-81 job when a class gets a new registration deadline (a class is published).</summary>
+public interface IYogaDeadlineSignal
+{
+    void Changed();
 }

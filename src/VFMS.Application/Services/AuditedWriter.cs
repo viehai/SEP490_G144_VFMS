@@ -12,7 +12,7 @@ namespace VFMS.Application.Services;
 internal static class AuditedWriter
 {
     public static AuditLog Audit(
-        string actorUserId, AuditActionType action, string entity, string? ipAddress,
+        string? actorUserId, AuditActionType action, string entity, string? ipAddress,
         string? oldValue = null, string? newValue = null) =>
         new()
         {

@@ -5,6 +5,7 @@
 @using VFMS.Client.Components.Memberships
 @using VFMS.Contracts.Yoga
 @inject VfmsApiClient Api
+@inject ToastService Toasts
 
 <PageTitle>Quản lý Yoga | Victor Fitness</PageTitle>
 
@@ -16,17 +17,17 @@
     </header>
 
     <nav class="flex flex-wrap gap-2" aria-label="Mục quản lý yoga">
-        @foreach (var (id, label) in Tabs)
+        @for (var i = 0; i < Tabs.Length; i++)
         {
+            var (id, label) = Tabs[i];
+            var step = i + 1;
             <button type="button" @onclick="() => SelectTab(id)" aria-pressed="@(_tab == id ? "true" : "false")"
-                    class="workspace-heading border border-[#D8D1CD] px-5 py-3 text-xs font-extrabold uppercase tracking-wider rounded-lg @(_tab == id ? "bg-[#B83A3A] text-white border-[#B83A3A]" : "bg-[#F8F5F2] hover:bg-[#F3EDEA]")">@label@(id == "requests" && PendingCount > 0 ? $" ({PendingCount})" : "")</button>
+                    class="workspace-heading inline-flex min-h-[44px] items-center gap-2 border border-[#D8D1CD] px-5 py-3 text-xs font-extrabold uppercase tracking-wider rounded-lg @(_tab == id ? "bg-[#B83A3A] text-white border-[#B83A3A]" : "bg-[#F8F5F2] hover:bg-[#F3EDEA]")">
+                <span aria-hidden="true" style="width:1.5rem;height:1.5rem;font-size:11px;line-height:1" class="inline-flex shrink-0 items-center justify-center rounded-full @(_tab == id ? "bg-white text-[#B83A3A]" : "bg-[#B83A3A] text-white")">@step</span>
+                <span class="sr-only">Bước @step: </span>@label@(id == "requests" && PendingCount > 0 ? $" ({PendingCount})" : "")
+            </button>
         }
     </nav>
-
-    @if (_message is not null)
-    {
-        <StatusMessage Notice="@(_isError ? null : _message)" Error="@(_isError ? _message : null)" />
-    }
 
     @if (_loading)
     {
@@ -222,7 +223,9 @@
                     <article class="border border-[#D8D1CD] bg-[#F8F5F2] rounded-lg">
                         <div class="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
                             <div>
-                                <p class="workspace-heading text-sm font-extrabold uppercase">@c.ClassName <span class="ml-2 align-middle"><StatusBadge Status="@c.Status" Label="@VFMS.Client.Components.Memberships.YogaClassCard.StatusName(c.Status)" /></span></p>
+                                <p class="workspace-heading text-sm font-extrabold uppercase">@c.ClassName <span class="ml-2 inline-block whitespace-nowrap border px-2.5 py-1 align-middle text-[10px] font-bold uppercase rounded-full" style="@ClassStatusTone(c)"
+                                          title="@(c.Phase == YogaClassPhase.Published ? $"Chờ đủ tối thiểu {c.MinParticipants} học viên" : null)">@VFMS.Client.Components.Memberships.YogaClassCard.ManagerStatusName(c.Status, c.Phase)</span>
+                                </p>
                                 <p class="mt-1 text-xs text-[#6F6966]">@c.TypeName · @VFMS.Client.Components.Memberships.YogaClassCard.LevelName(c.DifficultyLevel) · @c.InstructorName · @c.MinParticipants–@c.MaxParticipants người · @c.DurationMinutes phút</p>
                                 <p class="text-xs text-[#6F6966]">@c.StartDate.ToString("dd/MM/yyyy") → @c.EndDate.ToString("dd/MM/yyyy") · Hạn đăng ký @DateTime.SpecifyKind(c.RegistrationDeadline, DateTimeKind.Utc).AddHours(7).ToString("dd/MM/yyyy HH:mm") · @c.SessionCount buổi</p>
                             </div>
@@ -233,12 +236,28 @@
                                     <button type="button" class="border border-[#C9C0BB] px-3 py-2 text-[11px] font-bold uppercase rounded-lg" @onclick="() => EditClass(c)">Sửa</button>
                                     <button type="button" disabled="@_busy" class="bg-[#B83A3A] hover:bg-[#9F3030] px-3 py-2 text-[11px] font-bold uppercase text-white rounded-lg" @onclick="() => PublishClass(c)">Công bố</button>
                                 }
-                                @if (c.Status is "Draft" or "Open" or "Full")
+                                @if (CanCancel(c))
                                 {
-                                    <button type="button" disabled="@_busy" class="border border-red-200 px-3 py-2 text-[11px] font-bold uppercase text-[#B91C1C] rounded-lg" @onclick="() => CancelClass(c)">Hủy lớp</button>
+                                    <button type="button" disabled="@_busy" class="border border-red-200 px-3 py-2 text-[11px] font-bold uppercase text-[#B91C1C] rounded-lg" aria-expanded="@(_cancelId == c.Id ? "true" : "false")" @onclick="() => StartCancel(c)">Hủy lớp</button>
                                 }
                             </div>
                         </div>
+                        @if (c.Status == "Cancelled" && !string.IsNullOrWhiteSpace(c.CancellationReason))
+                        {
+                            <p class="border-t border-[#D8D1CD] px-5 py-3 text-sm text-red-900"><b>Lý do hủy:</b> @c.CancellationReason</p>
+                        }
+                        @if (_cancelId == c.Id)
+                        {
+                            <form class="border-t-2 border-[#C9C0BB] bg-[#ECE8E4] px-5 py-4 space-y-2" @onsubmit="() => CancelClass(c)">
+                                <label class="block text-xs font-semibold" for="cancel-@c.Id">@(c.Status == "Draft" ? "Lý do hủy lớp (không bắt buộc với lớp nháp)" : "Lý do hủy lớp (gửi cho hội viên đã đặt, danh sách chờ và huấn luyện viên)")</label>
+                                <textarea id="cancel-@c.Id" class="w-full border border-[#D8D1CD] bg-[#F8F5F2] px-3 py-2 text-sm rounded-lg" rows="2" maxlength="500" required="@(c.Status != "Draft")" @bind="_cancelReason" @bind:event="oninput"></textarea>
+                                <p class="text-xs text-[#6F6966]">Chỉ hủy được lớp chưa bắt đầu. Các buổi sắp tới và lượt đặt chỗ sẽ bị hủy.</p>
+                                <div class="flex gap-2">
+                                    <button type="submit" disabled="@(_busy || c.Status != "Draft" && string.IsNullOrWhiteSpace(_cancelReason))" style="background-color:#B91C1C" class="min-h-[44px] px-4 py-2 text-xs font-bold uppercase text-white rounded-lg disabled:cursor-not-allowed disabled:opacity-50">Xác nhận hủy lớp</button>
+                                    <button type="button" class="border border-[#C9C0BB] min-h-[44px] px-4 py-2 text-xs font-bold uppercase rounded-lg" @onclick="() => _cancelId = null">Thôi</button>
+                                </div>
+                            </form>
+                        }
                         @if (_openClassId == c.Id)
                         {
                             <div class="border-t-2 border-[#C9C0BB] bg-[#ECE8E4] px-5 py-4 space-y-4">
@@ -321,10 +340,10 @@
 </div>
 
 @code {
-    private static readonly (string Id, string Label)[] Tabs = [("classes", "Lớp & lịch học"), ("requests", "Yêu cầu mở lớp"), ("studios", "Phòng tập"), ("types", "Loại lớp")];
+    /// <summary>In the order a class is opened: a room, a class type, the instructor's request, then the class and its sessions.</summary>
+    private static readonly (string Id, string Label)[] Tabs = [("studios", "Phòng tập"), ("types", "Loại lớp"), ("requests", "Yêu cầu mở lớp"), ("classes", "Lớp & lịch học")];
     private string _tab = "classes";
-    private bool _loading = true, _busy, _isError;
-    private string? _message;
+    private bool _loading = true, _busy;
 
     private List<YogaStudioResponse> _studios = [];
     private List<YogaClassTypeResponse> _types = [];
@@ -346,6 +365,8 @@
     private YogaClassOpeningRequestResponse? _reviewing;
     private int? _rejectId;
     private string _rejectReason = string.Empty;
+    private int? _cancelId;   // GBR-146 cancel form open for this class
+    private string _cancelReason = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
@@ -360,7 +381,7 @@
         });
     }
 
-    private void SelectTab(string id) { _tab = id; _message = null; }
+    private void SelectTab(string id) => _tab = id;
 
     private async Task Load(Func<Task> work)
     {
@@ -384,7 +405,11 @@
         finally { _busy = false; }
     }
 
-    private void Show(string message, bool error) { _message = message; _isError = error; }
+    private void Show(string message, bool error)
+    {
+        if (error) Toasts.ShowError(message);
+        else Toasts.Show(message);
+    }
 
     // Studios
     private async Task SaveStudio()
@@ -486,7 +511,6 @@
             Deadline = c.RegistrationDeadline.AddHours(7), Start = c.StartDate, End = c.EndDate, Description = c.Description
         };
         _rejectId = null;
-        _message = null;
         _tab = "classes";
     }
 
@@ -510,9 +534,30 @@
     private Task PublishClass(YogaClassResponse c) =>
         Run(() => Api.PostAsync<YogaClassResponse>($"api/yoga/classes/{c.Id}/publish"), "Đã công bố lớp học.");
 
-    private Task CancelClass(YogaClassResponse c) =>
-        Run(() => Api.PostAsync<YogaClassResponse>($"api/yoga/classes/{c.Id}/cancel"), "Đã hủy lớp và các buổi sắp tới.",
-            () => _openClassId == c.Id ? LoadSessions(c.Id) : Task.CompletedTask);
+    // GBR-146: a Draft class, or a published one before its first session starts; the API re-checks (MSG-58).
+    private static bool CanCancel(YogaClassResponse c) =>
+        c.Status == "Draft" || c.Status is "Open" or "Full" && c.Phase is YogaClassPhase.Published or YogaClassPhase.NotStarted;
+
+    /// <summary>One colour per class status: grey draft/ended, amber waiting for members, green ready, blue running, red cancelled.</summary>
+    private static string ClassStatusTone(YogaClassResponse c) => (c.Phase ?? c.Status) switch
+    {
+        YogaClassPhase.Published => "border-color:#FDE68A;background:#FFFBEB;color:#B45309",
+        YogaClassPhase.NotStarted => "border-color:#A7F3D0;background:#ECFDF5;color:#15803D",
+        YogaClassPhase.InProgress => "border-color:#BAE6FD;background:#F0F9FF;color:#0369A1",
+        "Cancelled" => "border-color:#FECACA;background:#FEF2F2;color:#B91C1C",
+        _ => "border-color:#D8D1CD;background:#ECE8E4;color:#57534E",
+    };
+
+    private void StartCancel(YogaClassResponse c) { _cancelId = c.Id; _cancelReason = string.Empty; }
+
+    private Task CancelClass(YogaClassResponse c)
+    {
+        var draft = c.Status == "Draft";   // GBR-146: no members yet, so the reason is optional
+        if (!draft && string.IsNullOrWhiteSpace(_cancelReason)) return Task.CompletedTask;
+        return Run(() => Api.PostAsync<YogaClassResponse>($"api/yoga/classes/{c.Id}/cancel", new CancelYogaClassRequest(_cancelReason)),
+            draft ? "Đã hủy lớp nháp." : "Đã hủy lớp, các buổi sắp tới và thông báo lý do cho hội viên.",
+            async () => { _cancelId = null; if (_openClassId == c.Id) await LoadSessions(c.Id); });
+    }
 
     // Sessions
     private async Task ToggleSessions(int classId)

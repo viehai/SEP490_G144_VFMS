@@ -185,16 +185,19 @@ public sealed partial class YogaBookingTests
     }
 
     [Fact]
-    public async Task CancelAsync_UTCID01_EarlyCancelFreesTheSeatAndOffersItToTheWaitlist()
+    public async Task CancelAsync_UTCID01_EarlyCancelGivesTheSeatToTheFirstWaitingMember()   // GBR-82, MSG-60
     {
         var (repo, service, yogaClass) = BookedIn(TimeSpan.FromHours(3));
 
         var result = await service.CancelAsync("m1", 5, new CancelYogaBookingRequest());
 
         Assert.Equal((200, "Cancelled"), (result.StatusCode, result.Data!.Status));
-        Assert.Equal(YogaClassStatus.Open, yogaClass.ClassStatus);
+        var placed = yogaClass.Bookings.Single(b => b.BookingStatus == YogaBookingStatus.Confirmed);
+        Assert.Equal(("m2", 1), (placed.MemberUserId, placed.MatNumber!.Value));   // the mat m1 gave up
+        Assert.Equal(YogaWaitlistStatus.Promoted, repo.Waitlist.Single().WaitlistStatus);
+        Assert.Equal(YogaClassStatus.Full, yogaClass.ClassStatus);
         Assert.Empty(repo.Attendances);
-        Assert.Equal("m2", Assert.Single(repo.Notifications).RecipientUserId);
+        Assert.Contains("thảm số 1", Assert.Single(repo.Notifications, n => n.RecipientUserId == "m2").Message);
     }
 
     [Fact]
@@ -294,6 +297,19 @@ public sealed partial class YogaBookingTests
         Assert.True(result.IsSuccess, result.ErrorMessage);
         Assert.Empty(repo.Notifications);
         Assert.Null(repo.Waitlist.Single().NotifiedAt);
+    }
+
+    [Fact]
+    public async Task CancelAsync_UTCID11_RegistrationClosedCannotBeCancelled()   // GBR-83, MSG-62
+    {
+        var (repo, service, yogaClass) = BookedIn(TimeSpan.FromHours(3));
+        yogaClass.RegistrationDeadline = Now.AddMinutes(-1);
+
+        var result = await service.CancelAsync("m1", 5, new CancelYogaBookingRequest());
+
+        Assert.Equal((409, "YOGA_CANCEL_REGISTRATION_CLOSED"), (result.StatusCode, result.ErrorCode));
+        Assert.Equal(YogaBookingStatus.Confirmed, yogaClass.Bookings.Single(b => b.Id == 5).BookingStatus);
+        Assert.Empty(repo.Notifications);
     }
 
     // ── YogaAttendanceService.SubmitAsync (UC-42) ───────────────

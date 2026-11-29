@@ -71,10 +71,10 @@ else
                 {
                     <AuthorizeView>
                         <Authorized>
-                            <a href="@card.ScheduleHref" class="w-full bg-[#B83A3A] hover:bg-[#9F3030] text-white py-4 font-heading font-bold text-xs uppercase tracking-wider text-center transition-colors block rounded-lg">Đăng ký lớp</a>
+                            <a href="@card.ScheduleHref" class="w-full bg-[#B83A3A] hover:bg-[#9F3030] text-white py-4 font-heading font-bold text-xs uppercase tracking-wider text-center transition-colors block rounded-lg">@(badge == YogaClassBadge.Full ? "Đăng ký hàng chờ" : "Đăng ký lớp")</a>
                         </Authorized>
                         <NotAuthorized>
-                            <a href="/auth/register" class="w-full bg-[#B83A3A] hover:bg-[#9F3030] text-white py-4 font-heading font-bold text-xs uppercase tracking-wider text-center transition-colors block rounded-lg">Đăng ký lớp</a>
+                            <a href="/auth/register" class="w-full bg-[#B83A3A] hover:bg-[#9F3030] text-white py-4 font-heading font-bold text-xs uppercase tracking-wider text-center transition-colors block rounded-lg">@(badge == YogaClassBadge.Full ? "Đăng ký hàng chờ" : "Đăng ký lớp")</a>
                         </NotAuthorized>
                     </AuthorizeView>
                 }

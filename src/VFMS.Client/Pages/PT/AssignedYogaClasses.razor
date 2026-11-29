@@ -19,6 +19,18 @@
 
     <StatusMessage Error="@_error" />
 
+    @* GBR-146/GBR-81: classes of this instructor that were cancelled, with the reason. *@
+    @foreach (var c in _cancelled)
+    {
+        <div role="alert" class="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">
+            <p><b>Lớp @c.ClassName đã bị hủy</b> ngày @DateTime.SpecifyKind(c.CancelledAt, DateTimeKind.Utc).AddHours(7).ToString("dd/MM/yyyy HH:mm").</p>
+            @if (!string.IsNullOrWhiteSpace(c.Reason))
+            {
+                <p class="mt-1"><b>Lý do:</b> @c.Reason</p>
+            }
+        </div>
+    }
+
     @if (_loading)
     {
         <p role="status" class="text-sm text-[#6F6966]">Đang tải…</p>
@@ -29,42 +41,52 @@
     }
     else
     {
-        <div class="space-y-4">
+        <div class="space-y-3">
             @foreach (var item in _items)
             {
                 var s = item.Session;
-                <article @key="s.Id" class="@Ui.ListCard">
-                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8D1CD] bg-[#ECE8E4] px-5 py-4">
-                        <div>
-                            <p class="workspace-heading text-sm">@s.ClassName</p>
-                            <p class="text-xs text-[#6F6966]">@VFMS.Client.Components.Memberships.YogaClassCard.DayName(s.ScheduledDate) @s.ScheduledDate.ToString("dd/MM") · @s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm") · @s.StudioName (tầng @s.FloorNumber)</p>
+                <article @key="s.Id" class="rounded-[12px] border border-[#D8D1CD] bg-white" aria-labelledby="session-@s.Id">
+                    <div class="flex flex-wrap items-start gap-x-6 gap-y-3 px-5 py-4">
+                        <div class="w-24 shrink-0">
+                            <p class="text-xs text-[#6F6966]">@VFMS.Client.Components.Memberships.YogaClassCard.DayName(s.ScheduledDate)</p>
+                            <p class="text-base font-semibold tabular-nums leading-tight">@s.ScheduledDate.ToString("dd/MM")</p>
+                            <p class="text-xs tabular-nums text-[#6F6966]">@s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm")</p>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="text-xs font-semibold">@s.ConfirmedBookings/@s.MaxParticipants chỗ</span>
-                            <StatusBadge Status="@s.Status" Label="@VFMS.Client.Components.Memberships.YogaClassCard.StatusName(s.Status)" />
+                        <div class="min-w-0 flex-1">
+                            <h2 id="session-@s.Id" class="font-semibold leading-tight">@s.ClassName</h2>
+                            <p class="mt-1 text-xs text-[#6F6966]">@s.StudioName, tầng @s.FloorNumber · @s.ConfirmedBookings/@s.MaxParticipants học viên</p>
+                            @if (item.Roster.Count == 0)
+                            {
+                                <p class="mt-3 text-sm text-[#6F6966]">Chưa có học viên đặt chỗ.</p>
+                            }
+                            else
+                            {
+                                <ol class="mt-3 divide-y text-sm">
+                                    @foreach (var r in item.Roster)
+                                    {
+                                        <li @key="r.BookingId" class="flex items-baseline gap-3" style="border-color:#ECE6E2;padding:6px 0">
+                                            <span class="w-20 shrink-0 tabular-nums text-[#6F6966]">@(r.MatNumber is { } mat ? $"Thảm {mat}" : "Chưa xếp thảm")</span>
+                                            <span class="min-w-0 flex-1">@r.MemberName</span>
+                                            @if (r.BookingStatus != "Confirmed")
+                                            {
+                                                <span class="text-xs text-[#6F6966]">@VFMS.Client.Components.Memberships.YogaClassCard.StatusName(r.BookingStatus)</span>
+                                            }
+                                        </li>
+                                    }
+                                </ol>
+                            }
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3">
+                            @if (s.Status != "Scheduled")
+                            {
+                                <StatusBadge Status="@s.Status" Label="@VFMS.Client.Components.Memberships.YogaClassCard.StatusName(s.Status)" />
+                            }
                             @if (s.AttendanceSubmittedAt is not null)
                             {
-                                <StatusBadge Status="Completed" Label="@(s.AttendanceSubmittedLate ? "Đã điểm danh · trễ" : "Đã điểm danh")" />
+                                <span class="text-xs font-semibold" style="color:#2F6B3F">@(s.AttendanceSubmittedLate ? "Đã điểm danh (trễ)" : "Đã điểm danh")</span>
                             }
-                            <a href="/pt/yoga/sessions/@s.Id/attendance" class="@Ui.Button">Điểm danh</a>
+                            <a href="/pt/yoga/sessions/@s.Id/attendance" class="@Ui.Button" aria-label="Điểm danh @s.ClassName ngày @s.ScheduledDate.ToString("dd/MM")">Điểm danh</a>
                         </div>
-                    </div>
-                    <div class="px-5 py-4">
-                        @if (item.Roster.Count == 0)
-                        {
-                            <p class="text-xs text-[#6F6966]">Chưa có học viên đặt chỗ.</p>
-                        }
-                        else
-                        {
-                            <ul class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                                @foreach (var r in item.Roster)
-                                {
-                                    <li @key="r.BookingId" class="flex items-center justify-between gap-2 rounded-lg border border-[#D8D1CD] px-3 py-2 text-sm">
-                                        <span>@(r.MatNumber is { } mat ? $"#{mat} · " : "")@r.MemberName</span><StatusBadge Status="@r.BookingStatus" Label="@VFMS.Client.Components.Memberships.YogaClassCard.StatusName(r.BookingStatus)" />
-                                    </li>
-                                }
-                            </ul>
-                        }
                     </div>
                 </article>
             }
@@ -77,11 +99,14 @@
     private bool _loading = true;
     private string? _error;
     private List<YogaAssignedSessionResponse> _items = [];
+    private List<MyYogaCancelledClassResponse> _cancelled = [];
 
     protected override async Task OnInitializedAsync()
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         _from = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        try { _cancelled = await Api.GetAsync<List<MyYogaCancelledClassResponse>>("api/yoga/assigned/cancelled"); }
+        catch (ApiException ex) { _error = ex.Message; }
         await Load();
     }
 

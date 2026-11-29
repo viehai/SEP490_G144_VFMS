@@ -243,12 +243,12 @@ public sealed partial class YogaTests
         yogaClass.Bookings.Add(new YogaBooking { Id = 1, MemberUserId = "m1", BookingStatus = YogaBookingStatus.Confirmed });
         var service = new YogaClassService(repo, Clock);
 
-        var result = await service.CancelClassAsync(yogaClass.Id, "manager", null);
+        var result = await service.CancelClassAsync(yogaClass.Id, new CancelYogaClassRequest("Phòng tập sửa chữa"), "manager", null);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(YogaScheduleStatus.Cancelled, session.ScheduleStatus);
         Assert.Equal(YogaBookingStatus.Cancelled, yogaClass.Bookings.Single().BookingStatus);
-        Assert.Single(repo.Notifications);
+        Assert.Equal(["m1", "pt-1"], repo.Notifications.Select(n => n.RecipientUserId).Order());   // members and the instructor (GBR-146)
     }
 
     [Fact]
@@ -498,6 +498,14 @@ public sealed partial class YogaTests
 
         public Task<IReadOnlyList<YogaClass>> GetClassesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<YogaClass>>(Classes);
+        private IEnumerable<YogaClass> Published => Classes.Where(c => c.ClassStatus is YogaClassStatus.Open or YogaClassStatus.Full);
+        public Task<IReadOnlyList<YogaClass>> GetClassesPastDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<YogaClass>>(Published.Where(c => c.RegistrationDeadline <= nowUtc).ToList());
+        public Task<DateTime?> GetNextRegistrationDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Published.Where(c => c.RegistrationDeadline > nowUtc).Select(c => (DateTime?)c.RegistrationDeadline).Min());
+        public Task<IReadOnlyList<YogaClass>> GetCancelledClassesForInstructorAsync(string instructorUserId, DateOnly today, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<YogaClass>>(Classes.Where(c => c.ClassStatus == YogaClassStatus.Cancelled && c.EndDate >= today &&
+                (c.InstructorUserId == instructorUserId || c.Schedules.Any(s => s.InstructorUserId == instructorUserId))).ToList());
         public Task<YogaClass?> GetClassAsync(int id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Classes.FirstOrDefault(c => c.Id == id));
 

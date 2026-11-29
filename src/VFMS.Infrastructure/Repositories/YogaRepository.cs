@@ -57,17 +57,42 @@ public sealed class YogaRepository : AuditedRepositoryBase, IYogaRepository
             .Include(c => c.YogaClassType)
             .Include(c => c.Instructor)
             .Include(c => c.Schedules)
+            .Include(c => c.Bookings.Where(b => b.BookingStatus == YogaBookingStatus.Confirmed))   // the class status needs the count
+            .AsSplitQuery()
             .OrderByDescending(c => c.StartDate).ThenBy(c => c.ClassName)
             .ToListAsync(cancellationToken);
 
     public Task<YogaClass?> GetClassAsync(int id, CancellationToken cancellationToken = default) =>
+        ClassWithDetails().FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+
+    public async Task<IReadOnlyList<YogaClass>> GetClassesPastDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default) =>
+        await ClassWithDetails()
+            .Where(c => (c.ClassStatus == YogaClassStatus.Open || c.ClassStatus == YogaClassStatus.Full) && c.RegistrationDeadline <= nowUtc)
+            .ToListAsync(cancellationToken);
+
+    public async Task<DateTime?> GetNextRegistrationDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default) =>
+        await Context.YogaClasses
+            .Where(c => (c.ClassStatus == YogaClassStatus.Open || c.ClassStatus == YogaClassStatus.Full) && c.RegistrationDeadline > nowUtc)
+            .OrderBy(c => c.RegistrationDeadline)
+            .Select(c => (DateTime?)c.RegistrationDeadline)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<YogaClass>> GetCancelledClassesForInstructorAsync(
+        string instructorUserId, DateOnly today, CancellationToken cancellationToken = default) =>
+        await Context.YogaClasses.AsNoTracking()
+            .Where(c => c.ClassStatus == YogaClassStatus.Cancelled && c.EndDate >= today &&
+                        (c.InstructorUserId == instructorUserId || c.Schedules.Any(s => s.InstructorUserId == instructorUserId)))
+            .OrderByDescending(c => c.UpdatedAt)
+            .ToListAsync(cancellationToken);
+
+    private IQueryable<YogaClass> ClassWithDetails() =>
         Context.YogaClasses
             .Include(c => c.YogaClassType)
             .Include(c => c.Instructor)
             .Include(c => c.Schedules).ThenInclude(s => s.YogaStudio)
+            .Include(c => c.Schedules).ThenInclude(s => s.Waitlists)
             .Include(c => c.Bookings)
-            .AsSplitQuery()
-            .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+            .AsSplitQuery();
 
     // ── Sessions ─────────────────────────────────────────────────
 

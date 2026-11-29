@@ -666,6 +666,7 @@ public class VfmsDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.ClassName).HasMaxLength(256).IsRequired();
             entity.Property(e => e.ClassStatus).HasConversion<string>().HasMaxLength(20);
+            entity.Property(e => e.CancellationReason).HasMaxLength(500);
             entity.Property(e => e.DifficultyLevel).HasMaxLength(20).IsRequired();
 
             entity.HasOne(e => e.YogaClassType)

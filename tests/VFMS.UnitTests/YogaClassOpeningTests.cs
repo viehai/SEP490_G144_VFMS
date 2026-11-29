@@ -316,6 +316,14 @@ public sealed partial class YogaClassOpeningTests
 
         public Task<IReadOnlyList<YogaClass>> GetClassesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<YogaClass>>(Classes);
+        private IEnumerable<YogaClass> Published => Classes.Where(c => c.ClassStatus is YogaClassStatus.Open or YogaClassStatus.Full);
+        public Task<IReadOnlyList<YogaClass>> GetClassesPastDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<YogaClass>>(Published.Where(c => c.RegistrationDeadline <= nowUtc).ToList());
+        public Task<DateTime?> GetNextRegistrationDeadlineAsync(DateTime nowUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Published.Where(c => c.RegistrationDeadline > nowUtc).Select(c => (DateTime?)c.RegistrationDeadline).Min());
+        public Task<IReadOnlyList<YogaClass>> GetCancelledClassesForInstructorAsync(string instructorUserId, DateOnly today, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<YogaClass>>(Classes.Where(c => c.ClassStatus == YogaClassStatus.Cancelled && c.EndDate >= today &&
+                (c.InstructorUserId == instructorUserId || c.Schedules.Any(s => s.InstructorUserId == instructorUserId))).ToList());
         public Task<YogaClass?> GetClassAsync(int id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Classes.FirstOrDefault(c => c.Id == id));
         public Task<YogaClassSchedule?> GetSessionAsync(int id, CancellationToken cancellationToken = default) =>
