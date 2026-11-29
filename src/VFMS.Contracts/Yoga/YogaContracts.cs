@@ -53,7 +53,11 @@ public sealed record YogaClassResponse(
     string? ImageUrl,
     int SessionCount,
     string? Phase = null,
-    string? CancellationReason = null
+    string? CancellationReason = null,
+    /// <summary>GBR-149: the first run when this class was reopened from a completed one, else null.</summary>
+    int? OriginalClassId = null,
+    /// <summary>GBR-149: finished, and the newest run of the class that was not cancelled, so the Manager can reopen it.</summary>
+    bool CanReopen = false
 );
 
 /// <summary>
@@ -65,6 +69,8 @@ public static class YogaClassPhase
     public const string Published = "Published";
     public const string NotStarted = "NotStarted";
     public const string InProgress = "InProgress";
+    /// <summary>Every non-cancelled session is over.</summary>
+    public const string Completed = "Completed";
 }
 
 /// <summary>GBR-146: the Manager's reason for cancelling a class that has not started; members see it. Optional for a Draft class.</summary>
@@ -118,8 +124,16 @@ public sealed record YogaSessionResponse(
     /// <summary>GBR-86: the roster was submitted more than 30 minutes after the session started.</summary>
     bool AttendanceSubmittedLate = false,
     /// <summary>UTC. After it the class can no longer be booked or waitlisted (YogaClassRules.Bookable).</summary>
-    DateTime? RegistrationDeadline = null
+    DateTime? RegistrationDeadline = null,
+    /// <summary>Average member rating of the class (GBR-148); filled on the public timetable only.</summary>
+    double? AverageRating = null,
+    int ReviewCount = 0,
+    /// <summary>GBR-151: why the Manager cancelled this session.</summary>
+    string? CancellationReason = null
 );
+
+/// <summary>GBR-151: cancelling one session needs a reason (at most 500 characters); booked members are told it.</summary>
+public sealed record CancelYogaSessionRequest(string? Reason);
 
 /// <summary>Filter for timetable views. Dates are gym-local; defaults to the current week.</summary>
 public sealed record YogaScheduleQuery(
@@ -159,9 +173,9 @@ public sealed record MyYogaBookingResponse(
     string StudioName, int? MatNumber, string Status, bool OnHold = false, string? DifficultyLevel = null,
     bool CanCancel = true);   // OnHold: TC-YEXP; CanCancel: false once registration has closed (GBR-83)
 
-/// <summary>UC-40 Past tab: one attended-or-missed session. Result is Attended, No-show or Not recorded.</summary>
+/// <summary>UC-40 Past tab: one attended-or-missed session. Result is Attended, No-show or Not recorded. YogaClassId links to the class page (UC-91).</summary>
 public sealed record MyYogaPastSessionResponse(
-    int SessionId, string ClassName, DateOnly Date, TimeOnly StartTime, string StudioName, string Result);
+    int SessionId, string ClassName, DateOnly Date, TimeOnly StartTime, string StudioName, string Result, int YogaClassId = 0);
 
 /// <summary>A waiting member is placed automatically when a seat opens (GBR-82), so an entry only shows its place in the queue.</summary>
 public sealed record MyYogaWaitlistResponse(int YogaClassId, string ClassName, int Position);

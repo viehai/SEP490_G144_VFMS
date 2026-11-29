@@ -272,7 +272,15 @@
         var noteId = $"yoga-upgrade-{s.Id}";
         var tone = (s.YogaClassId == ClassId ? "ring-2 ring-[#B83A3A] ring-offset-1 " : "") + (mine ? "border-[#B83A3A] bg-[#F3E4E2]" : s.FreeSeats > 0 ? "border-[#D8D1CD] bg-white" : "border-amber-200 bg-amber-50");
         return @<article data-yoga-class="@s.YogaClassId" class="@($"mb-1.5 space-y-1.5 rounded-lg border p-2 last:mb-0 {tone}")" aria-label="@($"{s.ClassName}, {DayName(s.ScheduledDate)} {s.StartTime:HH:mm}, {label}{(!mine && action == YogaCardAction.Upgrade ? ", chưa thuộc gói của bạn" : "")}")">
-            <p class="font-semibold leading-tight text-[#242424]">@s.ClassName</p>
+            <a href="@($"/yoga/classes/{s.YogaClassId}")" class="block font-semibold leading-tight text-[#242424] underline-offset-2 hover:text-[#B83A3A] hover:underline">@s.ClassName</a>
+            @if (s.AverageRating is { } avg)
+            {
+                @* GBR-148: average of member reviews; the class page lists them. *@
+                <p class="flex items-center gap-1 text-[11px] text-[#6F6966]">
+                    <svg class="h-3 w-3 flex-none" viewBox="0 0 24 24" fill="#D97706" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" /></svg>
+                    <span><b class="text-[#242424]">@avg.ToString("0.0")</b> (@s.ReviewCount đánh giá)</span>
+                </p>
+            }
             <p class="text-[11px] leading-snug text-[#6F6966]">@s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm") · @VFMS.Client.Components.Memberships.YogaClassCard.LevelName(s.DifficultyLevel)<br />@s.StudioName (tầng @s.FloorNumber) · @s.InstructorName</p>
             <StatusBadge Status="@status" Label="@label" />
             @if (!mine && action == YogaCardAction.BuyAndBook)

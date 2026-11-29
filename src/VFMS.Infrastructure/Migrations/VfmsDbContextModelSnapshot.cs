@@ -3882,6 +3882,9 @@ namespace VFMS.Infrastructure.Migrations
                     b.Property<int>("MinParticipants")
                         .HasColumnType("int");
 
+                    b.Property<int?>("OriginalClassId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("RegistrationDeadline")
                         .HasColumnType("datetime2");
 
@@ -3900,6 +3903,8 @@ namespace VFMS.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("InstructorUserId");
+
+                    b.HasIndex("OriginalClassId");
 
                     b.HasIndex("YogaClassTypeId");
 
@@ -4010,6 +4015,52 @@ namespace VFMS.Infrastructure.Migrations
                     b.ToTable("YogaClassOpeningRequests");
                 });
 
+            modelBuilder.Entity("VFMS.Domain.Entities.YogaClassReview", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("MemberUserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("YogaClassId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberUserId");
+
+                    b.HasIndex("YogaClassId", "MemberUserId")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.ToTable("YogaClassReviews", t =>
+                        {
+                            t.HasCheckConstraint("CK_YogaClassReviews_Rating", "[Rating] BETWEEN 1 AND 5");
+                        });
+                });
+
             modelBuilder.Entity("VFMS.Domain.Entities.YogaClassSchedule", b =>
                 {
                     b.Property<int>("Id")
@@ -4020,6 +4071,10 @@ namespace VFMS.Infrastructure.Migrations
 
                     b.Property<DateTime?>("AttendanceSubmittedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<DateTime?>("CancelledAt")
                         .HasColumnType("datetime2");
@@ -5296,6 +5351,11 @@ namespace VFMS.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("VFMS.Domain.Entities.YogaClass", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalClassId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("VFMS.Domain.Entities.YogaClassType", "YogaClassType")
                         .WithMany("YogaClasses")
                         .HasForeignKey("YogaClassTypeId")
@@ -5343,6 +5403,25 @@ namespace VFMS.Infrastructure.Migrations
                     b.Navigation("YogaClass");
 
                     b.Navigation("YogaClassType");
+                });
+
+            modelBuilder.Entity("VFMS.Domain.Entities.YogaClassReview", b =>
+                {
+                    b.HasOne("VFMS.Domain.Entities.ApplicationUser", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VFMS.Domain.Entities.YogaClass", "YogaClass")
+                        .WithMany()
+                        .HasForeignKey("YogaClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Member");
+
+                    b.Navigation("YogaClass");
                 });
 
             modelBuilder.Entity("VFMS.Domain.Entities.YogaClassSchedule", b =>

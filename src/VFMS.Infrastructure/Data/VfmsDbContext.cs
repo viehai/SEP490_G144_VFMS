@@ -77,6 +77,7 @@ public class VfmsDbContext : DbContext
     public DbSet<YogaWaitlist> YogaWaitlists { get; set; }
     public DbSet<YogaAttendance> YogaAttendances { get; set; }
     public DbSet<YogaClassOpeningRequest> YogaClassOpeningRequests { get; set; }
+    public DbSet<YogaClassReview> YogaClassReviews { get; set; }
 
     // ─────────────────────────────────────────────────────────────
     //  Check-in / Biometrics (Module 8)
@@ -653,6 +654,11 @@ public class VfmsDbContext : DbContext
             entity.Property(e => e.ClassStatus).HasConversion<string>().HasMaxLength(20);
             entity.Property(e => e.CancellationReason).HasMaxLength(500);
             entity.Property(e => e.DifficultyLevel).HasMaxLength(20).IsRequired();
+            entity.Ignore(e => e.RootId);
+            entity.HasOne<YogaClass>()
+                .WithMany()
+                .HasForeignKey(e => e.OriginalClassId)
+                .OnDelete(DeleteBehavior.Restrict);   // GBR-149 reopened runs point at the first run
 
             entity.HasOne(e => e.YogaClassType)
                 .WithMany(t => t.YogaClasses)
@@ -670,6 +676,7 @@ public class VfmsDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.ScheduleStatus).HasConversion<string>().HasMaxLength(50);
+            entity.Property(e => e.CancellationReason).HasMaxLength(500);
             entity.HasOne<ApplicationUser>()
                 .WithMany()
                 .HasForeignKey(e => e.InstructorUserId)
@@ -737,6 +744,18 @@ public class VfmsDbContext : DbContext
             entity.HasOne(e => e.YogaClassType).WithMany().HasForeignKey(e => e.YogaClassTypeId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(e => e.PreferredStudio).WithMany().HasForeignKey(e => e.PreferredStudioId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(e => e.YogaClass).WithMany().HasForeignKey(e => e.YogaClassId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ── YogaClassReview (GBR-148): one per member per class ───
+        modelBuilder.Entity<YogaClassReview>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.YogaClassId, e.MemberUserId }).IsUnique().HasFilter("[IsDeleted] = 0");
+            entity.Property(e => e.Comment).IsRequired().HasMaxLength(500);
+            entity.ToTable(t => t.HasCheckConstraint("CK_YogaClassReviews_Rating", "[Rating] BETWEEN 1 AND 5"));
+
+            entity.HasOne(e => e.YogaClass).WithMany().HasForeignKey(e => e.YogaClassId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Member).WithMany().HasForeignKey(e => e.MemberUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // ── YogaWaitlist ──────────────────────────────────────────
