@@ -33,6 +33,11 @@ public class PTFreeze : BaseEntity
     public string? ReplacementTrainerId { get; set; }
     /// <summary>Last in-app reminder sent to Managers about this pending request (UC 4.9).</summary>
     public DateTime? ManagerRemindedAt { get; set; }
+    /// <summary>Supporting evidence the Member attaches when requesting the freeze (PDF, PNG or JPEG, up to 5 MiB).</summary>
+    public string? SupportingDocumentFileName { get; set; }
+    public string? SupportingDocumentContentType { get; set; }
+    public long? SupportingDocumentSize { get; set; }
+    public byte[]? SupportingDocumentContent { get; set; }
 
     // ── Withdraw / early-resume requests (the Manager decides; see NewScope.txt, UC 4.8 steps 8.2 and 8.3) ──
     public PTFreezeChangeState ChangeState { get; set; }

@@ -179,6 +179,18 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
     public Task<IActionResult> RequestFreeze(int id, PTFreezeRequest request, CancellationToken ct) =>
         AsUser(actor => service.RequestFreeze(actor, id, request, ct));
 
+    [HttpGet("freezes/{id:int}/document")]
+    [Authorize(Roles = "Customer,Member,Manager")]
+    public async Task<IActionResult> FreezeDocument(int id, CancellationToken ct)
+    {
+        if (User.GetUserId() is not { } actor)
+            return Unauthorized();
+        var result = await service.FreezeDocument(actor, id, ct);
+        return result.IsSuccess
+            ? File(result.Data!.Content, result.Data.Document.ContentType, result.Data.Document.FileName)
+            : this.ToActionResult(result);
+    }
+
     [HttpPost("contracts/{id:int}/freezes/preview")]
     [Authorize(Roles = "Customer,Member")]
     public Task<IActionResult> PreviewFreezeRequest(int id, PTFreezeRequest request, CancellationToken ct) =>

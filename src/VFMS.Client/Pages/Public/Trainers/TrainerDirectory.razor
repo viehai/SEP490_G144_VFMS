@@ -68,31 +68,41 @@
     }
     else if (_results is { } result)
     {
-        <div class="trainer-grid">
+        <div class="trainer-card-grid">
             @foreach (var trainer in result.Items)
             {
-                <article class="trainer-panel trainer-stack" @key="trainer.Id">
-                    <div class="trainer-row">
-                        <TrainerAvatar Trainer="trainer" />
-                        <div>
-                            <h2><a class="trainer-link" href="@TrainerProfileUrl(trainer.Id)">@trainer.FullName</a></h2>
-                            <p class="trainer-muted">@trainer.TrainerRole · @trainer.Specialty</p>
-                            @if (trainer.TrainerRole == "PT")
-                            {
-                                <p class="trainer-muted">@(trainer.IsAcceptingNewMembers ? "Sẵn sàng nhận học viên" : "Không nhận học viên mới")</p>
-                            }
+                var avatar = Api.AvatarSrc(trainer.AvatarUrl);
+                var isYoga = trainer.TrainerRole == "Yoga";
+                <article class="trainer-card" @key="trainer.Id">
+                    <div class="trainer-card-media">
+                        <a class="trainer-card-photo" href="@TrainerProfileUrl(trainer.Id)" tabindex="-1" aria-hidden="true">
+                            @if (avatar is not null) { <img src="@avatar" alt="" loading="lazy" referrerpolicy="no-referrer" /> }
+                            else { <span class="trainer-card-initial">@Initial(trainer.FullName)</span> }
+                        </a>
+                        <span class="trainer-card-role @(isYoga ? "is-yoga" : "")">@(isYoga ? "Huấn luyện viên Yoga" : "Huấn luyện viên PT")</span>
+                        <span class="trainer-card-level">@PTDisplay.Level(trainer.Level)</span>
+                    </div>
+                    <div class="trainer-card-body">
+                        <div class="trainer-card-title">
+                            <h2><a href="@TrainerProfileUrl(trainer.Id)">@trainer.FullName</a></h2>
+                            <span class="trainer-card-star" aria-hidden="true">★</span>
                         </div>
+                        <p class="trainer-card-specialty">@trainer.Specialty</p>
+                        @if (trainer.TrainerRole == "PT" && !trainer.IsAcceptingNewMembers)
+                        {
+                            <p class="trainer-card-note">Không nhận học viên mới</p>
+                        }
+                        <div class="trainer-card-foot">
+                            @if (trainer.AverageRating > 0) { <strong>@trainer.AverageRating.ToString("0.0")</strong> }
+                            else { <span class="trainer-card-muted">Chưa có đánh giá</span> }
+                            <a href="@TrainerProfileUrl(trainer.Id)" aria-label="@($"Xem hồ sơ {trainer.FullName}")">Xem hồ sơ <span aria-hidden="true">›</span></a>
+                        </div>
+                        @if (_package is { } selected)
+                        {
+                            <a class="trainer-button trainer-primary" href="@($"/pt-booking/{trainer.Id}?package={selected.Id}")"
+                               aria-label="@($"Chọn huấn luyện viên {trainer.FullName}")">Chọn huấn luyện viên</a>
+                        }
                     </div>
-                    <div class="trainer-row trainer-between">
-                        <span class="trainer-status">@PTDisplay.Level(trainer.Level)</span>
-                        @if (trainer.AverageRating > 0) { <StarRating Value="trainer.AverageRating" /> }
-                        else { <span class="trainer-muted">Chưa có đánh giá</span> }
-                    </div>
-                    @if (_package is { } selected)
-                    {
-                        <a class="trainer-button trainer-primary" href="@($"/pt-booking/{trainer.Id}?package={selected.Id}")"
-                           aria-label="@($"Chọn huấn luyện viên {trainer.FullName}")">Chọn huấn luyện viên</a>
-                    }
                 </article>
             }
         </div>
@@ -115,6 +125,9 @@
     private string BackToPackagesUrl => _package is { } package
         ? PackageCatalogLinks.Detail("pt", package.Id)
         : PackageCatalogLinks.Catalog("pt");
+
+    private static string Initial(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .TakeLast(2).Select(part => char.ToUpperInvariant(part[0])));
 
     private string TrainerProfileUrl(int trainerId) => _package is { } package
         ? $"/trainers/{trainerId}?package={package.Id}"

@@ -106,7 +106,11 @@ public sealed record PTAssignedMember(int ContractId, string MemberId, string Fu
 /// name for the assigned trainer's weekly pattern; ReplacementTrainerId is accepted only to reject retired transfer requests.
 /// </summary>
 public sealed record PTFreezeRequest(DateOnly StartDate, DateOnly ResumeDate, string Reason,
-    PTEarlyResumeMove[]? Moves = null, string? ReplacementTrainerId = null, int[]? ReplacementTemplateIds = null);
+    PTEarlyResumeMove[]? Moves = null, string? ReplacementTrainerId = null, int[]? ReplacementTemplateIds = null,
+    PTFreezeDocumentUpload? Document = null);
+/// <summary>Evidence file sent with the freeze request (required when submitting; omitted by the schedule preview).</summary>
+public sealed record PTFreezeDocumentUpload(string FileName, string ContentType, byte[] Content);
+public sealed record PTFreezeDocumentInfo(string FileName, string ContentType, long Size);
 /// <summary>Proposed sessions after the freeze; SessionsNeedingSlot lists frozen sessions with no free slot yet.</summary>
 public sealed record PTFreezeProposal(DateOnly ExpiresOn, IReadOnlyList<PTPlannedSession> Sessions,
     IReadOnlyList<int> SessionsNeedingSlot);
@@ -119,6 +123,8 @@ public sealed record PTFreezeResponse(int Id, int ContractId, string MemberId, s
     /// <summary>Freeze policy saved in the contract (UC 4.9).</summary>
     public int MinimumDays { get; init; }
     public int MaximumDays { get; init; }
+    /// <summary>Evidence the Member attached to the request; download it from freezes/{id}/document.</summary>
+    public PTFreezeDocumentInfo? SupportingDocument { get; init; }
     /// <summary>Manager list (UC 4.9 step 2): held post-freeze slots and the replacement trainer, if any.</summary>
     public string? ReplacementTrainerName { get; init; }
     public IReadOnlyList<PTCalendarSlot> ProposedSlots { get; init; } = [];

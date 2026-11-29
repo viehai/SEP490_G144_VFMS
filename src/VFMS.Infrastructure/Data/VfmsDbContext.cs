@@ -609,6 +609,8 @@ public class VfmsDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.RequestStatus).HasConversion<string>().HasMaxLength(50);
             entity.Property(e => e.ChangeState).HasConversion<string>().HasMaxLength(32);
+            entity.Property(e => e.SupportingDocumentFileName).HasMaxLength(256);
+            entity.Property(e => e.SupportingDocumentContentType).HasMaxLength(100);
 
             entity.HasOne(e => e.PTPurchase)
                 .WithMany(p => p.PTFreezes)

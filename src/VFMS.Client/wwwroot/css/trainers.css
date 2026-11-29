@@ -175,3 +175,29 @@
 .pt-qr { width: min(100%, 18rem); height: auto; }
 .pt-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .7rem; }
 .pt-facts dd { overflow-wrap: anywhere; }
+
+/* Trainer directory cards */
+.trainer-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
+.trainer-card { position: relative; display: flex; flex-direction: column; background: #fff; border: 1px solid #ddd8d4; transition: box-shadow .2s, transform .2s; }
+.trainer-card:hover { box-shadow: 0 10px 28px #23181b1f; transform: translateY(-2px); }
+.trainer-card-photo { display: block; aspect-ratio: 4 / 5; background: #b9b9bd; overflow: hidden; }
+.trainer-card-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.trainer-card-initial { display: grid; place-items: center; width: 100%; height: 100%; font: 800 3rem Montserrat, sans-serif; color: #fff; background: linear-gradient(135deg, #8d8d93, #5f5f66); }
+.trainer-card-role { position: absolute; top: 12px; left: 12px; padding: 5px 12px; border-radius: 999px; background: #e4f0fb; border: 1px solid #b9d6ee; color: #1f5f93; font: 600 .68rem 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .06em; text-transform: uppercase; }
+.trainer-card-role.is-yoga { background: #e5f5ec; border-color: #b6dfc6; color: #23724a; }
+.trainer-card-media { position: relative; }
+.trainer-card-level { position: absolute; right: 0; bottom: 0; padding: 6px 12px; background: #1d1b1c; color: #fff; font: 600 .68rem 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; }
+.trainer-card-body { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px 16px; flex: 1; }
+.trainer-card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trainer-page .trainer-card-title h2 { font-size: 1.05rem; font-weight: 700; margin: 0; }
+.trainer-card-title a { color: #242424; text-decoration: none; }
+.trainer-card-title a:hover { color: #a92830; }
+.trainer-card-star { color: #c9882a; font-size: 1.05rem; }
+.trainer-card-specialty { margin: 0; font-size: .85rem; color: #6b6566; }
+.trainer-card-note { margin: 0; font-size: .78rem; color: #a92830; }
+.trainer-card-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 14px; border-top: 1px solid #e6e1de; font-size: .85rem; }
+.trainer-card-foot strong { font-size: .95rem; }
+.trainer-card-muted { color: #8a8183; font-size: .8rem; }
+.trainer-card-foot a { color: #242424; text-decoration: none; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center; gap: 4px; }
+.trainer-card-foot a:hover { color: #a92830; }
+.trainer-card .trainer-button { margin-top: 8px; text-align: center; }

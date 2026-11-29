@@ -132,6 +132,7 @@ public interface IPersonalTrainingService
     Task<Result<PagedResponse<PTFreezeResponse>>> FreezePage(string actor, bool managerView, bool processed, int page, int? contractId, CancellationToken ct);
     Task<Result<PTFreezeProposal>> PreviewFreezeRequest(string actor, int id, PTFreezeRequest input, CancellationToken ct);
     Task<Result<PTFreezeResponse>> RequestFreeze(string actor, int id, PTFreezeRequest input, CancellationToken ct);
+    Task<Result<MembershipFreezeDocumentContent>> FreezeDocument(string actor, int id, CancellationToken ct);
     Task<Result<PTFreezePreview>> PreviewFreeze(string actor, int id, CancellationToken ct);
     Task<Result<PTFreezeResponse>> DecideFreeze(string actor, int id, PTFreezeDecision input, CancellationToken ct);
     /// <summary>Sends a withdraw request; the Manager decides (see NewScope.txt).</summary>

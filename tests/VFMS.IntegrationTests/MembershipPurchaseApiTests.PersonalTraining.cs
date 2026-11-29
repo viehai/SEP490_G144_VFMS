@@ -564,20 +564,20 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(13, afterEdit.TotalCredits);
         var start = before.Sessions[0].Date;
         using var missingReason = await member.PostAsJsonAsync($"{contractPath}/freezes",
-            new PTFreezeRequest(start, start.AddDays(7), " "));
+            PTFreezeTestDocument.Request(start, start.AddDays(7), " "));
         Assert.Equal(HttpStatusCode.BadRequest, missingReason.StatusCode);
         using var first = await member.PostAsJsonAsync($"{contractPath}/freezes",
-            new PTFreezeRequest(start, start.AddDays(7), "Travel"));
+            PTFreezeTestDocument.Request(start, start.AddDays(7), "Travel"));
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var firstFreeze = (await first.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         using var duplicate = await member.PostAsJsonAsync($"{contractPath}/freezes",
-            new PTFreezeRequest(start.AddDays(8), start.AddDays(15), "Second"));
+            PTFreezeTestDocument.Request(start.AddDays(8), start.AddDays(15), "Second"));
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         using var rejected = await manager.PostAsJsonAsync($"/api/pt/manager/freezes/{firstFreeze.Id}/decision",
             new PTFreezeDecision(false, "Try again"));
         Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
         using var requested = await member.PostAsJsonAsync($"{contractPath}/freezes",
-            new PTFreezeRequest(start, start.AddDays(7), "Travel"));
+            PTFreezeTestDocument.Request(start, start.AddDays(7), "Travel"));
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         var freeze = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         var pendingRequests = (await manager.GetFromJsonAsync<VFMS.Contracts.Common.PagedResponse<PTFreezeResponse>>(
@@ -605,7 +605,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(3, after.Sessions.Count(s => s.Status == "Cancelled"));
         Assert.Equal(13, after.Sessions.Count(s => s.Status == "Scheduled"));
         using var afterApproval = await member.PostAsJsonAsync($"{contractPath}/freezes",
-            new PTFreezeRequest(start.AddDays(8), start.AddDays(15), "Second"));
+            PTFreezeTestDocument.Request(start.AddDays(8), start.AddDays(15), "Second"));
         Assert.Equal(HttpStatusCode.Conflict, afterApproval.StatusCode);
 
         using var nextCheckout = await member.PostAsJsonAsync("/api/pt/purchases",
@@ -637,7 +637,7 @@ public sealed partial class MembershipPurchaseApiTests
         var newResumeDate = original.Sessions[1].Date;
         var previousResumeDate = start.AddDays(7);
         using var requested = await member.PostAsJsonAsync($"{contractPath}/freezes",
-            new PTFreezeRequest(start, previousResumeDate, "Travel"));
+            PTFreezeTestDocument.Request(start, previousResumeDate, "Travel"));
         Assert.Equal(HttpStatusCode.Created, requested.StatusCode);
         var freeze = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         using var approved = await manager.PostAsJsonAsync($"/api/pt/manager/freezes/{freeze.Id}/decision",

@@ -1,6 +1,8 @@
 @inject PersonalTrainingApiClient Api
 @inject ToastService Toasts
 @using VFMS.Contracts.Common
+@using VFMS.Contracts.Memberships
+@using VFMS.Client.Components.Memberships
 @using VFMS.Client.Components.Operations
 
 <section class="pt-session trainer-stack">
@@ -25,6 +27,8 @@
                 </fieldset>
                 <p class="trainer-muted">Số ngày bảo lưu: @Math.Max(0, Days). Ngày bắt đầu và ngày kết thúc đều tính vào kỳ bảo lưu.</p>
                 <label>Lý do<textarea class="trainer-input" rows="3" maxlength="1000" @bind="_reason" required disabled="@_busy" aria-invalid="@Invalid("Reason")"></textarea>@FieldError("Reason")</label>
+                <MembershipFreezeDocumentChooser InputId="pt-freeze-document" Required="true" Disabled="@_busy" Selected="SelectDocument" />
+                @FieldError("Document")
                 <p class="trainer-muted">Chọn ca tập sau bảo lưu (mỗi ngày một ca). Không chọn thì giữ lịch tuần hiện tại.</p>
                 <PTWeeklyGrid Slots="_ownSlots" SelectedIds="_ownSelected.Values" SlotSelected="OwnSlotSelected" Disabled="_busy" />
                 <div class="trainer-row">
@@ -82,6 +86,7 @@
                     <TrainerStatus Status="@freeze.Status" />
                 </div>
                 <p class="trainer-copy">@freeze.Reason</p>
+                <FreezeDocumentLink FreezeId="freeze.Id" Document="freeze.SupportingDocument" />
                 @if (!string.IsNullOrWhiteSpace(freeze.ReviewNote)) { <p class="trainer-copy">Phản hồi Quản lý: @freeze.ReviewNote</p> }
                 @if (freeze.ReplacementTrainerId is not null)
                 {
@@ -236,6 +241,8 @@
     }
     private bool _busy, _showRequest;
     private string _reason = "";
+    private IBrowserFile? _document;
+    private void SelectDocument(IBrowserFile? file) { _document = file; _fieldErrors.Remove("Document"); }
     private string? _error;
     private Dictionary<string, string> _fieldErrors = [];
     private PTFreezeResponse? _slotsFor;
@@ -278,6 +285,8 @@
             _fieldErrors["ResumeDate"] = $"Số ngày bảo lưu phải từ {Contract.FreezeMinimumDays} đến {Contract.FreezeMaxTotalDays}.";
         if (string.IsNullOrWhiteSpace(_reason))
             _fieldErrors["Reason"] = "Vui lòng nhập lý do bảo lưu.";
+        if (_document is null)
+            _fieldErrors["Document"] = "Vui lòng đính kèm tài liệu minh chứng bảo lưu.";
         return _fieldErrors.Count == 0;
     }
 
@@ -332,11 +341,19 @@
             _error = "Xem và kiểm tra lịch sau bảo lưu trước khi gửi.";
             return;
         }
-        await Api.RequestFreezeAsync(Contract.Id, BuildRequest());
+        var file = _document!;
+        await using var stream = file.OpenReadStream(MembershipFreezeDocumentLimits.MaximumBytes);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        await Api.RequestFreezeAsync(Contract.Id, BuildRequest() with
+        {
+            Document = new(file.Name, MembershipFreezeDocumentChooser.ContentType(file)!, buffer.ToArray())
+        });
         ClearProposal();
         _hasLiveRequest = true;
         await LoadHistoryAsync();
         _reason = "";
+        _document = null;
         _showRequest = false;
         Toasts.Show("Đã gửi yêu cầu bảo lưu.");
         await Changed.InvokeAsync();

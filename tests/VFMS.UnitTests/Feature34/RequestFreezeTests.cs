@@ -40,7 +40,7 @@ public sealed class RequestFreezeTests
     private static PTFreezeRequest Rq(DateOnly? start = null, int days = 7, string? replacement = null)
     {
         var st = start ?? Start;
-        return new PTFreezeRequest(st, st.AddDays(days), "Travel", null, replacement);
+        return new PTFreezeRequest(st, st.AddDays(days), "Travel", null, replacement, null, new("evidence.pdf", "application/pdf", "%PDF-1.4\n%%EOF"u8.ToArray()));
     }
     private static void Ok(Result<PTFreezeResponse> x) { Assert.True(x.IsSuccess, x.ErrorCode); Assert.Equal(201, x.StatusCode); Assert.Equal("Pending", x.Data!.Status); }
     private static void Fail(Result<PTFreezeResponse> x, string code) { Assert.False(x.IsSuccess); Assert.Equal(code, x.ErrorCode); }

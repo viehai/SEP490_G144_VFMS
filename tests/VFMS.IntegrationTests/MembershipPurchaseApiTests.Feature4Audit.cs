@@ -147,7 +147,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var manager = Client("manager", "Manager");
         var (id, contract) = await ActivatedPTContract(member);
         using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
-            new PTFreezeRequest(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
+            PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         var session = await Disputed(member, trainer, contract.Sessions[0]);
 

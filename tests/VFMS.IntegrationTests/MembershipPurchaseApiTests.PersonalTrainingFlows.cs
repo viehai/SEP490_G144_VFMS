@@ -158,7 +158,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var member = Client("member", "Member");
         var (id, contract) = await ActivatedPTContract(member);
         var start = contract.StartDate;
-        var freeze = new PTFreezeRequest(start, start.AddDays(7), "Travel");
+        var freeze = PTFreezeTestDocument.Request(start, start.AddDays(7), "Travel");
 
         var preview = (await (await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes/preview", freeze))
             .Content.ReadFromJsonAsync<PTFreezeProposal>())!;

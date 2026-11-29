@@ -1,4 +1,5 @@
 using System.Text.Json;
+using VFMS.Application.Interfaces;
 using VFMS.Contracts.Common;
 using VFMS.Contracts.PersonalTraining;
 using VFMS.Domain.Entities;
@@ -37,6 +38,8 @@ public sealed partial class PersonalTrainingService
             // UC 4.9: the freeze policy snapshot the Manager reviews against.
             MinimumDays = p.FreezeMinimumDaysSnapshot,
             MaximumDays = p.FreezeMaxTotalDaysSnapshot,
+            SupportingDocument = f.SupportingDocumentFileName is null ? null
+                : new(f.SupportingDocumentFileName, f.SupportingDocumentContentType!, f.SupportingDocumentSize ?? 0),
             ChangeRequestType = changeType,
             ChangeRequestStatus = changeStatus,
             ChangeRequestedAt = f.ChangeRequestedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
@@ -207,6 +210,13 @@ public sealed partial class PersonalTrainingService
         {
             if (await Purchaser(actor, ct) is null)
                 return Forbidden<PTFreezeResponse>();
+            if (input.Document is not { Content.Length: > 0 } upload)
+                return Result<PTFreezeResponse>.Failure("Vui lòng đính kèm tài liệu minh chứng bảo lưu.", "PT_FREEZE_DOCUMENT_REQUIRED");
+            using var stream = new MemoryStream(upload.Content);
+            var document = await MembershipFreezeDocumentService.ReadUploadAsync(
+                new(upload.FileName, upload.ContentType, upload.Content.LongLength, stream), ct);
+            if (!document.IsSuccess)
+                return Result<PTFreezeResponse>.Failure(document.ErrorMessage!, document.ErrorCode!, document.StatusCode);
             // GBR-09: serialize with other holds on the trainer whose slots are held after the freeze, as checkout does.
             var trainerId = await repo.GetContractTrainerIdAsync(id, actor, ct);
             if (trainerId is null)
@@ -228,7 +238,11 @@ public sealed partial class PersonalTrainingService
                 PTPurchaseId = id,
                 RequestedStartDate = input.StartDate,
                 RequestedEndDate = input.ResumeDate,
-                Reason = input.Reason.Trim()
+                Reason = input.Reason.Trim(),
+                SupportingDocumentFileName = document.Data!.Document.FileName,
+                SupportingDocumentContentType = document.Data.Document.ContentType,
+                SupportingDocumentSize = document.Data.Document.Size,
+                SupportingDocumentContent = document.Data.Content
             };
             repo.Add(freeze);
             await repo.SaveChangesAsync(ct);
@@ -262,6 +276,19 @@ public sealed partial class PersonalTrainingService
             await repo.SaveChangesAsync(ct);
             return Result<PTFreezeResponse>.Success(FreezeResponse(freeze, p), 201);
         }, ct);
+
+    /// <summary>Evidence file of a freeze request: its Member, or a Manager of the trainer's gym.</summary>
+    public async Task<Result<MembershipFreezeDocumentContent>> FreezeDocument(string actor, int id, CancellationToken ct)
+    {
+        var purchase = await repo.GetContractForFreezeAsync(id, ct);
+        if (purchase is not null && purchase.MemberUserId != actor)
+            purchase = await ManagerFreeze(actor, id, ct);
+        var freeze = purchase?.PTFreezes.SingleOrDefault(x => x.Id == id);
+        if (freeze?.SupportingDocumentContent is not { } bytes)
+            return Missing<MembershipFreezeDocumentContent>();
+        return Result<MembershipFreezeDocumentContent>.Success(new(
+            new(Guid.Empty, freeze.SupportingDocumentFileName!, freeze.SupportingDocumentContentType!, bytes.LongLength), bytes));
+    }
 
     // The Manager must belong to the gym of the contract's trainer.
     private async Task<PTPurchase?> ManagerFreeze(string actor, int freezeId, CancellationToken ct)

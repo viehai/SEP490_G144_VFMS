@@ -90,6 +90,18 @@ public sealed class PersonalTrainingApiClient(HttpClient http, AuthSession sessi
         Send<PagedResponse<PTFreezeResponse>>(HttpMethod.Get, $"contracts/{contract}/freezes?page={page}");
     public Task<PTFreezeResponse> RequestFreezeAsync(int id, PTFreezeRequest request) =>
         Send<PTFreezeResponse>(HttpMethod.Post, $"contracts/{id}/freezes", request);
+    public async Task<MembershipFreezeDocumentDownload> DownloadFreezeDocumentAsync(int id, CancellationToken ct = default)
+    {
+        var token = await session.GetAccessTokenAsync()
+            ?? throw new AuthApiException("Vui lòng đăng nhập để tiếp tục.", HttpStatusCode.Unauthorized);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"api/pt/freezes/{id}/document");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await AuthApiClient.SendAsync(http, request, async (response, readCt) => new MembershipFreezeDocumentDownload(
+            await response.Content.ReadAsByteArrayAsync(readCt),
+            (response.Content.Headers.ContentDisposition?.FileNameStar ??
+                response.Content.Headers.ContentDisposition?.FileName ?? "document").Trim('"'),
+            response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream"), ct);
+    }
     public Task<PTFreezeProposal> PreviewFreezeRequestAsync(int id, PTFreezeRequest request) =>
         Send<PTFreezeProposal>(HttpMethod.Post, $"contracts/{id}/freezes/preview", request);
     public Task<PTFreezeProposal> FreezeSlotsAsync(int id) =>
