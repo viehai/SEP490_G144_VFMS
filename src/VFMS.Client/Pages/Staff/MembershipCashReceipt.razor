@@ -10,7 +10,7 @@
 
 <div class="workspace-page space-y-5">
     <PageHeader Overline="Lễ tân" Title="Đơn gói tập"
-                Description="Theo dõi đơn Gym, Yoga và PT của cơ sở. Chọn đơn chờ tiền mặt để xác nhận thu tiền.">
+                Description="Theo dõi đơn Gym, Yoga, PT và thuê tủ của cơ sở. Chọn đơn chờ tiền mặt để xác nhận thu tiền.">
         <button type="button" class="@Ui.Button min-h-[44px]" disabled="@Busy" @onclick="RefreshAsync">Làm mới</button>
     </PageHeader>
 
@@ -42,6 +42,10 @@
                 <div>
                     <h3 class="text-sm font-bold text-vfms-text">Gói trong đơn</h3>
                     <ul class="mt-2 divide-y divide-vfms-border text-sm">
+                        @if (order.IsLocker)
+                        {
+                            <li class="py-2">Thuê tủ tại cơ sở</li>
+                        }
                         @foreach (var line in order.Items.GroupBy(item => (item.Name, item.Amount)))
                         {
                             <li class="flex flex-wrap justify-between gap-2 py-2">
@@ -121,7 +125,7 @@
                         <label class="@Ui.Label" for="package-order-type">Loại gói
                             <select id="package-order-type" class="@Ui.Field min-h-[44px]" @bind="_draft.ServiceType">
                                 <option value="">Tất cả loại gói</option>
-                                <option value="GYM">Gym</option><option value="YOGA">Yoga</option><option value="PT">PT</option>
+                                <option value="GYM">Gym</option><option value="YOGA">Yoga</option><option value="PT">PT</option><option value="LOCKER">Tủ</option>
                             </select>
                         </label>
                         <label class="@Ui.Label" for="package-order-method">Phương thức thanh toán
@@ -204,7 +208,7 @@
                                 </th>
                                 <td class="min-w-24 break-words">@row.PurchaserName</td>
                                 <td class="min-w-24">
-                                    <span class="font-semibold">@(row.Items.FirstOrDefault()?.Name ?? "Gói tập")</span>
+                                    <span class="font-semibold">@(row.IsLocker ? "Thuê tủ" : row.Items.FirstOrDefault()?.Name ?? "Gói tập")</span>
                                     @if (row.Items.Count > 1)
                                     {
                                         <span class="text-xs text-vfms-text-secondary">+@(row.Items.Count - 1) gói</span>

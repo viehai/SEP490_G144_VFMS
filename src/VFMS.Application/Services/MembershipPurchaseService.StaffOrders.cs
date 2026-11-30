@@ -21,10 +21,12 @@ public sealed partial class MembershipPurchaseService
         var search = query.Search?.Trim();
         var withoutMethod = string.Equals(query.Method?.Trim(), StaffPackageOrderQuery.UnselectedMethod, StringComparison.OrdinalIgnoreCase);
         var withoutPayment = string.Equals(query.PaymentStatus?.Trim(), StaffPackageOrderQuery.UnrecordedPayment, StringComparison.OrdinalIgnoreCase);
+        var lockerOnly = string.Equals(query.ServiceType?.Trim(), StaffPackageOrderQuery.LockerService, StringComparison.OrdinalIgnoreCase);
+        ComponentType? serviceType = null;
         if (search is { Length: > 100 } || query.Page < 1 || query.PageSize is < 1 or > 100 ||
             (long)(query.Page - 1) * query.PageSize > int.MaxValue ||
             !TryOrderFilter<OrderStatus>(query.Status, out var status) ||
-            !TryOrderFilter<ComponentType>(query.ServiceType, out var serviceType) ||
+            (!lockerOnly && !TryOrderFilter<ComponentType>(query.ServiceType, out serviceType)) ||
             !TryOrderFilter<PaymentMethod>(withoutMethod ? null : query.Method, out var method) ||
             !TryOrderFilter<PaymentStatus>(withoutPayment ? null : query.PaymentStatus, out var paymentStatus))
             return InvalidOrderFilter("Bộ lọc đơn gói tập không hợp lệ.");
@@ -32,7 +34,8 @@ public sealed partial class MembershipPurchaseService
         var fromUtc = query.From is { } from && from > DateOnly.MinValue ? StartOfGymDayUtc(from) : (DateTime?)null;
         var beforeUtc = query.To is { } to && to < DateOnly.MaxValue ? StartOfGymDayUtc(to.AddDays(1)) : (DateTime?)null;
         var filter = new StaffPackageOrderFilter(string.IsNullOrEmpty(search) ? null : search, status, serviceType, method,
-            paymentStatus, withoutMethod, withoutPayment, fromUtc, beforeUtc, query.Page, query.PageSize);
+            paymentStatus, withoutMethod, withoutPayment, fromUtc, beforeUtc, query.Page, query.PageSize,
+            LockerOnly: lockerOnly);
         var orders = await repository.ListStaffOrdersAsync(staff!.GymId, filter, clock.GetUtcNow().UtcDateTime, ct);
         return Result<PagedResponse<StaffPackageOrderResponse>>.Success(orders);
     }

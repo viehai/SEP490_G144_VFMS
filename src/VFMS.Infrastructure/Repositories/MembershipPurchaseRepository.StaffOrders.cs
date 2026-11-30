@@ -27,6 +27,7 @@ public sealed partial class MembershipPurchaseRepository
                 ? pt!.Status == PTPurchaseStatus.Expired || (pt.HoldExpiresAt.HasValue
                     ? pt.HoldExpiresAt <= nowUtc : order.CreatedAt <= (counter ? counterCutoff : ptOnlineCutoff))
                 : order.CreatedAt <= (counter ? counterCutoff : onlineCutoff))
+            let isLocker = payment != null && payment.LockerRentalContractId != null
             let status = expired ? OrderStatus.Expired : order.OrderStatus
             let method = payment != null ? (PaymentMethod?)payment.PaymentMethod : counter ? PaymentMethod.Cash : (PaymentMethod?)null
             let paymentStatus = payment != null
@@ -34,11 +35,11 @@ public sealed partial class MembershipPurchaseRepository
                     ? (PaymentStatus?)PaymentStatus.Cancelled : payment.PaymentStatus
                 : isPt && counter && status != OrderStatus.Paid
                     ? status == OrderStatus.Pending ? PaymentStatus.Pending : PaymentStatus.Cancelled : (PaymentStatus?)null
-            where order.Purchaser.GymId == gymId && (order.Items.Any() || isPt) &&
-                (payment == null || payment.LockerRentalContractId == null && payment.SourcePaymentTransactionId == null)
+            where order.Purchaser.GymId == gymId && (order.Items.Any() || isPt || isLocker) &&
+                (payment == null || payment.SourcePaymentTransactionId == null)
             select new
             {
-                Order = order, Pt = pt, Payment = payment, IsPt = isPt, Status = status, Method = method, PaymentStatus = paymentStatus,
+                Order = order, Pt = pt, Payment = payment, IsPt = isPt, IsLocker = isLocker, Status = status, Method = method, PaymentStatus = paymentStatus,
                 Gym = order.Items.Any(item => item.Package.Components.Any(component => component.ComponentType == ComponentType.GYM)),
                 Yoga = order.Items.Any(item => item.Package.Components.Any(component => component.ComponentType == ComponentType.YOGA)),
                 HasPt = isPt || order.Items.Any(item => item.Package.Components.Any(component => component.ComponentType == ComponentType.PT))
@@ -59,6 +60,7 @@ public sealed partial class MembershipPurchaseRepository
             ComponentType.PT => query.Where(row => row.HasPt),
             _ => query
         };
+        if (filter.LockerOnly) query = query.Where(row => row.IsLocker);
         if (filter.WithoutMethod) query = query.Where(row => row.Method == null);
         else if (filter.Method is { } methodFilter) query = query.Where(row => row.Method == methodFilter);
         if (filter.WithoutPaymentStatus) query = query.Where(row => row.PaymentStatus == null);
@@ -74,7 +76,7 @@ public sealed partial class MembershipPurchaseRepository
             .Select(row => new
             {
                 row.Order.Id, row.Order.OrderNumber, row.Order.Purchaser.FullName, row.Order.CreatedAt,
-                row.IsPt, row.Gym, row.Yoga, row.HasPt, row.Status, row.Method, row.PaymentStatus,
+                row.IsPt, row.IsLocker, row.Gym, row.Yoga, row.HasPt, row.Status, row.Method, row.PaymentStatus,
                 HasPayment = row.Payment != null,
                 AmountDue = row.Payment != null ? (decimal?)row.Payment.AmountDue : null,
                 DiscountAmount = row.Order.VoucherRedemption != null ? row.Order.VoucherRedemption.DiscountAmount : 0m,
@@ -105,6 +107,7 @@ public sealed partial class MembershipPurchaseRepository
             if (row.Gym) services.Add(nameof(ComponentType.GYM));
             if (row.Yoga) services.Add(nameof(ComponentType.YOGA));
             if (row.HasPt) services.Add(nameof(ComponentType.PT));
+            if (row.IsLocker) services.Add(StaffPackageOrderQuery.LockerService);
 
             var deadline = row.Method == PaymentMethod.Cash
                 ? row.HoldUntil ?? row.CreatedAt.AddHours(PackageOrderTiming.CounterPaymentHours)
@@ -116,7 +119,7 @@ public sealed partial class MembershipPurchaseRepository
             return new StaffPackageOrderResponse(row.Id, row.OrderNumber, row.FullName, StaffOrderUtc(row.CreatedAt),
                 StaffOrderUtc(deadline), row.Status.ToString(), row.PaymentStatus?.ToString(), row.Method?.ToString(),
                 amountDue, row.AmountReceived, row.PaidAt is { } paidAt ? StaffOrderUtc(paidAt) : null,
-                row.InvoiceNumber, row.RefundStatus, row.IsPt, canConfirm, services, items);
+                row.InvoiceNumber, row.RefundStatus, row.IsPt, canConfirm, services, items, row.IsLocker);
         }).ToArray();
 
         return new(filter.Page, filter.PageSize, total, rows);
