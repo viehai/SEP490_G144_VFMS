@@ -23,7 +23,7 @@ public class FeatureSchemaSimplificationTests
     [InlineData(typeof(LockerZone), 10)]
     [InlineData(typeof(LockerPricingPolicy), 10)]
     [InlineData(typeof(LockerRentalContract), 25)]
-    [InlineData(typeof(LockerIncidentLog), 15)]
+    [InlineData(typeof(LockerIncidentLog), 17)]
     [InlineData(typeof(GymAnnouncement), 16)]
     [InlineData(typeof(Notification), 14)]
     [InlineData(typeof(PaymentTransaction), 29)]

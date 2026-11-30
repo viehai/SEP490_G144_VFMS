@@ -238,7 +238,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Empty(preview.SessionsNeedingSlot);
         Assert.All(preview.Sessions, s => Assert.True(s.Date >= start.AddDays(7)));
 
-        using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes", freeze);
+        using var requested = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes", freeze);
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         var created = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         await using (var scope = _app.Services.CreateAsyncScope())
@@ -290,7 +290,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(contract.Sessions.Count, after.Sessions.Count);
         Assert.All(after.Sessions, s => Assert.Equal("Scheduled", s.Status));
         Assert.False(after.FreezeUsed);
-        using var again = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes", freeze);
+        using var again = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes", freeze);
         Assert.Equal(HttpStatusCode.Created, again.StatusCode);
     }
 

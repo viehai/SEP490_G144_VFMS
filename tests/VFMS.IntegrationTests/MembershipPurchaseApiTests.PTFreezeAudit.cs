@@ -68,7 +68,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var member = Client("member", "Member");
         using var manager = Client("manager", "Manager");
         var (id, contract) = await ActivatedPTContract(member);
-        using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
+        using var requested = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes",
             PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         var freeze = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
@@ -113,7 +113,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var member = Client("member", "Member");
         using var manager = Client("manager", "Manager");
         var (id, contract) = await ActivatedPTContract(member);
-        using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
+        using var requested = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes",
             PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
         var freeze = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         var first = contract.Sessions[0];
@@ -136,7 +136,7 @@ public sealed partial class MembershipPurchaseApiTests
     {
         using var member = Client("member", "Member");
         var (id, contract) = await ActivatedPTContract(member);
-        using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
+        using var requested = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes",
             PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
         Assert.Equal(HttpStatusCode.Created, requested.StatusCode);
         var created = _clock.Now;
@@ -208,8 +208,8 @@ public sealed partial class MembershipPurchaseApiTests
         var template = (await newTrainer.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/pt2/weekly-template"))!;
         var ids = template.Where(s => s.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Thursday).Select(s => s.TemplateId).ToArray();
 
-        using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
-            PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel", null, "pt2", ids));
+        using var requested = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes",
+            PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel", null, ids));
         Assert.Equal(HttpStatusCode.Conflict, requested.StatusCode);
         var after = await ContractOf(member, id);
         Assert.Equal("buyer", after.TrainerId);
@@ -237,7 +237,7 @@ public sealed partial class MembershipPurchaseApiTests
 
         var contractPath = $"/api/pt/contracts/{checkout.ContractId}";
         var start = (await member.GetFromJsonAsync<PTContractResponse[]>(contractPath))!.Single().Sessions[0].Date;
-        using var requested = await member.PostAsJsonAsync($"{contractPath}/freezes",
+        using var requested = await member.SubmitFreezeAsync($"{contractPath}/freezes",
             PTFreezeTestDocument.Request(start, start.AddDays(7), "Travel"));
         Assert.Equal(HttpStatusCode.Created, requested.StatusCode);
         var freeze = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;

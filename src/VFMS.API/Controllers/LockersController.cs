@@ -205,10 +205,10 @@ public sealed class LockersController(ILockerService service) : ControllerBase
     public Task<IActionResult> AddZone(LockerZoneRequest request, CancellationToken ct) =>
         AsUser(actor => service.AddZone(actor, request, ct));
 
-    [HttpDelete("manager/zones/{id:int}")]
+    [HttpPost("manager/zones/{id:int}/deactivate")]
     [Authorize(Roles = "Manager")]
-    public Task<IActionResult> DeleteZone(int id, CancellationToken ct) =>
-        AsUser(actor => service.DeleteZone(actor, id, ct));
+    public Task<IActionResult> DeactivateZone(int id, CancellationToken ct) =>
+        AsUser(actor => service.DeactivateZone(actor, id, ct));
 
     [HttpPost("manager/lockers")]
     [Authorize(Roles = "Manager")]

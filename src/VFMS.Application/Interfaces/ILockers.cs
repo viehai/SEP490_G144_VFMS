@@ -31,6 +31,8 @@ public interface ILockerRepository : IAuditedRepository
     Task<Gym?> GetGymAsync(int gymId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<LockerZone>> GetZonesAsync(int gymId, CancellationToken cancellationToken = default);
     Task<LockerZone?> GetZoneAsync(int zoneId, int gymId, CancellationToken cancellationToken = default);
+    /// <summary>Names of every zone of the gym, including deactivated ones, so a name is never reused.</summary>
+    Task<IReadOnlyList<string>> GetZoneNamesAsync(int gymId, CancellationToken cancellationToken = default);
     /// <summary>MSG-48: the number is used by any locker of the gym, including deactivated ones.</summary>
     Task<bool> LockerNumberExistsAsync(int gymId, string number, CancellationToken cancellationToken = default);
 
@@ -83,6 +85,8 @@ public interface ILockerRepository : IAuditedRepository
     /// <summary>Up to 100 unverified clearances of the gym whose rental is still open (read only).</summary>
     Task<IReadOnlyList<LockerIncidentLog>> GetOpenClearancesAsync(int gymId, int take, CancellationToken cancellationToken = default);
     Task<LockerIncidentLog?> GetClearanceAsync(int id, int gymId, CancellationToken cancellationToken = default);
+    /// <summary>The latest verified clearance report of a rental (UC 5.5 Alt 2).</summary>
+    Task<LockerIncidentLog?> GetVerifiedClearanceAsync(int rentalId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Locker rental use cases (feature 5).</summary>
@@ -105,7 +109,7 @@ public interface ILockerService
     // UC 5.7 Manage Locker Catalog & Pricing
     Task<Result<LockerCatalog>> Catalog(string actor, CancellationToken ct);
     Task<Result<LockerCatalogZone>> AddZone(string actor, LockerZoneRequest input, CancellationToken ct);
-    Task<Result<int>> DeleteZone(string actor, int zoneId, CancellationToken ct);
+    Task<Result<int>> DeactivateZone(string actor, int zoneId, CancellationToken ct);
     Task<Result<LockerSlot>> AddLocker(string actor, LockerCreateRequest input, CancellationToken ct);
     Task<Result<LockerSlot>> DeactivateLocker(string actor, int lockerId, CancellationToken ct);
     Task<Result<LockerRulesView>> SaveRules(string actor, LockerRulesRequest input, CancellationToken ct);
@@ -136,6 +140,8 @@ public interface ILockerService
 
     /// <summary>Background job (LockerWorker): holds, pickup deadlines, reminders and overdue notices.</summary>
     Task Expire(CancellationToken ct);
+    /// <summary>Daily job: 7-day renewal reminders and day-5 overdue notices (GBR-20).</summary>
+    Task RunDailyNotices(CancellationToken ct);
 }
 
 /// <summary>Applies a SePay transfer to a Locker order; null when the order is not a Locker order.</summary>

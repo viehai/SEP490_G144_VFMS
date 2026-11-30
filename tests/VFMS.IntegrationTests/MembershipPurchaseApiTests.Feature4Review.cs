@@ -21,7 +21,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var trainer = Client("buyer", "PT");
         var (id, contract) = await ActivatedPTContract(member);
         var first = contract.Sessions[0];
-        using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
+        using var requested = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes",
             PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         // UC 4.9: the request carries the contract's freeze policy for the Manager.

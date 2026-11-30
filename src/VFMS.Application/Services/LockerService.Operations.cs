@@ -59,18 +59,33 @@ public sealed partial class LockerService
                 rental.CancelledAt = now;
                 rental.CollectBy = null;
                 await ReleaseLocker(rental, now, ct);
-                // GBR-102: the payment becomes an Unapplied Transaction that the front desk resolves.
-                repo.RequestRefund(charge, "KeyNotCollected", now);
-                Audit(null, rental, "LockerHandoverExpired:UnappliedTransaction", now);
+                // GBR-102: no refund is made by the system; the front desk resolves the paid amount.
+                Notify(rental, "Đã hủy thuê tủ do chưa nhận chìa", FormattableString.Invariant(
+                    $"Hợp đồng {rental.ContractNumber} đã bị hủy vì chưa nhận chìa trong 48 giờ. Khoản {charge.AmountDue:N0} VND đã thanh toán, vui lòng liên hệ lễ tân."), now);
+                Audit(null, rental, "LockerHandoverExpired:FrontDeskReview", now);
             }
 
-            // GBR-20: one in-app reminder 7 days before expiry and one overdue notice on overdue day 5.
+            await repo.SaveChangesAsync(ct);
+            return Result<bool>.Success(true);
+        }, ct);
+        if (!result.IsSuccess)
+            throw new InvalidOperationException(result.ErrorCode);
+    }
+
+    // GBR-20: runs once a day (LockerWorker). Each notice is sent once per contract (ReminderSentAt / FinalNoticeAt).
+    public async Task RunDailyNotices(CancellationToken ct)
+    {
+        var now = Now.UtcDateTime;
+        var result = await Write(async () =>
+        {
+            // One in-app reminder 7 days before expiry.
             foreach (var rental in await repo.GetDueRemindersAsync(now, 100, ct))
             {
                 rental.ReminderSentAt = now;
                 Notify(rental, "Tủ sắp hết hạn", FormattableString.Invariant(
                     $"Tủ {rental.Locker.LockerNumber} hết hạn vào {Local(RentalExpiry(rental).AddDays(-1)):dd/MM/yyyy}. Hãy gia hạn để tiếp tục sử dụng."), now);
             }
+            // One overdue notice on overdue day 5.
             foreach (var rental in await repo.GetDueOverdueNoticesAsync(now, 100, ct))
             {
                 rental.FinalNoticeAt = now;
@@ -98,7 +113,7 @@ public sealed partial class LockerService
             var now = Now.UtcDateTime;
             if (rental.ReturnedAt is not null || Status(rental, now) != "Overdue" || now < ClearanceAt(rental))
                 return Conflict<int>(Type(rental) == RentalType.Daily
-                    ? "Chỉ xử lý thuê ngày từ giờ mở cửa của ngày hôm sau."
+                    ? "Chỉ xử lý thuê ngày sau 24 giờ kể từ giờ đóng cửa."
                     : "Chỉ xử lý thuê tháng sau khi hết đủ 7 ngày quá hạn.");
             if (request.Inventory is null || request.Inventory.Length > 100 ||
                 request.NoBelongings != (request.Inventory.Length == 0) ||
@@ -247,8 +262,13 @@ public sealed partial class LockerService
             if (amount != rental.OutstandingAmount)
                 return Conflict<LockerRentalView>(FormattableString.Invariant(
                     $"Số tiền thu phải đúng {rental.OutstandingAmount:N0} VND."));
+            var incident = await repo.GetVerifiedClearanceAsync(id, ct);
+            if (incident is null)
+                return Conflict<LockerRentalView>("Chưa có biên bản dọn tủ để trả đồ.");
+            incident.BelongingsReleasedAt = now;
+            incident.BelongingsReleasedByUserId = actor;
             rental.OutstandingPaidAt = now;
-            Audit(actor, rental, "LockerOutstandingCollected", now);
+            Audit(actor, rental, "LockerOutstandingCollected:BelongingsReleased", now);
             Notify(rental, "Đã thu phí tủ", "Khoản phí tủ quá hạn đã được thanh toán tại quầy.", now);
             await repo.SaveChangesAsync(ct);
             return Result<LockerRentalView>.Success(View(rental, now));

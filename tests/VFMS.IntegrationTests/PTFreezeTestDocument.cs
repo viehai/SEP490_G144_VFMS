@@ -8,6 +8,6 @@ internal static class PTFreezeTestDocument
     public static readonly PTFreezeDocumentUpload Pdf = new("evidence.pdf", "application/pdf", "%PDF-1.4\n%%EOF"u8.ToArray());
 
     public static PTFreezeRequest Request(DateOnly start, DateOnly resume, string reason, PTEarlyResumeMove[]? moves = null,
-        string? replacementTrainerId = null, int[]? replacementTemplateIds = null, PTFreezeDocumentUpload? document = null) =>
-        new(start, resume, reason, moves, replacementTrainerId, replacementTemplateIds, document ?? Pdf);
+        int[]? replacementTemplateIds = null, PTFreezeDocumentUpload? document = null) =>
+        new(start, resume, reason, moves, replacementTemplateIds, document ?? Pdf);
 }

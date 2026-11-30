@@ -101,15 +101,9 @@ public sealed partial class LockerService(ILockerRepository repo, TimeProvider c
         return until < expiry ? 0 : LocalDate(until).DayNumber - LocalDate(expiry).DayNumber + 1;
     }
 
-    // GBR-20: monthly after the 7-day grace period; Daily from opening time on the day after the rental day.
-    private static DateTime ClearanceAt(LockerRentalContract rental)
-    {
-        if (Type(rental) != RentalType.Daily)
-            return RentalExpiry(rental).AddDays(7);
-        var gym = rental.Locker.LockerZone.Gym;
-        return LocalDate(RentalExpiry(rental)).AddDays(1)
-            .ToDateTime(gym.OpenTime ?? TimeOnly.MinValue, DateTimeKind.Utc).Subtract(LocalOffset);
-    }
+    // GBR-20: monthly after the 7-day grace period; Daily 24 hours after its closing time.
+    private static DateTime ClearanceAt(LockerRentalContract rental) =>
+        Type(rental) == RentalType.Daily ? RentalExpiry(rental).AddHours(24) : RentalExpiry(rental).AddDays(7);
 
     private static decimal OverdueFees(LockerRentalContract rental, DateTime now) =>
         Type(rental) == RentalType.Daily ? 0 :

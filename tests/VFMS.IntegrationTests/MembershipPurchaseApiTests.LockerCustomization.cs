@@ -11,47 +11,82 @@ namespace VFMS.IntegrationTests;
 public sealed partial class MembershipPurchaseApiTests
 {
     [Fact]
-    public async Task LockerEmptyZoneCanBeDeletedAndNonEmptyZonesStayProtected()
+    public async Task LockerZoneIsCreatedWithFloorAndAutoNamedLockers()
     {
         await PrepareLocker();
         using var manager = Client("manager", "Manager");
         using var staff = Client("staff", "Staff");
-        var zone = await (await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { })).Content.ReadFromJsonAsync<JsonElement>();
-        var id = zone.GetProperty("id").GetInt32();
-        using var forbidden = await staff.DeleteAsync($"/api/lockers/manager/zones/{id}");
+        using var forbidden = await staff.PostAsJsonAsync("/api/lockers/manager/zones", new { floor = 2, lockerCount = 3 });
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
-        using var deleted = await manager.DeleteAsync($"/api/lockers/manager/zones/{id}");
-        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
-        var catalog = await manager.GetFromJsonAsync<JsonElement>("/api/lockers/manager/catalog");
-        Assert.DoesNotContain(catalog.GetProperty("zones").EnumerateArray(), z => z.GetProperty("id").GetInt32() == id);
-        await using (var scope = _app.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            Assert.True((await db.LockerZones.IgnoreQueryFilters().SingleAsync(z => z.Id == id)).IsDeleted);
-        }
-        using var missing = await manager.DeleteAsync($"/api/lockers/manager/zones/{id}");
-        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
-        var occupiedZone = catalog.GetProperty("zones")[0].GetProperty("id").GetInt32();
-        using var blocked = await manager.DeleteAsync($"/api/lockers/manager/zones/{occupiedZone}");
-        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        using var invalid = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { floor = 2, lockerCount = 0 });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        using var created = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { floor = 2, lockerCount = 3 });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var zone = await created.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("B", zone.GetProperty("name").GetString());
+        Assert.Equal(2, zone.GetProperty("floor").GetInt32());
+        Assert.Equal(new[] { "B01", "B02", "B03" },
+            zone.GetProperty("lockers").EnumerateArray().Select(l => l.GetProperty("number").GetString()).ToArray());
+
+        using var added = await manager.PostAsJsonAsync("/api/lockers/manager/lockers", new { zoneId = zone.GetProperty("id").GetInt32() });
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        Assert.Equal("B04", (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("number").GetString());
     }
 
     [Fact]
-    public async Task LockerZoneWithOnlyInactiveLockersCannotBeDeleted()
+    public async Task LockerZoneIsDeactivatedButNeverDeletedAndOnlyWhenNoLockerIsHeld()
     {
-        var (lockerId, _) = await PrepareLocker();
+        var (lockerId, policyId) = await PrepareLocker();
+        using var manager = Client("manager", "Manager");
+        using var staff = Client("staff", "Staff");
+        using var member = Client("member", "Member");
+
+        // A zone with a live hold cannot be deactivated (MSG-47 rules apply to the whole zone).
+        await CreateOnlineLockerCheckout(member, new { lockerId, policyId });
+        var catalog = await manager.GetFromJsonAsync<JsonElement>("/api/lockers/manager/catalog");
+        var heldZone = catalog.GetProperty("zones")[0].GetProperty("id").GetInt32();
+        using var forbidden = await staff.PostAsync($"/api/lockers/manager/zones/{heldZone}/deactivate", null);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var blocked = await manager.PostAsync($"/api/lockers/manager/zones/{heldZone}/deactivate", null);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Contains("LOCKER_ZONE_HELD", await blocked.Content.ReadAsStringAsync());
+
+        // An empty zone can be deactivated: it leaves the catalog, its lockers become Inactive, and it is not deleted.
+        using var created = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { floor = 3, lockerCount = 2 });
+        var zoneId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        using var deactivated = await manager.PostAsync($"/api/lockers/manager/zones/{zoneId}/deactivate", null);
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        catalog = await manager.GetFromJsonAsync<JsonElement>("/api/lockers/manager/catalog");
+        Assert.DoesNotContain(catalog.GetProperty("zones").EnumerateArray(), z => z.GetProperty("id").GetInt32() == zoneId);
         await using (var scope = _app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            (await db.Lockers.SingleAsync(l => l.Id == lockerId)).LockerStatus = VFMS.Domain.Enums.LockerStatus.Inactive;
+            Assert.True((await db.LockerZones.IgnoreQueryFilters().SingleAsync(z => z.Id == zoneId)).IsDeleted);
+            Assert.All(await db.Lockers.Where(l => l.LockerZoneId == zoneId).ToListAsync(),
+                l => Assert.Equal(VFMS.Domain.Enums.LockerStatus.Inactive, l.LockerStatus));
+        }
+        using var missing = await manager.PostAsync($"/api/lockers/manager/zones/{zoneId}/deactivate", null);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task LockerZoneNamesAreAutomaticAfterZ()
+    {
+        await PrepareLocker();
+        using var manager = Client("manager", "Manager");
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            var gym = await db.Gyms.SingleAsync(g => g.GymName == "VFMS");
+            db.LockerZones.AddRange(Enumerable.Range('B', 25).Select(c => new LockerZone { GymId = gym.Id, ZoneName = ((char)c).ToString() }));
             await db.SaveChangesAsync();
         }
-        using var manager = Client("manager", "Manager");
-        var catalog = await manager.GetFromJsonAsync<JsonElement>("/api/lockers/manager/catalog");
-        var zone = catalog.GetProperty("zones")[0];
-        Assert.Empty(zone.GetProperty("lockers").EnumerateArray());
-        using var blocked = await manager.DeleteAsync($"/api/lockers/manager/zones/{zone.GetProperty("id").GetInt32()}");
-        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        using var next = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { floor = 1, lockerCount = 1 });
+        Assert.Equal(HttpStatusCode.Created, next.StatusCode);
+        var zone = await next.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("AA", zone.GetProperty("name").GetString());
+        Assert.Equal("AA01", zone.GetProperty("lockers")[0].GetProperty("number").GetString());
     }
 
     [Fact]
@@ -104,28 +139,6 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(5, rental.GetProperty("termMonths").GetInt32());
         Assert.Equal(DateOnly.FromDateTime(firstExpiry.AddHours(7)).AddMonths(5), DateOnly.FromDateTime(rental.GetProperty("expiresAt").GetDateTime().AddHours(7)));
         Assert.Equal(100_000, rental.GetProperty("keyDeposit").GetDecimal());
-    }
-
-    [Fact]
-    public async Task LockerZoneNamesAreAutomaticAndIgnoreLegacyNameAndFloor()
-    {
-        await PrepareLocker();
-        using var manager = Client("manager", "Manager");
-        using var first = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { name = "Tên tự nhập", floor = 77 });
-        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
-        var zone = await first.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("B", zone.GetProperty("name").GetString());
-        Assert.Equal(0, zone.GetProperty("floor").GetInt32());
-        await using (var scope = _app.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            var gym = await db.Gyms.SingleAsync(g => g.GymName == "VFMS");
-            db.LockerZones.AddRange(Enumerable.Range('C', 24).Select(c => new LockerZone { GymId = gym.Id, ZoneName = ((char)c).ToString() }));
-            await db.SaveChangesAsync();
-        }
-        using var next = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { });
-        Assert.Equal(HttpStatusCode.Created, next.StatusCode);
-        Assert.Equal("AA", (await next.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("name").GetString());
     }
 
     [Theory]

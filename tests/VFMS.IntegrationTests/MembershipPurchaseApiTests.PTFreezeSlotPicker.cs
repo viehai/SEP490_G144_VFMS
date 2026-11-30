@@ -16,9 +16,9 @@ public sealed partial class MembershipPurchaseApiTests
     {
         using var member = Client("member", "Member");
         var (id, contract) = await ActivatedPTContract(member);
-        using var created = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
+        using var created = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes",
             PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var freeze = (await created.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         var held = (await member.GetFromJsonAsync<PTFreezeProposal>($"/api/pt/freezes/{freeze.Id}/slots"))!;
         var selected = held.Sessions[0];
@@ -55,7 +55,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var previewResponse = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes/preview", request);
         var preview = (await previewResponse.Content.ReadFromJsonAsync<PTFreezeProposal>())!;
         var planned = preview.Sessions[0];
-        using var created = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes", request with
+        using var created = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes", request with
         {
             Moves = [new(planned.OriginalSessionId, planned.Date, new(9, 0))]
         });
@@ -91,24 +91,12 @@ public sealed partial class MembershipPurchaseApiTests
     [Theory]
     [InlineData("/preview")]
     [InlineData("")]
-    public async Task PTFreezeSlotPickerRejectsLegacyTrainerReplacementRequestsAndStillAllowsNormalFreeze(string suffix)
+    public async Task PTFreezeSlotPickerAllowsNormalFreezeWithoutTrainerReplacement(string suffix)
     {
         using var member = Client("member", "Member");
         var (id, contract) = await ActivatedPTContract(member);
-        var templateIds = await AddFreezeReplacementTrainer();
         var request = PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel");
-        using var rejected = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes{suffix}", request with
-        {
-            ReplacementTrainerId = "pt2", ReplacementTemplateIds = templateIds
-        });
-        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
-        await using (var scope = _app.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            Assert.Empty(await db.PTFreezes.ToListAsync());
-            Assert.False(await db.PTSessions.AnyAsync(s => s.PTPurchaseId == id && s.PTUserId != "buyer"));
-        }
-        using var normal = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes", request);
+        using var normal = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes", request);
         Assert.True(normal.StatusCode == HttpStatusCode.Created, await normal.Content.ReadAsStringAsync());
     }
 
@@ -119,9 +107,9 @@ public sealed partial class MembershipPurchaseApiTests
         using var manager = Client("manager", "Manager");
         var (id, contract) = await ActivatedPTContract(member);
         await AddFreezeReplacementTrainer();
-        using var created = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
+        using var created = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes",
             PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var freeze = (await created.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         await using (var scope = _app.Services.CreateAsyncScope())
         {

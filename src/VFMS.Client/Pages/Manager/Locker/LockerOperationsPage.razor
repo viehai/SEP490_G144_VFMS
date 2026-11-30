@@ -39,11 +39,11 @@
             <div class="overflow-x-auto">
                 <table class="workspace-table w-full text-left text-sm">
                     <caption class="sr-only">Hợp đồng tủ của cơ sở</caption>
-                    <thead><tr><th>Tủ</th><th>Hội viên</th><th>Trạng thái</th><th>Quá hạn</th><th>Phí quá hạn</th><th>Thao tác</th></tr></thead>
+                    <thead><tr><th>Tủ</th><th>Hội viên</th><th>Loại thuê</th><th>Trạng thái</th><th>Quá hạn</th><th>Phí quá hạn</th><th>Thao tác</th></tr></thead>
                     <tbody>
                         @foreach (var item in _items.Skip((_page - 1) * PageSize).Take(PageSize))
                         {
-                            <tr @key="item.Rental.Id"><td>@item.Rental.Locker.Number</td><td>@item.MemberName<span class="block text-xs text-vfms-text-secondary">@item.Phone</span></td><td>@LockerText.Contract(item.Rental.Status)</td><td>@item.Rental.OverdueDays ngày</td><td>@OperationsText.Money(item.Rental.OverdueFees)</td><td><a class="@Ui.Button" href="@DetailsUrl(item.Rental.Id)">Xem chi tiết</a></td></tr>
+                            <tr @key="item.Rental.Id"><td>@item.Rental.Locker.Number</td><td>@item.MemberName<span class="block text-xs text-vfms-text-secondary">@item.Phone</span></td><td>@(item.Rental.Type == "Daily" ? "Theo ngày" : $"{item.Rental.TermMonths} tháng")</td><td>@LockerText.Contract(item.Rental.Status)</td><td>@item.Rental.OverdueDays ngày</td><td>@OperationsText.Money(item.Rental.OverdueFees)</td><td><a class="@Ui.Button" href="@DetailsUrl(item.Rental.Id)">Xem chi tiết</a></td></tr>
                         }
                     </tbody>
                 </table>

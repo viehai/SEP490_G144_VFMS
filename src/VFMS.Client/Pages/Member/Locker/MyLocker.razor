@@ -39,7 +39,7 @@
         @if (_rental is not { } rental)
         {
             <div class="@Ui.Card space-y-3">
-                <p role="status" class="text-sm">Không có tủ nào đang thuê.</p>
+                <p role="status" class="text-sm">Bạn chưa có tủ đang thuê.</p>
                 @if (_outstanding <= 0)
                 {
                     <a href="/my-locker/rent" class="@Ui.PrimaryButton inline-block">Thuê tủ</a>

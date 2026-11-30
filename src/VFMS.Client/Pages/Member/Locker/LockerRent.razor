@@ -46,6 +46,7 @@
 
         <div class="@Ui.Card space-y-3">
             <h2 class="text-sm font-bold">2. Chọn tủ</h2>
+            <p role="status" class="text-sm">@AvailabilitySummary()</p>
             <LockerGrid Slots="_grid" SelectedId="_lockerId" Selectable="s => s.Status == AvailableStatus && !_busy" OnSelect="s => _lockerId = s.Id" />
         </div>
 
@@ -68,6 +69,19 @@
     private readonly CancellationTokenSource _lifetime = new();
     private LockerPolicy[] _policies = [];
     private LockerSlot[] _grid = [];
+
+    // Tells the member why a locker cannot be picked: only "Available" lockers are selectable.
+    private string AvailabilitySummary()
+    {
+        var available = _grid.Count(s => s.Status == AvailableStatus);
+        if (available > 0) return $"Còn trống {available}/{_grid.Length} tủ. Chỉ chọn được tủ còn trống.";
+        var counts = _grid.GroupBy(s => s.Status).ToDictionary(g => g.Key, g => g.Count());
+        string Part(string status, string label) => counts.TryGetValue(status, out var n) && n > 0 ? $"{label}: {n}" : null!;
+        var parts = new[] { Part("Occupied", "đang thuê"), Part("Reserved", "đang giữ chỗ"), Part("Overdue", "quá hạn"), Part("Maintenance", "bảo trì") }
+            .Where(p => p is not null);
+        return _grid.Length == 0 ? "Chưa có tủ nào trong phòng tập."
+            : "Hiện chưa có tủ trống" + (parts.Any() ? " (" + string.Join(", ", parts) + ")." : ".");
+    }
     private int _policyId;
     private int? _lockerId;
     private string? _rules;

@@ -34,7 +34,7 @@ public sealed partial class LockerService
         if (string.IsNullOrWhiteSpace(rules)) rules = LockerRuleDefaults.Text;
         return Result<LockerCatalog>.Success(new(zones.Select(z => new LockerCatalogZone(z.Id, z.ZoneName, z.FloorNumber,
             z.Lockers.Where(l => l.LockerStatus != LockerStatus.Inactive).OrderBy(l => l.LockerNumber).Select(l => new LockerSlot(l.Id, l.LockerNumber, z.ZoneName, z.FloorNumber,
-                replacements.Contains(l.Id) ? "Reserved" : SlotStatus(l, byLocker[l.Id].FirstOrDefault(), now))).ToArray(), z.Lockers.Count == 0)).ToArray(),
+                replacements.Contains(l.Id) ? "Reserved" : SlotStatus(l, byLocker[l.Id].FirstOrDefault(), now))).ToArray())).ToArray(),
             prices, rules));
     }
 
@@ -44,31 +44,48 @@ public sealed partial class LockerService
             var manager = await Actor(actor, UserRole.Manager, ct);
             if (manager is null)
                 return Forbidden<LockerCatalogZone>();
-            var used = (await repo.GetZonesAsync(manager.GymId, ct))
-                .Select(z => z.ZoneName.Trim().Replace("Khu ", "", StringComparison.OrdinalIgnoreCase))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (input.Floor is < -5 or > 50 || input.LockerCount is < 1 or > 100)
+                return Invalid<LockerCatalogZone>("Tầng phải từ -5 đến 50 và số tủ trong khu từ 1 đến 100.");
+            var used = (await repo.GetZoneNamesAsync(manager.GymId, ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var index = 1;
             string name;
             do { name = ZoneLetters(index++); } while (used.Contains(name));
-            var zone = new LockerZone { GymId = manager.GymId, ZoneName = name, FloorNumber = 0 };
+            var zone = new LockerZone { GymId = manager.GymId, ZoneName = name, FloorNumber = input.Floor, TotalLockers = input.LockerCount };
+            for (var i = 1; i <= input.LockerCount; i++)
+            {
+                // MSG-48: a generated number must not clash with any locker of the gym.
+                var number = $"{name}{i:D2}";
+                if (await repo.LockerNumberExistsAsync(manager.GymId, number, ct))
+                    return Result<LockerCatalogZone>.Failure($"Số tủ {number} đã tồn tại.", "LOCKER_NUMBER_DUPLICATE", 409);
+                zone.Lockers.Add(new Locker { LockerZone = zone, LockerNumber = number, LockerStatus = LockerStatus.Available });
+            }
             repo.Add(zone);
             await repo.SaveChangesAsync(ct);
-            AuditCatalog(actor, nameof(LockerZone), zone.Id, $"LockerZoneAdded:{name}", Now.UtcDateTime);
+            AuditCatalog(actor, nameof(LockerZone), zone.Id, $"LockerZoneAdded:{name}:{input.LockerCount}", Now.UtcDateTime);
             await repo.SaveChangesAsync(ct);
-            return Result<LockerCatalogZone>.Success(new(zone.Id, zone.ZoneName, zone.FloorNumber, [], true), 201);
+            return Result<LockerCatalogZone>.Success(new(zone.Id, zone.ZoneName, zone.FloorNumber,
+                zone.Lockers.Select(l => Slot(l, "Available")).ToArray()), 201);
         }, ct);
 
-    public Task<Result<int>> DeleteZone(string actor, int zoneId, CancellationToken ct) =>
+    // UC 5.2 Step 3.3: a zone is never deleted; it is deactivated only when none of its lockers is rented or held.
+    public Task<Result<int>> DeactivateZone(string actor, int zoneId, CancellationToken ct) =>
         Write(async () =>
         {
             var manager = await Actor(actor, UserRole.Manager, ct);
             if (manager is null) return Forbidden<int>();
             var zone = await repo.GetZoneAsync(zoneId, manager.GymId, ct);
             if (zone is null) return Missing<int>();
-            if (zone.Lockers.Count != 0)
-                return Result<int>.Failure("Chỉ xóa được khu chưa có tủ. Khu còn tủ đang dùng hoặc đã ngừng dùng phải được giữ lại.", "LOCKER_ZONE_NOT_EMPTY", 409);
+            var now = Now.UtcDateTime;
+            foreach (var locker in zone.Lockers)
+            {
+                if (await repo.HasAllocationAsync(now, locker.Id, null, null, ct))
+                    return Result<int>.Failure($"Khu {zone.ZoneName} còn tủ đang được thuê hoặc giữ chỗ, chưa thể ngừng dùng.", "LOCKER_ZONE_HELD", 409);
+            }
+            foreach (var locker in zone.Lockers)
+                locker.LockerStatus = LockerStatus.Inactive;
+            zone.TotalLockers = 0;
             zone.IsDeleted = true;
-            AuditCatalog(actor, nameof(LockerZone), zone.Id, $"LockerZoneDeleted:{zone.ZoneName}", Now.UtcDateTime);
+            AuditCatalog(actor, nameof(LockerZone), zone.Id, $"LockerZoneDeactivated:{zone.ZoneName}", now);
             await repo.SaveChangesAsync(ct);
             return Result<int>.Success(zone.Id);
         }, ct);
@@ -91,15 +108,13 @@ public sealed partial class LockerService
             var manager = await Actor(actor, UserRole.Manager, ct);
             if (manager is null)
                 return Forbidden<LockerSlot>();
-            var number = input.Number?.Trim();
-            if (string.IsNullOrEmpty(number) || number.Length > 20)
-                return Invalid<LockerSlot>("Số tủ là bắt buộc và tối đa 20 ký tự.");
             var zone = await repo.GetZoneAsync(input.ZoneId, manager.GymId, ct);
             if (zone is null)
                 return Missing<LockerSlot>();
-            // MSG-48: the number is unique within the gym.
-            if (await repo.LockerNumberExistsAsync(manager.GymId, number, ct))
-                return Result<LockerSlot>.Failure($"Số tủ {number} đã tồn tại.", "LOCKER_NUMBER_DUPLICATE", 409);
+            // The next number follows the zone's existing count; MSG-48: skip any number that is already used in the gym.
+            var next = zone.Lockers.Count + 1;
+            string number;
+            do { number = $"{zone.ZoneName}{next++:D2}"; } while (await repo.LockerNumberExistsAsync(manager.GymId, number, ct));
             var locker = new Locker { LockerZone = zone, LockerNumber = number, LockerStatus = LockerStatus.Available };
             zone.TotalLockers++;
             repo.Add(locker);

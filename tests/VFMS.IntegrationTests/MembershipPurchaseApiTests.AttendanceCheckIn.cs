@@ -160,7 +160,7 @@ public sealed partial class MembershipPurchaseApiTests
             });
             await db.SaveChangesAsync();
         }
-        Assert.True((await ContractOf(member, contract.Id)).Sessions.Single(s => s.Id == session.Id).CompletedByCheckIn);
+        Assert.Equal("Completed", (await ContractOf(member, contract.Id)).Sessions.Single(s => s.Id == session.Id).Status);
 
         // GBR-103: only a check-in 'Present' and no PT record, so the report gives a make-up unit, not a dispute.
         _clock.Now = LocalTime(session.Date, session.EndTime).AddMinutes(5);

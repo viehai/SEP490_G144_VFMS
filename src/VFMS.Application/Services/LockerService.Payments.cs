@@ -263,8 +263,8 @@ public sealed partial class LockerService
                 // Cash taken together with the key handover: the key is already in the Member's hand, so there is nothing to collect.
                 if (!keyHandedOver)
                     Notify(rental, "Đã thanh toán thuê tủ", rental.CollectBy is { } deadline
-                        ? FormattableString.Invariant($"Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
-                        : $"Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa.", now.UtcDateTime);
+                        ? FormattableString.Invariant($"Hóa đơn #{charge.Invoice?.InvoiceNumber}. Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
+                        : FormattableString.Invariant($"Hóa đơn #{charge.Invoice?.InvoiceNumber}. Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa."), now.UtcDateTime);
                 break;
             case LockerPaymentPurpose.Renewal:
                 var previousExpiry = RentalExpiry(rental);
@@ -295,13 +295,6 @@ public sealed partial class LockerService
     {
         "CASH" => PaymentMethod.Cash,
         "VIETQR" => PaymentMethod.VietQR,
-        _ => null
-    };
-
-    private static PaymentMethod? ParseRefund(string? method) => method?.Trim().ToUpperInvariant() switch
-    {
-        "CASH" => PaymentMethod.Cash,
-        "BANKTRANSFER" => PaymentMethod.BankTransfer,
         _ => null
     };
 

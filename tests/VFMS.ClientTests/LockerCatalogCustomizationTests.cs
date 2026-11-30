@@ -81,18 +81,17 @@ public sealed partial class LockerClientTests
         });
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task LockerCatalogOnlyOffersZoneDeletionWhenServerConfirmsItIsEmpty(bool canDelete)
+    [Fact]
+    public async Task LockerCatalogOffersZoneDeactivationButNeverDeletion()
     {
-        var catalog = new LockerCatalog([new(1, "C", 0, [], canDelete)], [], "");
+        var catalog = new LockerCatalog([new(1, "C", 0, [])], [], "");
         await using var provider = new ServiceCollection().AddLogging().AddSingleton(Client(HttpStatusCode.OK, catalog))
             .AddSingleton<ToastService>().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         var html = WebUtility.HtmlDecode(await renderer.Dispatcher.InvokeAsync(async () =>
             (await renderer.RenderComponentAsync<LockerCatalogPage>()).ToHtmlString()));
-        Assert.Equal(canDelete, html.Contains("Xóa khu", StringComparison.Ordinal));
+        Assert.Contains("Ngừng dùng khu", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Xóa khu", html, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -166,12 +165,12 @@ public sealed partial class LockerClientTests
         var html = await renderer.Dispatcher.InvokeAsync(async () =>
             (await renderer.RenderComponentAsync<LockerCatalogPage>()).ToHtmlString());
         html = WebUtility.HtmlDecode(html);
-        Assert.Contains("Thêm khu tự động", html);
+        Assert.Contains("Thêm khu", html);
         Assert.Contains("Khu thêm tủ", html);
         Assert.Contains("Sơ đồ Khu A", html);
         Assert.Contains("A02", html);
         Assert.DoesNotContain("B01", html);
-        Assert.DoesNotContain("Tầng", html);
+        Assert.Contains("Số tủ trong khu", html);
         Assert.Contains("/manager/locker-pricing", html);
         Assert.Contains("locker-rules", html);
         ExportDemo("catalog", html);

@@ -166,6 +166,13 @@ public sealed partial class MembershipPurchaseApiTests
         }
         var grid = await member.GetFromJsonAsync<JsonElement>("/api/lockers");
         Assert.Equal("Available", Assert.Single(grid.EnumerateArray()).GetProperty("status").GetString());
+        if (!latePayment)
+        {
+            // Key not collected: the system makes no refund and creates no refund queue entry; the front desk settles it.
+            Assert.Empty((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
+            Assert.Empty((await member.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/mine")).EnumerateArray());
+            return;
+        }
         var pending = Assert.Single((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
         Assert.Equal(amount, pending.GetProperty("amount").GetDecimal());
         var automatic = Assert.Single((await member.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/mine")).EnumerateArray());
@@ -575,6 +582,13 @@ public sealed partial class MembershipPurchaseApiTests
             await using var scope = _app.Services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<ILockerService>().Expire(CancellationToken.None);
         }
+
+        // Daily notices run as their own job (LockerWorker runs it once per local day).
+        async Task RunDailyJob()
+        {
+            await using var scope = _app.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ILockerService>().RunDailyNotices(CancellationToken.None);
+        }
         async Task<int> Notices(string title)
         {
             await using var scope = _app.Services.CreateAsyncScope();
@@ -582,19 +596,19 @@ public sealed partial class MembershipPurchaseApiTests
         }
 
         _clock.Now = expiry.AddDays(-7).AddMinutes(-1);
-        await RunJob();
+        await RunDailyJob();
         Assert.Equal(0, await Notices("Tủ sắp hết hạn"));
         _clock.Now = expiry.AddDays(-7).AddMinutes(1);
-        await RunJob();
-        await RunJob();
+        await RunDailyJob();
+        await RunDailyJob();
         Assert.Equal(1, await Notices("Tủ sắp hết hạn"));
 
         _clock.Now = expiry.AddDays(4).AddMinutes(-1);
-        await RunJob();
+        await RunDailyJob();
         Assert.Equal(0, await Notices("Thông báo quá hạn thuê tủ"));
         _clock.Now = expiry.AddDays(4).AddMinutes(1);
-        await RunJob();
-        await RunJob();
+        await RunDailyJob();
+        await RunDailyJob();
         Assert.Equal(1, await Notices("Thông báo quá hạn thuê tủ"));
         var rental = await member.GetFromJsonAsync<JsonElement>("/api/lockers/my-rental");
         Assert.NotEqual(JsonValueKind.Null, rental.GetProperty("reminderSentAt").ValueKind);
@@ -648,7 +662,7 @@ public sealed partial class MembershipPurchaseApiTests
         _clock.Now = closing.AddMinutes(1);
         using var early = await staff.PostAsJsonAsync($"{path}/clearance", inventory);
         Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
-        _clock.Now = nextOpening;
+        _clock.Now = closing.AddHours(24).AddMinutes(1);   // Daily: cleared 24 hours after closing (UC 5.5)
         using var requested = await staff.PostAsJsonAsync($"{path}/clearance", inventory);
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         using var verified = await manager.PostAsync($"/api/lockers/manager/clearances/{await requested.Content.ReadFromJsonAsync<int>()}/verify", null);
@@ -667,19 +681,18 @@ public sealed partial class MembershipPurchaseApiTests
         using var manager = Client("manager", "Manager");
         using var staff = Client("staff", "Staff");
         using var member = Client("member", "Member");
-        using var forbidden = await staff.PostAsJsonAsync("/api/lockers/manager/zones", new { name = "B", floor = 2 });
+        using var forbidden = await staff.PostAsJsonAsync("/api/lockers/manager/zones", new { floor = 2, lockerCount = 1 });
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
 
-        using var zoneResponse = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { name = "B", floor = 2 });
+        using var zoneResponse = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { floor = 2, lockerCount = 1 });
         Assert.Equal(HttpStatusCode.Created, zoneResponse.StatusCode);
         var zoneId = (await zoneResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
-        using var added = await manager.PostAsJsonAsync("/api/lockers/manager/lockers", new { zoneId, number = "B01" });
+        // Numbers are generated: the next locker of zone B is B02, never typed by the manager.
+        using var added = await manager.PostAsJsonAsync("/api/lockers/manager/lockers", new { zoneId });
         Assert.Equal(HttpStatusCode.Created, added.StatusCode);
-        var newId = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
-        // MSG-48: the number is unique within the gym, in any zone.
-        using var duplicate = await manager.PostAsJsonAsync("/api/lockers/manager/lockers", new { zoneId, number = "A01" });
-        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
-        Assert.Contains("LOCKER_NUMBER_DUPLICATE", await duplicate.Content.ReadAsStringAsync());
+        var addedLocker = await added.Content.ReadFromJsonAsync<JsonElement>();
+        var newId = addedLocker.GetProperty("id").GetInt32();
+        Assert.Equal("B02", addedLocker.GetProperty("number").GetString());
 
         // MSG-07: every amount is a whole VND amount greater than 0.
         var prices = new

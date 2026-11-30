@@ -5758,3 +5758,9 @@ namespace VFMS.Infrastructure.Migrations
         }
     }
 }
+                    b.Property<DateTime?>("BelongingsReleasedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("BelongingsReleasedByUserId")
+                        .HasColumnType("nvarchar(max)");
+

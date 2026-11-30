@@ -156,15 +156,7 @@
                 {
                     @if (quote.RefundAmount > 0)
                     {
-                        <div class="flex flex-wrap items-end gap-3">
-                            <label class="@Ui.Label">Hoàn cọc bằng
-                                <select class="@Ui.Field" @bind="_refundMethod" disabled="@_busy"><option value="Cash">Tiền mặt</option><option value="BankTransfer">Chuyển khoản</option></select>
-                            </label>
-                            @if (_refundMethod == "BankTransfer")
-                            {
-                                <label class="@Ui.Label">Mã giao dịch<input class="@Ui.Field" maxlength="100" @bind="_refundRef" disabled="@_busy" /></label>
-                            }
-                        </div>
+                        <p class="text-sm">Hoàn cọc <strong>@OperationsText.Money(quote.RefundAmount)</strong> bằng tiền mặt tại quầy.</p>
                     }
                     <button type="button" class="@Ui.PrimaryButton" disabled="@_busy" @onclick="TerminateAsync">Kết thúc hợp đồng</button>
                 }
@@ -231,7 +223,7 @@
     private bool _identity, _terms, _lockerEmpty, _keyLost, _noBelongings, _busy;
     private bool _confirmKeyLoss;
     private int _renewPolicy;
-    private string _settleMethod = "Cash", _refundMethod = "Cash", _refundRef = "";
+    private string _settleMethod = "Cash";
     private LockerCheckout? _renewal, _settlement, _rentalOrder;
     private LockerSettlementQuote? _quote;
     private readonly List<Inventory> _items = [new()];
@@ -410,9 +402,8 @@
 
     private Task TerminateAsync() => RunAsync(async () =>
     {
-        var refund = _quote is { RefundAmount: > 0 } ? _refundMethod : null;
         var result = await Api.TerminateAsync(Item.Rental.Id, new LockerTerminationRequest(
-            _keyLost, true, true, _settlement?.OrderNumber, refund, refund == "BankTransfer" ? _refundRef.Trim() : null), _lifetime.Token);
+            _keyLost, true, true, _settlement?.OrderNumber), _lifetime.Token);
         // MSG-40 when the whole deposit is returned, MSG-45 when it is forfeited.
         Toasts.Show(result.RefundedDeposit > 0
             ? $"Đã trả tủ {result.Locker.Number} thành công. Hoàn cọc {OperationsText.Money(result.RefundedDeposit)} cho hội viên."

@@ -11,7 +11,7 @@
 
 <PageTitle>Khu và tủ | Victor Fitness</PageTitle>
 <section class="workspace-page locker-page space-y-6" aria-labelledby="locker-catalog-title" aria-busy="@_loading.ToString().ToLowerInvariant()">
-    <PageHeader Overline="VFMS / QUẢN LÝ TỦ" Title="Khu và tủ" Description="Thêm khu tự động, quản lý tủ theo khu và nội quy tủ.">
+    <PageHeader Overline="VFMS / QUẢN LÝ TỦ" Title="Khu và tủ" Description="Tạo khu theo tầng, tự đặt tên khu và tủ, quản lý nội quy tủ.">
         <div class="flex flex-wrap gap-2">
             <a href="/manager/locker-pricing" class="@Ui.PrimaryButton">Bảng giá thuê tủ</a>
             <a href="/manager/locker-operations" class="@Ui.Button">Quá hạn &amp; bảo trì</a>
@@ -29,29 +29,29 @@
             <div class="space-y-6">
                 <form class="@Ui.Card space-y-3" @onsubmit="() => _confirmAddZone = true" @onsubmit:preventDefault>
                     <h2 class="text-lg font-bold">Thêm khu</h2>
-                    <p class="text-sm text-vfms-text-secondary">Hệ thống tự đặt tên Khu A, B, C… Sau Z là AA, AB…</p>
-                    <button type="submit" class="@Ui.PrimaryButton" disabled="@_busy">Thêm khu tự động</button>
+                    <p class="text-sm text-vfms-text-secondary">Hệ thống tự đặt tên Khu A, B, C… Sau Z là AA, AB…; tủ trong khu tự đặt số A01, A02…</p>
+                    <div class="locker-form-fields">
+                        <label class="@Ui.Label">Tầng<input type="number" class="@Ui.Field" min="-5" max="50" step="1" @bind="_floor" disabled="@_busy" /></label>
+                        <label class="@Ui.Label">Số tủ trong khu<input type="number" class="@Ui.Field" min="1" max="100" step="1" @bind="_lockerCount" disabled="@_busy" /></label>
+                    </div>
+                    <button type="submit" class="@Ui.PrimaryButton" disabled="@_busy">Thêm khu</button>
                 </form>
                 <form class="@Ui.Card space-y-3" @onsubmit="AddLockerAsync" @onsubmit:preventDefault>
-                    <h2 class="text-lg font-bold">Thêm tủ</h2>
-                    <div class="locker-form-fields">
-                        <label class="@Ui.Label">Khu thêm tủ
-                            <select class="@Ui.Field" @bind="_lockerZone" @bind:after="ZoneChanged" disabled="@_busy">
-                                <option value="0">Chọn khu</option>
-                                @foreach (var zone in catalog.Zones) { <option value="@zone.Id">Khu @zone.Name</option> }
-                            </select>
-                        </label>
-                        <label class="@Ui.Label">Số tủ<input class="@Ui.Field" placeholder="Ví dụ A01" maxlength="20" @bind="_lockerNumber" disabled="@_busy" /></label>
-                    </div>
-                    @if (_numberError is not null) { <p role="alert" class="text-sm text-red-700">@_numberError</p> }
-                    <button type="submit" class="@Ui.PrimaryButton" disabled="@(_busy || _lockerZone == 0 || string.IsNullOrWhiteSpace(_lockerNumber))">Thêm tủ</button>
+                    <h2 class="text-lg font-bold">Thêm tủ vào khu</h2>
+                    <label class="@Ui.Label">Khu thêm tủ
+                        <select class="@Ui.Field" @bind="_lockerZone" @bind:after="ZoneChanged" disabled="@_busy">
+                            <option value="0">Chọn khu</option>
+                            @foreach (var zone in catalog.Zones) { <option value="@zone.Id">Khu @zone.Name (tầng @zone.Floor)</option> }
+                        </select>
+                    </label>
+                    <button type="submit" class="@Ui.PrimaryButton" disabled="@(_busy || _lockerZone == 0)">Thêm một tủ (tự đặt số)</button>
                 </form>
                 <div class="@Ui.Card space-y-4">
                     <div class="flex flex-wrap items-center justify-between gap-3">
-                        <h2 class="text-lg font-bold">Sơ đồ @(SelectedZone is { } diagramZone ? $"Khu {diagramZone.Name}" : "tủ")</h2>
-                        @if (SelectedZone is { CanDelete: true } emptyZone)
+                        <h2 class="text-lg font-bold">Sơ đồ @(SelectedZone is { } diagramZone ? $"Khu {diagramZone.Name} · tầng {diagramZone.Floor}" : "tủ")</h2>
+                        @if (SelectedZone is { } zoneToStop)
                         {
-                            <button type="button" class="@Ui.DangerButton" disabled="@_busy" @onclick="() => _deleteZone = emptyZone">Xóa khu</button>
+                            <button type="button" class="@Ui.DangerButton" disabled="@_busy" @onclick="() => _deactivateZone = zoneToStop">Ngừng dùng khu</button>
                         }
                     </div>
                     @if (SelectedZone is { } selectedZone)
@@ -88,7 +88,7 @@
         <WorkspaceModal Open="true" Title="Xác nhận thêm khu" Eyebrow="VFMS / KHU VÀ TỦ" OnClose="() => _confirmAddZone = false">
             <div class="space-y-4 p-6">
                 <Alerts Error="@_error" />
-                <p>Thêm khu mới? Hệ thống sẽ tự đặt tên khu tiếp theo.</p>
+                <p>Thêm khu mới ở tầng @_floor với @_lockerCount tủ? Hệ thống sẽ tự đặt tên khu và số tủ.</p>
                 <div class="flex gap-3">
                     <button type="button" class="@Ui.Button" disabled="@_busy" @onclick="() => _confirmAddZone = false">Hủy</button>
                     <button type="button" class="@Ui.PrimaryButton" disabled="@_busy" @onclick="AddZoneAsync">Xác nhận thêm khu</button>
@@ -96,15 +96,15 @@
             </div>
         </WorkspaceModal>
     }
-    @if (_deleteZone is { } deleting)
+    @if (_deactivateZone is { } stopping)
     {
-        <WorkspaceModal Open="true" Title="Xác nhận xóa khu" Eyebrow="VFMS / KHU VÀ TỦ" OnClose="() => _deleteZone = null">
+        <WorkspaceModal Open="true" Title="Xác nhận ngừng dùng khu" Eyebrow="VFMS / KHU VÀ TỦ" OnClose="() => _deactivateZone = null">
             <div class="space-y-4 p-6">
                 <Alerts Error="@_error" />
-                <p>Xóa Khu @deleting.Name? Khu này chưa có tủ.</p>
+                <p>Ngừng dùng Khu @stopping.Name? Các tủ trong khu sẽ bị ẩn khỏi sơ đồ và danh mục. Chỉ thực hiện được khi không tủ nào đang được thuê hoặc giữ chỗ. Khu không thể bị xóa.</p>
                 <div class="flex gap-3">
-                    <button type="button" class="@Ui.Button" disabled="@_busy" @onclick="() => _deleteZone = null">Hủy</button>
-                    <button type="button" class="@Ui.DangerButton" disabled="@_busy" @onclick="() => DeleteZoneAsync(deleting)">Xác nhận xóa</button>
+                    <button type="button" class="@Ui.Button" disabled="@_busy" @onclick="() => _deactivateZone = null">Hủy</button>
+                    <button type="button" class="@Ui.DangerButton" disabled="@_busy" @onclick="() => DeactivateZoneAsync(stopping)">Xác nhận ngừng dùng</button>
                 </div>
             </div>
         </WorkspaceModal>
@@ -114,11 +114,11 @@
 @code {
     private readonly CancellationTokenSource _lifetime = new();
     private LockerCatalog? _catalog;
-    private LockerCatalogZone? _deleteZone;
+    private LockerCatalogZone? _deactivateZone;
     private LockerSlot? _selected;
-    private string _lockerNumber = "", _rules = LockerRuleDefaults.Text;
-    private int _lockerZone;
-    private string? _error, _numberError;
+    private string _rules = LockerRuleDefaults.Text;
+    private int _lockerZone, _floor = 1, _lockerCount = 10;
+    private string? _error;
     private bool _loading = true, _busy, _confirmAddZone;
     private LockerCatalogZone? SelectedZone => _catalog?.Zones.FirstOrDefault(z => z.Id == _lockerZone);
 
@@ -142,15 +142,14 @@
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
     }
 
-    private void ZoneChanged() { _selected = null; _numberError = null; }
+    private void ZoneChanged() => _selected = null;
 
     private async Task RunAsync(Func<Task> work)
     {
         if (_busy) return;
         _busy = true;
-        _error = _numberError = null;
+        _error = null;
         try { await work(); }
-        catch (ApiException ex) when (ex.ErrorCode == "LOCKER_NUMBER_DUPLICATE") { _numberError = ex.Message; Toasts.ShowError(ex.Message); }
         catch (ApiException ex) { _error = ex.Message; Toasts.ShowError(ex.Message); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _busy = false; }
@@ -158,29 +157,28 @@
 
     private Task AddZoneAsync() => RunAsync(async () =>
     {
-        var zone = await Api.AddZoneAsync(new(), _lifetime.Token);
+        var zone = await Api.AddZoneAsync(new(_floor, _lockerCount), _lifetime.Token);
         _confirmAddZone = false;
         _lockerZone = zone.Id;
         _selected = null;
         await LoadAsync();
-        Toasts.Show($"Đã tạo Khu {zone.Name} thành công.");
+        Toasts.Show($"Đã tạo Khu {zone.Name} với {zone.Lockers.Count()} tủ.");
     });
 
-    private Task DeleteZoneAsync(LockerCatalogZone zone) => RunAsync(async () =>
+    private Task DeactivateZoneAsync(LockerCatalogZone zone) => RunAsync(async () =>
     {
-        await Api.DeleteZoneAsync(zone.Id, _lifetime.Token);
-        _deleteZone = null;
+        await Api.DeactivateZoneAsync(zone.Id, _lifetime.Token);
+        _deactivateZone = null;
         _selected = null;
         await LoadAsync();
-        Toasts.Show($"Đã xóa Khu {zone.Name} thành công.");
+        Toasts.Show($"Đã ngừng dùng Khu {zone.Name}.");
     });
 
     private Task AddLockerAsync() => RunAsync(async () =>
     {
-        await Api.AddLockerAsync(new(_lockerZone, _lockerNumber.Trim()), _lifetime.Token);
-        _lockerNumber = "";
+        var locker = await Api.AddLockerAsync(new(_lockerZone), _lifetime.Token);
         await LoadAsync();
-        Toasts.Show("Đã tạo tủ thành công.");
+        Toasts.Show($"Đã tạo tủ {locker.Number}.");
     });
 
     private Task DeactivateAsync(LockerSlot slot) => RunAsync(async () =>
