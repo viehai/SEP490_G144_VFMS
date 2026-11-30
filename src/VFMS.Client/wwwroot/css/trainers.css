@@ -201,3 +201,12 @@
 .trainer-card-foot a { color: #242424; text-decoration: none; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center; gap: 4px; }
 .trainer-card-foot a:hover { color: #a92830; }
 .trainer-card .trainer-button { margin-top: 8px; text-align: center; }
+
+/* Avatar: zoom for everyone, change control for the owner. */
+.trainer-avatar-column { display: grid; justify-items: start; gap: .6rem; flex: none; }
+.trainer-avatar-zoom { padding: 0; border: 0; background: none; border-radius: 12px; cursor: zoom-in; }
+.trainer-avatar-zoom:focus-visible { outline: 2px solid #B83A3A; outline-offset: 2px; }
+.trainer-avatar-change { display: grid; gap: .35rem; justify-items: start; }
+.trainer-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.trainer-avatar-modal { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; gap: 1rem; padding: 1rem; background: rgba(0, 0, 0, .75); }
+.trainer-avatar-full { display: block; width: auto; height: auto; max-width: min(90vw, 640px); max-height: 75vh; object-fit: contain; border-radius: 12px; background: #fff; image-rendering: auto; }

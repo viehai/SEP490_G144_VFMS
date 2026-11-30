@@ -64,5 +64,6 @@ public sealed record SetTrainerReadinessRequest(bool IsAcceptingNewMembers);
 public sealed record TrainerReviewResponse(int Rating, string? Comment, string MemberName = "");
 public sealed record TrainerPublicDetail(TrainerProfileResponse Profile, IReadOnlyList<TrainerDocumentResponse> Certificates,
     IReadOnlyList<TrainerReviewResponse> Reviews,
-    bool HasActivePTContract = false, bool IsOwnProfile = false, int ReviewPage = 1, int ReviewTotal = 0);
+    bool HasActivePTContract = false, bool IsOwnProfile = false, int ReviewPage = 1, int ReviewTotal = 0,
+    int? OtherActivePTProfileId = null, string? OtherActivePTName = null);
 public sealed record TrainerFileResponse(string FileName, string ContentType, byte[] Content);

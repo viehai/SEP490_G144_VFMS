@@ -21,13 +21,13 @@ public sealed class AnnouncementClientTests
     [Fact]
     public void EditingKeepsTheGymDateOfTheStoredExpiry()
     {
-        var row = new AnnouncementResponse(1, "t", "c", "Holiday", "Members", "Published", true,
+        var row = new AnnouncementResponse(1, "t", "c", "Holiday", "Members", "Published",
             new DateTime(2026, 11, 29, 3, 0, 0), new DateTime(2026, 12, 13, 16, 59, 0), null, null);
 
         var form = AnnouncementForm.From(row);
 
         Assert.Equal(new DateTime(2026, 12, 13), form.ExpiryDate);
-        Assert.Equal((AnnouncementCategoryDto.Holiday, AnnouncementAudienceDto.Members, true), (form.Category, form.Audience, form.Pinned));
+        Assert.Equal((AnnouncementCategoryDto.Holiday, AnnouncementAudienceDto.Members), (form.Category, form.Audience));
     }
 
     [Theory]

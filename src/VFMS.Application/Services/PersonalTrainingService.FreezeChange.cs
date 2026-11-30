@@ -138,7 +138,7 @@ public sealed partial class PersonalTrainingService
             var freeze = p.PTFreezes.SingleOrDefault(f => f.Id == input.FreezeId);
             if (freeze is null)
                 return Missing<IReadOnlyList<PTRescheduleSlot>>();
-            if (freeze.RequestStatus != PTFreezeRequestStatus.Pending || freeze.ReplacementTrainerId is not null)
+            if (freeze.RequestStatus != PTFreezeRequestStatus.Pending)
                 return Conflict<IReadOnlyList<PTRescheduleSlot>>("Chỉ đổi ca bảo lưu đang chờ duyệt với huấn luyện viên hiện tại.");
             ownHold = p.Sessions.SingleOrDefault(s => s.PTFreezeId == freeze.Id &&
                 s.SessionStatus == PTSessionStatus.FreezeHold && s.ReplacementForSessionId == input.OriginalSessionId &&
@@ -321,7 +321,7 @@ public sealed partial class PersonalTrainingService
             {
                 var payload = JsonSerializer.Deserialize<PTEarlyResumeConfirmation>(f.ChangePayloadJson ?? "")!;
                 var result = await PlanEarlyResume(p.MemberUserId, id, payload.ResumeDate, payload.Moves, payload.CurrentResumeDate, ct,
-                    atApproval: true);
+                    payload.TemplateIds, atApproval: true);
                 if (!result.IsSuccess)
                     return Conflict<PTFreezeResponse>(result.ErrorMessage + " Hãy từ chối yêu cầu này.");
                 if (result.Data!.Preview.SessionsNeedingNewSlot.Count != 0)

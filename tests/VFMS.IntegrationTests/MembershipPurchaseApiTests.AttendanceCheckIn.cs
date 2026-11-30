@@ -77,7 +77,7 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task OnlyTheTrainerAssignedToTheSessionCanRecordLateAttendanceAfterAContractTransfer()
+    public async Task OnlyTheTrainerAssignedToTheSessionCanRecordAttendanceAfterAContractTransfer()
     {
         using var member = Client("member", "Member");
         using var original = Client("buyer", "PT");
@@ -94,7 +94,7 @@ public sealed partial class MembershipPurchaseApiTests
             (await db.PTPurchases.SingleAsync(p => p.Id == id)).PTUserId = "gift";
             await db.SaveChangesAsync();
         }
-        _clock.Now = LocalTime(session.Date.AddDays(2), new TimeOnly(10, 0));
+        _clock.Now = LocalTime(session.Date, session.EndTime).AddMinutes(10);
         var detail = $"/api/pt/contracts/{id}/teaching-sessions/{session.Id}";
         var attendance = $"/api/pt/sessions/{session.Id}/attendance";
         Assert.Equal(HttpStatusCode.NotFound, (await original.GetAsync($"/api/pt/contracts/{id}")).StatusCode);
@@ -160,7 +160,7 @@ public sealed partial class MembershipPurchaseApiTests
             });
             await db.SaveChangesAsync();
         }
-        Assert.True((await ContractOf(member, contract.Id)).Sessions.Single(s => s.Id == session.Id).CompletedByCheckIn);
+        Assert.Equal("Completed", (await ContractOf(member, contract.Id)).Sessions.Single(s => s.Id == session.Id).Status);
 
         // GBR-103: only a check-in 'Present' and no PT record, so the report gives a make-up unit, not a dispute.
         _clock.Now = LocalTime(session.Date, session.EndTime).AddMinutes(5);

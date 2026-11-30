@@ -5,7 +5,7 @@ else if (_options is null) { <p role="status">Đang tải lịch của huấn lu
 else if (_options.Length == 0) { <p class="trainer-muted">Huấn luyện viên chưa công bố ca nào trong khoảng này.</p> }
 else
 {
-    <RescheduleSlotCalendar Options="_options" From="From" Selected="_selected" Disabled="Disabled" SelectedChanged="PickAsync" />
+    <RescheduleSlotCalendar Options="_options" From="From" Selected="_selected" Disabled="Disabled" SelectedChanged="PickAsync" Conflict="Conflict" />
 }
 
 @code {
@@ -18,6 +18,8 @@ else
     [Parameter] public bool Disabled { get; set; }
     /// <summary>The slot already chosen for this session, highlighted in the table.</summary>
     [Parameter] public (DateOnly Date, TimeOnly Start)? Current { get; set; }
+    /// <summary>The held slot of this session that is no longer available; highlighted in amber.</summary>
+    [Parameter] public (DateOnly Date, TimeOnly Start)? Conflict { get; set; }
     [Parameter] public EventCallback<(DateOnly Date, TimeOnly Start)> Picked { get; set; }
 
     private PTRescheduleSlot[]? _options;

@@ -241,10 +241,10 @@ public sealed class YogaMyPlanController : ControllerBase
             : Unauthorized();
 }
 
-/// <summary>UC-42 Take Yoga Attendance: the session's instructor or any Staff.</summary>
+/// <summary>UC-42 Take Yoga Attendance: the session's Yoga Instructor only (GBR-86).</summary>
 [ApiController]
 [Route("api/yoga/sessions/{sessionId:int}/attendance")]
-[Authorize(Roles = YogaClassService.InstructorRole + ",Staff")]
+[Authorize(Roles = YogaClassService.InstructorRole)]
 [Produces("application/json")]
 public sealed class YogaAttendanceController : ControllerBase
 {
@@ -255,20 +255,20 @@ public sealed class YogaAttendanceController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetRoster(int sessionId, CancellationToken cancellationToken) =>
         User.GetUserId() is { } userId
-            ? this.ToActionResult(await _service.GetRosterAsync(sessionId, userId, User.IsInRole("Staff"), cancellationToken))
+            ? this.ToActionResult(await _service.GetRosterAsync(sessionId, userId, cancellationToken))
             : Unauthorized();
 
     /// <summary>A member's QR code scanned at the session marks them Attended (GBR-88).</summary>
     [HttpPost("qr")]
     public async Task<IActionResult> ScanQr(int sessionId, YogaAttendanceQrRequest request, CancellationToken cancellationToken) =>
         User.GetUserId() is { } userId
-            ? this.ToActionResult(await _service.ScanQrAsync(sessionId, userId, User.IsInRole("Staff"), request, cancellationToken))
+            ? this.ToActionResult(await _service.ScanQrAsync(sessionId, userId, request, cancellationToken))
             : Unauthorized();
 
     /// <summary>Submit Roster: saves the marks and closes the session for editing.</summary>
     [HttpPost]
     public async Task<IActionResult> Submit(int sessionId, SubmitYogaAttendanceRequest request, CancellationToken cancellationToken) =>
         User.GetUserId() is { } userId
-            ? this.ToActionResult(await _service.SubmitAsync(sessionId, userId, User.IsInRole("Staff"), request, cancellationToken))
+            ? this.ToActionResult(await _service.SubmitAsync(sessionId, userId, request, cancellationToken))
             : Unauthorized();
 }

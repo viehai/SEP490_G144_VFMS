@@ -84,7 +84,7 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task UnrecordedAttendanceWaitsAcrossDaysUntilTheAssignedTrainerRecordsIt()
+    public async Task AttendanceIsRecordedAndCorrectedOnlyOnTheSessionDay()
     {
         using var member = Client("member", "Member");
         using var trainer = Client("buyer", "PT");
@@ -95,9 +95,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var early = await trainer.PostAsJsonAsync($"/api/pt/sessions/{session.Id}/attendance", true);
         Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
 
-        _clock.Now = LocalTime(session.Date.AddDays(2), new TimeOnly(1, 0));
-        await using (var scope = _app.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<VFMS.Application.Interfaces.IPersonalTrainingService>().ExpirePending(CancellationToken.None);
+        _clock.Now = LocalTime(session.Date, session.EndTime).AddMinutes(10);
         var waiting = await ContractOf(member, id);
         var pending = waiting.Sessions.Single(s => s.Id == session.Id);
         Assert.True(pending.IsAwaitingAttendance);
@@ -116,7 +114,7 @@ public sealed partial class MembershipPurchaseApiTests
         var after = await ContractOf(member, id);
         Assert.False(after.Sessions.Single(s => s.Id == session.Id).IsAwaitingAttendance);
         Assert.Equal((1, contract.RemainingCredits - 1), (after.UsedCredits, after.RemainingCredits));
-        _clock.Now = _clock.Now.AddDays(1);
+        _clock.Now = LocalTime(session.Date.AddDays(1), new TimeOnly(0, 1));
         using var tooLateToEdit = await trainer.PostAsJsonAsync(route, false);
         Assert.Equal(HttpStatusCode.Conflict, tooLateToEdit.StatusCode);
 
@@ -128,6 +126,64 @@ public sealed partial class MembershipPurchaseApiTests
             .SingleAsync(s => s.Id == session.Id);
         Assert.Equal(("buyer", "Giữ nhịp thở tốt."), (stored.NoteAuthorUserId, stored.Note));
         Assert.NotNull(stored.NoteUpdatedAt);
+    }
+
+    // UC 4.6 step 6.3 / GBR-103 and step 6: past the session day an unrecorded session is AutoCompleted and locked.
+    [Fact]
+    public async Task UnrecordedSessionIsAutoCompletedAfterItsDayAndCanNoLongerBeRecorded()
+    {
+        using var member = Client("member", "Member");
+        using var trainer = Client("buyer", "PT");
+        var (id, contract) = await ActivatedPTContract(member);
+        var session = contract.Sessions[0];
+        var route = $"/api/pt/sessions/{session.Id}/attendance";
+        async Task Sweep()
+        {
+            await using var scope = _app.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<VFMS.Application.Interfaces.IPersonalTrainingService>().AutoCompleteUnrecordedSessions(CancellationToken.None);
+        }
+
+        _clock.Now = LocalTime(session.Date, new TimeOnly(23, 30));
+        await Sweep();   // still the session day: nothing happens
+        Assert.Equal(0, (await ContractOf(member, id)).UsedCredits);
+
+        _clock.Now = LocalTime(session.Date.AddDays(1), new TimeOnly(0, 1));
+        Assert.Equal(HttpStatusCode.Conflict, (await trainer.PostAsJsonAsync(route, true)).StatusCode);   // locked even before the job runs
+        await Sweep();
+        await Sweep();   // idempotent
+        var after = await ContractOf(member, id);
+        Assert.Equal("AutoCompleted", after.Sessions.Single(s => s.Id == session.Id).Status);
+        Assert.Equal((1, contract.RemainingCredits - 1), (after.UsedCredits, after.RemainingCredits));
+        Assert.Equal(HttpStatusCode.Conflict, (await trainer.PostAsJsonAsync(route, false)).StatusCode);
+    }
+
+    // UC 4.6 AF 6.3 / GBR-103: a session with an unanswered reschedule/cancel proposal is awaiting attendance too; PendingFreeze is not.
+    [Theory]
+    [InlineData(PTSessionStatus.RescheduleRequested, "AutoCompleted")]
+    [InlineData(PTSessionStatus.CancellationPending, "AutoCompleted")]
+    [InlineData(PTSessionStatus.PendingFreeze, "PendingFreeze")]
+    public async Task PastSessionWithAnUnansweredProposalIsAutoCompletedAndItsProposalCleared(PTSessionStatus status, string expected)
+    {
+        using var member = Client("member", "Member");
+        var (id, contract) = await ActivatedPTContract(member);
+        var session = contract.Sessions[0];
+        await using (var seed = _app.Services.CreateAsyncScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            var row = await db.PTSessions.SingleAsync(s => s.Id == session.Id);
+            row.SessionStatus = status;
+            row.ProposedDate = session.Date.AddDays(3);
+            row.ProposedStartTime = new TimeOnly(9, 0);
+            row.ProposalExpiresAt = _clock.Now.UtcDateTime.AddDays(30);
+            await db.SaveChangesAsync();
+        }
+        _clock.Now = LocalTime(session.Date.AddDays(1), new TimeOnly(0, 1));
+        await using (var scope = _app.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<VFMS.Application.Interfaces.IPersonalTrainingService>().AutoCompleteUnrecordedSessions(CancellationToken.None);
+        await using var check = _app.Services.CreateAsyncScope();
+        var stored = await check.ServiceProvider.GetRequiredService<VfmsDbContext>().PTSessions.AsNoTracking().SingleAsync(s => s.Id == session.Id);
+        Assert.Equal(expected, stored.SessionStatus.ToString());
+        Assert.Equal(expected == "AutoCompleted", stored.ProposedDate is null && stored.ProposalExpiresAt is null);
     }
 
     [Fact]
@@ -182,7 +238,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Empty(preview.SessionsNeedingSlot);
         Assert.All(preview.Sessions, s => Assert.True(s.Date >= start.AddDays(7)));
 
-        using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes", freeze);
+        using var requested = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes", freeze);
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         var created = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
         await using (var scope = _app.Services.CreateAsyncScope())
@@ -234,7 +290,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(contract.Sessions.Count, after.Sessions.Count);
         Assert.All(after.Sessions, s => Assert.Equal("Scheduled", s.Status));
         Assert.False(after.FreezeUsed);
-        using var again = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes", freeze);
+        using var again = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes", freeze);
         Assert.Equal(HttpStatusCode.Created, again.StatusCode);
     }
 

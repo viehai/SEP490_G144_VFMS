@@ -23,11 +23,7 @@ public sealed class AnnouncementRepository(VfmsDbContext context) : AuditedRepos
         DateTime now, IReadOnlyCollection<AnnouncementAudience> audiences, CancellationToken ct) =>
         await Context.GymAnnouncements.AsNoTracking().Include(a => a.CreatedByUser)
             .Where(a => a.Status == AnnouncementStatus.Published && a.ExpiresAt > now && audiences.Contains(a.TargetAudience))
-            .OrderByDescending(a => a.IsPinned).ThenByDescending(a => a.PublishedAt).ThenByDescending(a => a.Id).ToListAsync(ct);
-
-    public Task<int> CountActivePinnedAsync(int? excludingId, DateTime now, CancellationToken ct) =>
-        Context.GymAnnouncements.CountAsync(a => a.IsPinned && a.Status == AnnouncementStatus.Published &&
-            a.ExpiresAt > now && (excludingId == null || a.Id != excludingId), ct);
+            .OrderByDescending(a => a.PublishedAt).ThenByDescending(a => a.Id).ToListAsync(ct);
 
     public Task<int> ExpireAsync(DateTime now, CancellationToken ct) =>
         Context.GymAnnouncements.Where(a => a.Status == AnnouncementStatus.Published && a.ExpiresAt <= now)

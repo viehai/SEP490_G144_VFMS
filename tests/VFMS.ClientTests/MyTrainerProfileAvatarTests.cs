@@ -140,7 +140,9 @@ public sealed class MyTrainerProfileAvatarTests
 
     private static void AssertInlineAvatarError(string html, string message)
     {
-        var input = Regex.Match(html, "<input[^>]*type=\"file\"[^>]*>").Value;
+        // The save form's picker is the one that reports errors; the quick change control on the profile is separate.
+        var formIndex = html.IndexOf("<form", StringComparison.Ordinal);
+        var input = Regex.Match(html[formIndex..], "<input[^>]*type=\"file\"[^>]*>").Value;
         Assert.NotEmpty(input);
         Assert.Contains("aria-invalid=\"true\"", input);
         var description = Regex.Match(input, "aria-describedby=\"([^\"]+)\"");
@@ -149,8 +151,8 @@ public sealed class MyTrainerProfileAvatarTests
         Assert.True(alert.Success, "The described error must be rendered below the avatar input.");
         Assert.Contains("role=\"alert\"", alert.Value);
         Assert.Contains(message, alert.Value);
-        var formStart = html.IndexOf("<form", StringComparison.Ordinal);
-        var inputStart = html.IndexOf(input, StringComparison.Ordinal);
+        var formStart = formIndex;
+        var inputStart = html.IndexOf(input, formIndex, StringComparison.Ordinal);
         var saveStart = html.IndexOf("Lưu hồ sơ", StringComparison.Ordinal);
         Assert.True(alert.Index > inputStart && alert.Index < saveStart, "The error belongs immediately after the avatar field, before Save.");
         Assert.DoesNotContain(message, html[..formStart]);
@@ -219,7 +221,7 @@ public sealed class MyTrainerProfileAvatarTests
             _view = await _renderer.RenderComponentAsync<MyTrainerProfile>());
 
         public Task SelectAsync(IBrowserFile file) => _renderer.Dispatcher.InvokeAsync(() =>
-            _activator.Instances.OfType<InputFile>().Last().OnChange.InvokeAsync(new InputFileChangeEventArgs([file])));
+            _activator.Instances.OfType<InputFile>().Where(input => !input.AdditionalAttributes?.ContainsKey("data-quick-avatar") ?? true).Last().OnChange.InvokeAsync(new InputFileChangeEventArgs([file])));
 
         public Task ChangeBioAsync(string bio) => _renderer.Dispatcher.InvokeAsync(() =>
             typeof(MyTrainerProfile).GetField("_bio", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(Page, bio));

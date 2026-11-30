@@ -371,26 +371,26 @@ public sealed partial class YogaBookingTests
         yogaClass.Bookings.Add(Book(4, "m4", Now.AddDays(-5), Now.AddHours(-3)));   // cancelled before it
         var service = new YogaAttendanceService(repo, new QrFake { ["t-m2"] = "m2", ["t-m3"] = "m3" }, new FixedClock(NowOffset));
 
-        Assert.Equal(404, (await service.GetRosterAsync(20, "another-instructor", false)).StatusCode);
-        Assert.Equal(["m1", "m2"], (await service.GetRosterAsync(20, "yi", false)).Data!.Roster.Select(r => r.MemberUserId));
+        Assert.Equal(404, (await service.GetRosterAsync(20, "another-instructor")).StatusCode);
+        Assert.Equal(["m1", "m2"], (await service.GetRosterAsync(20, "yi")).Data!.Roster.Select(r => r.MemberUserId));
 
-        var notBooked = await service.ScanQrAsync(20, "yi", false, new YogaAttendanceQrRequest("t-m3"));
+        var notBooked = await service.ScanQrAsync(20, "yi", new YogaAttendanceQrRequest("t-m3"));
         Assert.Equal((403, "ACCESS_DENIED"), (notBooked.StatusCode, notBooked.ErrorCode));   // MSG-36
-        var scanned = await service.ScanQrAsync(20, "yi", false, new YogaAttendanceQrRequest("t-m2"));
+        var scanned = await service.ScanQrAsync(20, "yi", new YogaAttendanceQrRequest("t-m2"));
         Assert.Equal(new string?[] { null, "Attended" }, scanned.Data!.Roster.Select(r => r.Mark));
 
-        Assert.Equal("ROSTER_INCOMPLETE", (await service.SubmitAsync(20, "yi", false, new SubmitYogaAttendanceRequest([]))).ErrorCode);
-        Assert.Equal("NOT_ON_ROSTER", (await service.SubmitAsync(20, "yi", false,
+        Assert.Equal("ROSTER_INCOMPLETE", (await service.SubmitAsync(20, "yi", new SubmitYogaAttendanceRequest([]))).ErrorCode);
+        Assert.Equal("NOT_ON_ROSTER", (await service.SubmitAsync(20, "yi",
             new SubmitYogaAttendanceRequest([new(1, false), new(3, true)]))).ErrorCode);
-        var submitted = await service.SubmitAsync(20, "staff", true, new SubmitYogaAttendanceRequest([new(1, false)]));
+        var submitted = await service.SubmitAsync(20, "yi", new SubmitYogaAttendanceRequest([new(1, false)]));
 
         Assert.True(submitted.IsSuccess, submitted.ErrorMessage);
         Assert.True(submitted.Data!.SubmittedLate);   // 60 minutes after start
         Assert.Equal(new string?[] { "No-show", "Attended" }, submitted.Data.Roster.Select(r => r.Mark));
-        Assert.All(session.Attendances, a => Assert.Equal("yi", a.InstructorUserId));   // the session's instructor, not the Staff user
+        Assert.All(session.Attendances, a => Assert.Equal("yi", a.InstructorUserId));
         Assert.Equal(YogaBookingStatus.Confirmed, yogaClass.Bookings.First().BookingStatus);
-        Assert.Equal("ATTENDANCE_CLOSED", (await service.ScanQrAsync(20, "yi", false, new YogaAttendanceQrRequest("t-m2"))).ErrorCode);
-        Assert.Equal("SESSION_NOT_STARTED", (await service.SubmitAsync(11, "yi", false, new SubmitYogaAttendanceRequest([]))).ErrorCode);
+        Assert.Equal("ATTENDANCE_CLOSED", (await service.ScanQrAsync(20, "yi", new YogaAttendanceQrRequest("t-m2"))).ErrorCode);
+        Assert.Equal("SESSION_NOT_STARTED", (await service.SubmitAsync(11, "yi", new SubmitYogaAttendanceRequest([]))).ErrorCode);
     }
 
     private sealed class QrFake : Dictionary<string, string>, IMemberQrService

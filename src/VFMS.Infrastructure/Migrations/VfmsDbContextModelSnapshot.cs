@@ -1130,9 +1130,6 @@ namespace VFMS.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("IsPinned")
-                        .HasColumnType("bit");
-
                     b.Property<DateTime>("PublishedAt")
                         .HasColumnType("datetime2");
 
@@ -1160,7 +1157,7 @@ namespace VFMS.Infrastructure.Migrations
 
                     b.HasIndex("GymId");
 
-                    b.HasIndex("Status", "IsPinned", "PublishedAt");
+                    b.HasIndex("Status", "PublishedAt");
 
                     b.ToTable("GymAnnouncements");
                 });
@@ -1253,6 +1250,12 @@ namespace VFMS.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("BelongingsReleasedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("BelongingsReleasedByUserId")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");

@@ -44,32 +44,17 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
     public Task<ApplicationUser?> GetActiveUserInRoleAsync(string userId, UserRole role, CancellationToken cancellationToken = default) =>
         Users(role).SingleOrDefaultAsync(u => u.UserId == userId, cancellationToken);
 
-    private IQueryable<MemberMembership> EligibleMemberships(DateOnly today) =>
-        Context.MemberMemberships.Where(m => m.MembershipStatus == MembershipStatus.Active &&
-            m.PackageComponent.ComponentType == ComponentType.GYM && m.StartDate <= today && m.EndDate >= today &&
-            !m.MembershipFreezes.Any(f => (f.RequestStatus == FreezeRequestStatus.Approved ||
-                f.RequestStatus == FreezeRequestStatus.Active || f.RequestStatus == FreezeRequestStatus.Completed) &&
-                (f.ActualStartDate ?? f.RequestedStartDate) <= today && (f.ActualEndDate ?? f.RequestedEndDate) > today));
-
-    public Task<bool> HasEligibleGymMembershipAsync(string memberId, DateOnly today, CancellationToken cancellationToken = default)
-    {
-        var members = Users(UserRole.Member);
-        return EligibleMemberships(today).AnyAsync(m => m.MemberUserId == memberId &&
-            members.Any(u => u.UserId == m.MemberUserId), cancellationToken);
-    }
-
-    public async Task<IReadOnlyList<LockerMember>> SearchMembersAsync(int gymId, string search, DateTime now, DateOnly today,
+    public async Task<IReadOnlyList<LockerMember>> SearchMembersAsync(int gymId, string search, DateTime now,
         CancellationToken cancellationToken = default)
     {
-        var eligible = EligibleMemberships(today);
         var allocated = Allocations(Context.LockerRentalContracts, now);
         var unpaid = Unpaid(Context.LockerRentalContracts);
         search = search.ToLowerInvariant();
         return await Users(UserRole.Member).Where(u => u.GymId == gymId &&
-                (u.FullName.ToLower().Contains(search) || u.PhoneNumber.Contains(search) || u.Email.ToLower().Contains(search)))
+                (u.FullName.ToLower().Contains(search) || u.PhoneNumber.Contains(search)))
             .OrderBy(u => u.FullName).ThenBy(u => u.UserId).Take(25)
             .Select(u => new LockerMember(u.UserId, u.FullName, u.PhoneNumber,
-                eligible.Any(m => m.MemberUserId == u.UserId) && !allocated.Any(r => r.CustomerUserId == u.UserId) &&
+                !allocated.Any(r => r.CustomerUserId == u.UserId) &&
                 !unpaid.Any(r => r.CustomerUserId == u.UserId), u.Email))
             .ToListAsync(cancellationToken);
     }
@@ -101,6 +86,10 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
 
     public Task<LockerZone?> GetZoneAsync(int zoneId, int gymId, CancellationToken cancellationToken = default) =>
         Context.LockerZones.Include(z => z.Lockers).SingleOrDefaultAsync(z => z.Id == zoneId && z.GymId == gymId, cancellationToken);
+
+    public async Task<IReadOnlyList<string>> GetZoneNamesAsync(int gymId, CancellationToken cancellationToken = default) =>
+        await Context.LockerZones.IgnoreQueryFilters().AsNoTracking().Where(z => z.GymId == gymId)
+            .Select(z => z.ZoneName).ToListAsync(cancellationToken);
 
     public Task<bool> LockerNumberExistsAsync(int gymId, string number, CancellationToken cancellationToken = default) =>
         Context.Lockers.AnyAsync(l => l.LockerZone.GymId == gymId && l.LockerNumber == number, cancellationToken);
@@ -179,7 +168,7 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
             search = search.Trim().ToLowerInvariant();
             query = query.Where(r => r.ContractNumber.ToLower().Contains(search) || r.Locker.LockerNumber.ToLower().Contains(search) ||
                 r.Customer.FullName.ToLower().Contains(search) || r.Customer.PhoneNumber.Contains(search) ||
-                r.Customer.Email.ToLower().Contains(search) || r.Payments.Any(p => p.LockerPurpose == LockerPaymentPurpose.Rental &&
+                r.Payments.Any(p => p.LockerPurpose == LockerPaymentPurpose.Rental &&
                     p.Invoice!.InvoiceNumber.ToLower().Contains(search)));
         }
         return await query.OrderBy(r => r.EndDate).ThenBy(r => r.Id).Take(100).ToListAsync(cancellationToken);
@@ -228,8 +217,7 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
         {
             search = search.Trim().ToLowerInvariant();
             query = query.Where(r => r.ContractNumber.ToLower().Contains(search) || r.Locker.LockerNumber.ToLower().Contains(search) ||
-                r.Customer.FullName.ToLower().Contains(search) || r.Customer.PhoneNumber.Contains(search) ||
-                r.Customer.Email.ToLower().Contains(search));
+                r.Customer.FullName.ToLower().Contains(search) || r.Customer.PhoneNumber.Contains(search));
         }
         return await query.OrderBy(r => r.Id).Take(100).ToListAsync(cancellationToken);
     }
@@ -290,6 +278,10 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
                  i.LockerRentalContract.ContractStatus == LockerContractStatus.Expired ||
                  i.LockerRentalContract.ContractStatus == LockerContractStatus.PendingHandover))
             .OrderBy(i => i.Id).Take(take).ToListAsync(cancellationToken);
+
+    public Task<LockerIncidentLog?> GetVerifiedClearanceAsync(int rentalId, CancellationToken cancellationToken = default) =>
+        Context.LockerIncidentLogs.Where(i => i.LockerRentalContractId == rentalId && i.VerifiedAt != null)
+            .OrderByDescending(i => i.Id).FirstOrDefaultAsync(cancellationToken);
 
     public Task<LockerIncidentLog?> GetClearanceAsync(int id, int gymId, CancellationToken cancellationToken = default) =>
         Context.LockerIncidentLogs.SingleOrDefaultAsync(i => i.Id == id &&

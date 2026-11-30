@@ -19,6 +19,9 @@ public class LockerIncidentLog : BaseEntity
     public int? LockerRentalContractId { get; set; }
     public string? VerifiedByUserId { get; set; }
     public DateTime? VerifiedAt { get; set; }
+    // UC 5.5 Alt 2: the abandoned belongings are handed back to the Member when the overdue fee is collected.
+    public DateTime? BelongingsReleasedAt { get; set; }
+    public string? BelongingsReleasedByUserId { get; set; }
     public LockerRentalContract? LockerRentalContract { get; set; }
 
     // ── Navigation Properties ──────────────────────────────────

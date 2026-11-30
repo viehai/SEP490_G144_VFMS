@@ -28,12 +28,27 @@ public sealed partial class LockerService(ILockerRepository repo, TimeProvider c
     private static bool OpenForDailyRental(Gym gym, DateTime now)
     {
         var time = TimeOnly.FromDateTime(Local(now));
-        return gym.OpenTime is { } open && gym.CloseTime is { } close && open <= time && time < close;
+        if (gym.OpenTime is not { } open || gym.CloseTime is not { } close) return false;
+        return open <= close ? open <= time && time < close : time >= open || time < close; // close < open: open past midnight
     }
 
     // GBR-112: closing time of the local date; 23:59 when the gym profile has no Close Time.
     private static DateTime AtClose(DateOnly localDate, Gym gym) =>
         localDate.ToDateTime(gym.CloseTime ?? new TimeOnly(23, 59), DateTimeKind.Utc).Subtract(LocalOffset);
+
+    /// <summary>UC 5.6 step 8 / GBR-106: paid time + 48 hours; outside opening hours it moves back to the last closing time before it.</summary>
+    public static DateTime KeyPickupDeadline(DateTime paidUtc, Gym gym)
+    {
+        var raw = paidUtc.AddHours(48);
+        var local = Local(raw);
+        var time = TimeOnly.FromDateTime(local);
+        var open = gym.OpenTime ?? TimeOnly.MinValue;
+        var close = gym.CloseTime ?? new TimeOnly(23, 59);
+        // CloseTime < OpenTime: the gym stays open past midnight, so the open window wraps around.
+        if (open <= close ? time >= open && time <= close : time >= open || time <= close) return raw;
+        // Outside hours: the last closing time before raw is today's close if it already passed, otherwise yesterday's.
+        return AtClose(time > close ? LocalDate(raw) : LocalDate(raw).AddDays(-1), gym);
+    }
 
     private static void SetMonthlyTerm(LockerRentalContract rental, DateOnly start, int months)
     {
@@ -45,9 +60,6 @@ public sealed partial class LockerService(ILockerRepository repo, TimeProvider c
     private Task<ApplicationUser?> Actor(string id, UserRole role, CancellationToken ct) =>
         repo.GetActiveUserInRoleAsync(id, role, ct);
 
-    private Task<bool> Eligible(string member, DateTime now, CancellationToken ct) =>
-        repo.HasEligibleGymMembershipAsync(member, LocalDate(now), ct);
-
     private Task<Result<T>> Write<T>(Func<Task<Result<T>>> action, CancellationToken ct) =>
         repo.RunSerializableAsync(action, ct);
 
@@ -55,8 +67,6 @@ public sealed partial class LockerService(ILockerRepository repo, TimeProvider c
     private static Result<T> Conflict<T>(string message) => Result<T>.Failure(message, "LOCKER_CONFLICT", 409);
     private static Result<T> Missing<T>() => Result<T>.Failure("Không tìm thấy dữ liệu tủ.", "LOCKER_NOT_FOUND", 404);
     // MSG-44, MSG-46, MSG-47 and MSG-39 (spec v3): each keeps its own error code.
-    private static Result<T> MembershipRequired<T>() => Result<T>.Failure(
-        "Hội viên cần có gói Gym đang hiệu lực để thuê, gia hạn hoặc nhận tủ.", "LOCKER_MEMBERSHIP_REQUIRED", 409);
     private static Result<T> UnpaidAmount<T>(decimal amount) => Result<T>.Failure(FormattableString.Invariant(
         $"Bạn còn khoản phí tủ chưa thanh toán {amount:N0} VND. Vui lòng thanh toán tại quầy lễ tân trước khi thuê tủ mới."),
         "LOCKER_UNPAID_AMOUNT", 409);
@@ -91,15 +101,9 @@ public sealed partial class LockerService(ILockerRepository repo, TimeProvider c
         return until < expiry ? 0 : LocalDate(until).DayNumber - LocalDate(expiry).DayNumber + 1;
     }
 
-    // GBR-20: monthly after the 7-day grace period; Daily from opening time on the day after the rental day.
-    private static DateTime ClearanceAt(LockerRentalContract rental)
-    {
-        if (Type(rental) != RentalType.Daily)
-            return RentalExpiry(rental).AddDays(7);
-        var gym = rental.Locker.LockerZone.Gym;
-        return LocalDate(RentalExpiry(rental)).AddDays(1)
-            .ToDateTime(gym.OpenTime ?? TimeOnly.MinValue, DateTimeKind.Utc).Subtract(LocalOffset);
-    }
+    // GBR-20: monthly after the 7-day grace period; Daily 24 hours after its closing time.
+    private static DateTime ClearanceAt(LockerRentalContract rental) =>
+        Type(rental) == RentalType.Daily ? RentalExpiry(rental).AddHours(24) : RentalExpiry(rental).AddDays(7);
 
     private static decimal OverdueFees(LockerRentalContract rental, DateTime now) =>
         Type(rental) == RentalType.Daily ? 0 :

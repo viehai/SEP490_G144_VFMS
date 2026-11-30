@@ -61,7 +61,7 @@ public interface ITrainerRepository : IAuditedRepository
     /// <summary>Users among the IDs holding any of the roles.</summary>
     Task<IReadOnlyList<string>> GetUsersWithAnyRoleAsync(IReadOnlyCollection<string> userIds, IReadOnlyCollection<string> roleNames,
         CancellationToken cancellationToken = default);
-    Task<bool> HasUnfinishedPTContractAsync(string userId, DateTime now, DateOnly makeUpFrom, CancellationToken cancellationToken = default);
+    Task<bool> HasUnfinishedPTContractAsync(string userId, DateTime now, DateOnly today, CancellationToken cancellationToken = default);
     Task<TrainerProfile?> FindProfileForHireAsync(string userId, CancellationToken cancellationToken = default);
     Task<bool> HasActiveYogaAssignmentsAsync(string userId, CancellationToken cancellationToken = default);
     Task<bool> UserHasRoleIdAsync(string userId, int roleId, CancellationToken cancellationToken = default);
@@ -81,6 +81,9 @@ public interface ITrainerRepository : IAuditedRepository
         CancellationToken cancellationToken = default);
     Task<TrainerProfileResponse?> GetPublicProfileAsync(int id, CancellationToken cancellationToken = default);
     Task<bool> HasRunningContractWithTrainerAsync(string memberId, string trainerUserId, DateOnly today,
+        CancellationToken cancellationToken = default);
+    /// <summary>The PT the Member is learning with now (running or awaiting payment), if any: one PT at a time.</summary>
+    Task<(int ProfileId, string Name)?> RunningPTTrainerAsync(string memberId, DateOnly today, DateTime nowUtc,
         CancellationToken cancellationToken = default);
     Task<int> CountPublishedReviewsAsync(string trainerUserId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TrainerReviewResponse>> GetPublishedReviewsAsync(string trainerUserId, int skip, int take,

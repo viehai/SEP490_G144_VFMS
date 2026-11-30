@@ -68,6 +68,7 @@ public sealed partial class RouterAuthenticationTests
             .AddSingleton(new MembershipCart())
             .AddSingleton(new VfmsApiClient(http, session))
             .AddSingleton(new ToastService())
+            .AddSingleton(new RealtimeUpdates(new Uri("https://api.example.test/"), session))
             .AddSingleton<IJSRuntime>(storage).AddSingleton<NavigationManager>(navigation)
             .AddSingleton<IComponentActivator>(components)
             .AddSingleton<INavigationInterception>(new NoNavigationInterception())

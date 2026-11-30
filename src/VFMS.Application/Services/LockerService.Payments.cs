@@ -28,8 +28,6 @@ public sealed partial class LockerService
         var now = Now.UtcDateTime;
         if (member is null || member.GymId != user.GymId)
             return Missing<LockerCheckout>();
-        if (!await Eligible(memberId, now, ct))
-            return MembershipRequired<LockerCheckout>();
         if (await repo.HasAllocationAsync(now, null, memberId, null, ct))
             return AlreadyHolding<LockerCheckout>();
         var unpaid = await repo.GetUnpaidAmountAsync(memberId, ct);
@@ -228,8 +226,7 @@ public sealed partial class LockerService
                 (rental.ReturnedAt is null || quote.OverdueFees == charge.OverdueFees) &&
                 !rental.Payments.Any(p => p.Id != charge.Id && IsPaidSettlement(p));
         }
-        if (rental.Locker.LockerStatus is LockerStatus.Maintenance or LockerStatus.Damaged ||
-            !await Eligible(rental.CustomerUserId, now, ct))
+        if (rental.Locker.LockerStatus is LockerStatus.Maintenance or LockerStatus.Damaged)
             return false;
         if (charge.LockerPurpose == LockerPaymentPurpose.Renewal)
             return InUse(rental) && rental.ReturnedAt is null && paidAt < ClearanceAt(rental) &&
@@ -253,16 +250,21 @@ public sealed partial class LockerService
         {
             case LockerPaymentPurpose.Rental:
                 rental.CancelledAt = null;
-                // GBR-106: the key is collected by closing time on the second calendar day after payment.
+                // GBR-106: the key is collected within 48 hours of payment, during opening hours.
                 if (charge.Order.Channel == OrderChannel.Online)
-                    rental.CollectBy = AtClose(LocalDate(paidAt.UtcDateTime).AddDays(2), rental.Locker.LockerZone.Gym);
+                {
+                    var gym = rental.Locker.LockerZone.Gym;
+                    var deadline = KeyPickupDeadline(paidAt.UtcDateTime, gym);
+                    // A confirmation processed after that deadline would cancel and refund at once; count from the confirmation instead.
+                    rental.CollectBy = deadline > now.UtcDateTime ? deadline : KeyPickupDeadline(now.UtcDateTime, gym);
+                }
                 rental.ContractStatus = LockerContractStatus.PendingHandover;
                 rental.Locker.LockerStatus = LockerStatus.Reserved;
                 // Cash taken together with the key handover: the key is already in the Member's hand, so there is nothing to collect.
                 if (!keyHandedOver)
                     Notify(rental, "Đã thanh toán thuê tủ", rental.CollectBy is { } deadline
-                        ? FormattableString.Invariant($"Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
-                        : $"Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa.", now.UtcDateTime);
+                        ? FormattableString.Invariant($"Hóa đơn #{charge.Invoice?.InvoiceNumber}. Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
+                        : FormattableString.Invariant($"Hóa đơn #{charge.Invoice?.InvoiceNumber}. Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa."), now.UtcDateTime);
                 break;
             case LockerPaymentPurpose.Renewal:
                 var previousExpiry = RentalExpiry(rental);
@@ -296,13 +298,6 @@ public sealed partial class LockerService
         _ => null
     };
 
-    private static PaymentMethod? ParseRefund(string? method) => method?.Trim().ToUpperInvariant() switch
-    {
-        "CASH" => PaymentMethod.Cash,
-        "BANKTRANSFER" => PaymentMethod.BankTransfer,
-        _ => null
-    };
-
     private static PaymentTransaction BuildCharge(LockerRentalContract rental, LockerPaymentPurpose purpose,
         PaymentMethod method, OrderChannel channel, decimal amount, DateTime now)
     {
@@ -316,7 +311,10 @@ public sealed partial class LockerService
             LockerRentalContract = rental,
             LockerPurpose = purpose,
             PaymentExpiresAt = now.Add(PaymentWindow),
-            HoldExpiresAt = now.Add(method == PaymentMethod.VietQR ? HoldWindow : PaymentWindow)
+            // Counter cash for a Monthly rental holds 24 hours, as PT counter orders do; a Daily rental is paid at the counter at once (15 minutes).
+            HoldExpiresAt = now.Add(method == PaymentMethod.VietQR ? HoldWindow
+                : channel == OrderChannel.Counter && rental.LockerPricingPolicy.RentalType == RentalType.Monthly
+                    ? TimeSpan.FromHours(PackageOrderTiming.CounterPaymentHours) : PaymentWindow)
         };
         order.PaymentTransaction = charge;
         return charge;

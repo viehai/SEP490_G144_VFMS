@@ -15,7 +15,13 @@
     {
         <header class="trainer-panel trainer-stack">
             <div class="trainer-row">
-                <TrainerAvatar Trainer="detail.Profile" />
+                <div class="trainer-avatar-column">
+                    <TrainerAvatar Trainer="detail.Profile" Zoomable="true" Version="_avatarRevision" />
+                    @if (detail.IsOwnProfile)
+                    {
+                        <TrainerAvatarChanger OnChanged="AvatarChangedAsync" />
+                    }
+                </div>
                 <div>
                     <h1>@detail.Profile.FullName</h1>
                     <p class="trainer-muted">@detail.Profile.TrainerRole · @detail.Profile.Specialty · @PTDisplay.Level(detail.Profile.Level) · @detail.Profile.ExperienceYears năm kinh nghiệm</p>
@@ -38,7 +44,7 @@
                 <div class="trainer-row">
                     @if (PackageId is not null)
                     {
-                        @if (_package is { } package && IsPT && detail.Profile.IsAcceptingNewMembers && detail.Profile.Level == package.TrainerLevel)
+                        @if (_package is { } package && IsPT && detail.Profile.IsAcceptingNewMembers && detail.Profile.Level == package.TrainerLevel && detail.OtherActivePTName is null)
                         {
                             <a class="trainer-button trainer-primary" href="@($"/pt-booking/{Id}?package={package.Id}")">Đặt lịch gói @package.Name</a>
                         }
@@ -47,13 +53,18 @@
                             <p class="trainer-muted">Gói PT đã chọn hiện không thể đặt với huấn luyện viên này.</p>
                         }
                     }
-                    else if (IsPT && detail.Profile.IsAcceptingNewMembers && !detail.HasActivePTContract)
+                    else if (IsPT && detail.Profile.IsAcceptingNewMembers && !detail.HasActivePTContract && detail.OtherActivePTName is null)
                     {
                         <a class="trainer-button trainer-primary" href="@($"/trainers/{Id}/packages")">Khám phá gói PT</a>
                     }
                     @if (detail.HasActivePTContract)
                     {
                         <a class="trainer-button" href="@($"/trainers/{Id}/my-pt-schedule")">Xem lịch PT của tôi</a>
+                    }
+                    @if (IsPT && detail.OtherActivePTName is not null)
+                    {
+                        <p class="trainer-muted">Bạn đang học PT @detail.OtherActivePTName. Bạn không thể học nhiều PT cùng lúc.</p>
+                        <a class="trainer-button" href="@($"/trainers/{detail.OtherActivePTProfileId}/my-pt-schedule")">Xem lịch PT của tôi</a>
                     }
                 </div>
             }
@@ -129,6 +140,14 @@
     private bool _loadingReviews;
     private string? _error;
     private int _requestVersion;
+    private int _avatarRevision;
+
+    // Only the owner sees the change control; after saving, the profile is re-read in place.
+    private async Task AvatarChangedAsync()
+    {
+        _detail = await Api.DetailAsync(Id);
+        _avatarRevision++;
+    }
 
     private async Task LoadReviewsAsync(int page)
     {

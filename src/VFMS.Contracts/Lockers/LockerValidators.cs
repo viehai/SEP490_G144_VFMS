@@ -27,8 +27,6 @@ public sealed class LockerTerminationRequestValidator : AbstractValidator<Locker
     public LockerTerminationRequestValidator()
     {
         RuleFor(x => x.SettlementOrderNumber).MaximumLength(50).WithMessage("Mã đơn tất toán không được vượt quá {MaxLength} ký tự.");
-        RuleFor(x => x.RefundMethod).MaximumLength(20).WithMessage("Phương thức hoàn tiền không được vượt quá {MaxLength} ký tự.");
-        RuleFor(x => x.RefundReference).MaximumLength(100).WithMessage("Mã tham chiếu hoàn tiền không được vượt quá {MaxLength} ký tự.");
     }
 }
 
@@ -51,19 +49,14 @@ public sealed class LockerClearanceRequestValidator : AbstractValidator<LockerCl
     }
 }
 
-// UC 5.7 Step 3: zone name and locker number lengths; uniqueness is checked in the Application layer (MSG-48).
+// UC 5.2 Step 3: floor and number of lockers in a new zone; names are generated in the Application layer.
 public sealed class LockerZoneRequestValidator : AbstractValidator<LockerZoneRequest>
 {
     public LockerZoneRequestValidator()
     {
-        // Optional legacy input; the server generates the actual name and ignores the floor.
-        RuleFor(x => x.Name).MaximumLength(100).WithMessage("Tên không được vượt quá {MaxLength} ký tự.");
+        RuleFor(x => x.Floor).InclusiveBetween(-5, 50).WithMessage("Tầng phải từ {From} đến {To}.");
+        RuleFor(x => x.LockerCount).InclusiveBetween(1, 100).WithMessage("Số tủ trong khu phải từ {From} đến {To}.");
     }
-}
-
-public sealed class LockerCreateRequestValidator : AbstractValidator<LockerCreateRequest>
-{
-    public LockerCreateRequestValidator() => RuleFor(x => x.Number).NotEmpty().WithMessage("Số tủ không được để trống.").MaximumLength(20).WithMessage("Số tủ không được vượt quá {MaxLength} ký tự.");
 }
 
 // UC 5.7 Step 3.2, MSG-06

@@ -12,7 +12,6 @@ public sealed class AnnouncementForm
     public AnnouncementCategoryDto Category { get; set; } = AnnouncementCategoryDto.News;
     public AnnouncementAudienceDto Audience { get; set; } = AnnouncementAudienceDto.Everyone;
     public DateTime ExpiryDate { get; set; }
-    public bool Pinned { get; set; }
     public string? ImageUrl { get; set; }
 
     public static AnnouncementForm From(AnnouncementResponse row) => new()
@@ -22,11 +21,10 @@ public sealed class AnnouncementForm
         Category = Enum.Parse<AnnouncementCategoryDto>(row.Category),
         Audience = Enum.Parse<AnnouncementAudienceDto>(row.TargetAudience),
         ExpiryDate = (row.ExpiresAt ?? DateTime.UtcNow).Add(GymOffset).Date,
-        Pinned = row.IsPinned,
         ImageUrl = row.ImageUrl
     };
 
     public AnnouncementRequest ToRequest() => new(
         Title, Content, Category, Audience,
-        DateTime.SpecifyKind(ExpiryDate.Date.AddHours(23).AddMinutes(59) - GymOffset, DateTimeKind.Utc), Pinned, ImageUrl);
+        DateTime.SpecifyKind(ExpiryDate.Date.AddHours(23).AddMinutes(59) - GymOffset, DateTimeKind.Utc), ImageUrl);
 }

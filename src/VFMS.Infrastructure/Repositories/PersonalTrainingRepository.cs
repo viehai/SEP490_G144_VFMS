@@ -98,6 +98,10 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         await Context.TrainerProfiles.Where(p => p.IsActive && !p.AcceptingNewMembers && p.ReadinessSince != null)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<TrainerProfile>> GetAcceptingProfilesWithAccruedDaysAsync(CancellationToken cancellationToken = default) =>
+        await Context.TrainerProfiles.Where(p => p.IsActive && p.AcceptingNewMembers && p.NotAcceptingAccumulatedDays > 0)
+            .ToListAsync(cancellationToken);
+
     // ── Schedule ─────────────────────────────────────────────────
 
     public async Task<IReadOnlyList<PTAvailability>> GetPublishedSlotsAsync(string trainerUserId, CancellationToken cancellationToken = default) =>
@@ -235,6 +239,12 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         Context.PTPurchases.Where(p => p.PTUserId == trainerUserId).Where(PersonalTrainingRules.StillRunning(today))
             .AnyAsync(cancellationToken);
 
+    public async Task<bool> HasOpenPTContractAsync(string memberId, DateOnly today, DateTime nowUtc, CancellationToken cancellationToken = default) =>
+        await Context.PTPurchases.AnyAsync(p => p.MemberUserId == memberId && p.Status == PTPurchaseStatus.PendingPayment &&
+            p.HoldExpiresAt > nowUtc, cancellationToken) ||
+        await Context.PTPurchases.Where(p => p.MemberUserId == memberId).Where(PersonalTrainingRules.StillRunning(today))
+            .AnyAsync(cancellationToken);
+
     public async Task<IReadOnlyList<PTPurchase>> GetExpiredCheckoutsAsync(DateTime now, int take, CancellationToken cancellationToken = default) =>
         await Context.PTPurchases.Include(p => p.Sessions)
             .Include(p => p.Order!).ThenInclude(o => o.PaymentTransaction)
@@ -251,6 +261,15 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         Context.TrainerReviews.AnyAsync(r => r.PTPurchaseId == contractId, cancellationToken);
 
     // ── Sessions ─────────────────────────────────────────────────
+
+    public async Task<IReadOnlyList<PTSession>> GetUnrecordedPastSessionsAsync(DateOnly today, int take, CancellationToken cancellationToken = default) =>
+        await Context.PTSessions.Include(s => s.PTPurchase).ThenInclude(p => p.Sessions)
+            .Include(s => s.PTPurchase).ThenInclude(p => p.Order!).ThenInclude(o => o.Items)
+            // Same set as "awaiting attendance" (Scheduled and its reschedule/cancel proposal states); PendingFreeze and Disputed are excluded.
+            .Where(s => (s.SessionStatus == PTSessionStatus.Scheduled || s.SessionStatus == PTSessionStatus.ReschedulePending ||
+                    s.SessionStatus == PTSessionStatus.RescheduleRequested || s.SessionStatus == PTSessionStatus.CancellationPending ||
+                    s.SessionStatus == PTSessionStatus.CancellationRequested) && s.SessionDate < today)
+            .OrderBy(s => s.Id).Take(take).AsSplitQuery().ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<PTSession>> GetExpiredProposalsAsync(DateTime now, int take, CancellationToken cancellationToken = default) =>
         await Context.PTSessions.Include(s => s.PTPurchase).Where(s =>

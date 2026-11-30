@@ -90,6 +90,8 @@ public sealed partial class PersonalTrainingService(IPersonalTrainingRepository 
     /// including its 14-day make-up period (GBR-14).</summary>
     public async Task ExpireInactiveTrainers(DateOnly today, CancellationToken ct)
     {
+        foreach (var accepting in await repo.GetAcceptingProfilesWithAccruedDaysAsync(ct))
+            TrainerReadinessRules.ResetAfterAcceptingPeriod(accepting, today);
         var profiles = await repo.GetNotAcceptingProfilesAsync(ct);
         var ptRoleId = await repo.GetRoleIdAsync(nameof(UserRole.PT), ct);
         foreach (var profile in profiles)
@@ -114,6 +116,28 @@ public sealed partial class PersonalTrainingService(IPersonalTrainingRepository 
                 nameof(TrainerProfile), profile.Id);
         }
         await repo.SaveChangesAsync(ct);
+    }
+
+    /// <summary>UC 4.6 step 6.3 / GBR-103: a Scheduled session left unrecorded past its day is AutoCompleted and costs one credit.</summary>
+    public async Task AutoCompleteUnrecordedSessions(CancellationToken ct)
+    {
+        var now = Now;
+        await Write(async () =>
+        {
+            var sessions = await repo.GetUnrecordedPastSessionsAsync(DateOnly.FromDateTime(now + YogaTime.GymOffset), 100, ct);
+            foreach (var session in sessions)
+            {
+                ClearProposal(session);
+                session.SessionStatus = PTSessionStatus.AutoCompleted;
+                SettleCredits(session.PTPurchase);
+                Audit(null, nameof(PTSession), session.Id, "AttendanceAutoCompleted");
+                Notify(session.MemberUserId, "Buổi PT được tự động hoàn thành",
+                    $"Buổi {session.SessionDate:dd/MM/yyyy} {session.StartTime:HH:mm} không được điểm danh nên được tự động tính là đã tập.",
+                    nameof(PTSession), session.Id);
+            }
+            await repo.SaveChangesAsync(ct);
+            return Result<bool>.Success(true);
+        }, ct);
     }
 
     public async Task ExpirePending(CancellationToken ct)

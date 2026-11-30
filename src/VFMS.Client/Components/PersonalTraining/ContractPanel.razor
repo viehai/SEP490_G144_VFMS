@@ -142,7 +142,6 @@
                     else { <TrainerStatus Status="@(item.IsAwaitingAttendance ? "AwaitingAttendance" : item.Status)" /> }
                 </div>
                 <p class="trainer-muted">@(item.IsAwaitingAttendance ? "Chưa trừ buổi" : $"Tính {item.CreditUnits} buổi")</p>
-                @if (item.CompletedByCheckIn) { <p class="trainer-muted">Lịch sử điểm danh tự động tại kiosk theo quy tắc cũ.</p> }
                 @if (IsTrainer)
                 {
                     <div class="trainer-row">
@@ -233,17 +232,17 @@
                 @if (_sessionId == item.Id && _editor == MakeUp)
                 {
                     <form class="trainer-stack" @onsubmit="SendMakeUpAsync" @onsubmit:preventDefault>
-                        <p class="trainer-muted">Buổi bù dài 60 phút, bắt đầu vào giờ tròn và trước @(Contract.MakeUpDeadline is { } deadline ? Date(deadline) : "hạn tập bù"). @(IsTrainer ? "Hội viên" : "PT") sẽ xác nhận.</p>
+                        <p class="trainer-muted">Buổi bù chọn một ca PT đã công bố của huấn luyện viên, trước @(Contract.MakeUpDeadline is { } deadline ? Date(deadline) : "hạn tập bù"). @(IsTrainer ? "Hội viên" : "PT") sẽ xác nhận.</p>
                         <fieldset class="trainer-grid" disabled="@_busy">
                             <label>Ngày tập bù<input class="trainer-input" type="date" min="@Today.ToString("yyyy-MM-dd")" @bind="_makeUpDate" /></label>
                             <label>Giờ bắt đầu
-                                <select class="trainer-input" @bind="_makeUpHour">
-                                    @foreach (var hour in MakeUpHours) { <option value="@hour">@($"{hour:00}:00 – {hour + 1:00}:00")</option> }
+                                <select class="trainer-input" @bind="_makeUpStart">
+                                    @foreach (var slot in MakeUpSlots) { <option value="@slot.StartTime.ToString("HH:mm")">@($"{slot.StartTime:HH:mm} – {slot.EndTime:HH:mm}")</option> }
                                 </select>
                             </label>
                         </fieldset>
                         <div class="trainer-row">
-                            <button class="trainer-button trainer-primary" disabled="@_busy">Gửi đề xuất buổi bù</button>
+                            <button class="trainer-button trainer-primary" disabled="@(_busy || !MakeUpSlots.Any())">Gửi đề xuất buổi bù</button>
                             <button type="button" class="trainer-button" @onclick="CloseEditor">Đóng</button>
                         </div>
                     </form>
@@ -268,7 +267,8 @@
                     @if (_calendarOptions is { Length: > 0 } all)
                     {
                         <RescheduleSlotCalendar Options="all" From="item.Date" Disabled="true"
-                                                Original="OriginalMark(item)" Proposed="ProposedMark(item)" />
+                                                Original="OriginalMark(item)" Proposed="ProposedMark(item)"
+                                                Scheduled="ScheduledMark(item)" />
                     }
                     else if (_calendarOptions is null && _busy) { <p role="status">Đang tải lịch…</p> }
                     else
@@ -320,12 +320,17 @@
     private PTRescheduleSlot[] _options = [];
     private PTRescheduleSlot? _requested;
     private DateOnly _from = Today, _makeUpDate = Today.AddDays(1);
-    private int _makeUpHour = 9;
+    private string _makeUpStart = "";
+    private PTWeeklySlot[] _template = [];
     private int? _sessionId, _selectedCalendarSession, _calendarSession;
     private PTRescheduleSlot[]? _calendarOptions;
     private static bool CanLoadOptions(PTSessionResponse item) =>
         item.Status is "Scheduled" or "ReschedulePending" or "RescheduleRequested" && IsFuture(item.Date, item.StartTime);
-    private static (DateOnly, TimeOnly)? OriginalMark(PTSessionResponse item) => (item.Date, item.StartTime);
+    // "Buổi ban đầu" only while a reschedule is pending; once accepted the session's slot is "Đã lên lịch".
+    private static (DateOnly, TimeOnly)? OriginalMark(PTSessionResponse item) =>
+        item.Proposal is { Type: "Reschedule" } ? (item.Date, item.StartTime) : null;
+    private static (DateOnly, TimeOnly)? ScheduledMark(PTSessionResponse item) =>
+        item.Proposal is null && item.Status == "Scheduled" ? (item.Date, item.StartTime) : null;
     private static (DateOnly, TimeOnly)? ProposedMark(PTSessionResponse item) =>
         item.Proposal is { Type: "Reschedule" } p ? (p.Date, p.StartTime) : null;
 
@@ -368,12 +373,10 @@
     private PTCalendarSlot[] CalendarSlots => Visible.Select(s => new PTCalendarSlot(s.Id, s.Date, s.StartTime, s.EndTime, s.Status))
         .Concat(Visible.Where(s => s.Proposal is { Type: "Reschedule" } p && p.ExpiresAt > DateTime.UtcNow)
             .Select(s => new PTCalendarSlot(-s.Id, s.Proposal!.Date, s.Proposal.StartTime, s.Proposal.EndTime, "Proposed"))).ToArray();
-    // UC 4.7: a 60-minute make-up starts on a whole hour and ends by gym closing time.
-    private IEnumerable<int> MakeUpHours => MakeUpStartHours(Contract);
-    public static IEnumerable<int> MakeUpStartHours(PTContractResponse? contract) =>
-        contract is { GymOpenTime: { } open, GymCloseTime: { } close } && open < close
-            ? Enumerable.Range(open.Hour + (open.Minute > 0 ? 1 : 0), Math.Max(0, close.Hour - open.Hour - (open.Minute > 0 ? 1 : 0)))
-            : Enumerable.Range(5, 18);
+    // UC 4.7: a make-up is one of the trainer's published slots on the chosen day (the server also rejects busy slots).
+    private IEnumerable<PTWeeklySlot> MakeUpSlots => MakeUpSlotsOn(_template, _makeUpDate);
+    public static IEnumerable<PTWeeklySlot> MakeUpSlotsOn(IEnumerable<PTWeeklySlot> template, DateOnly date) =>
+        template.Where(t => t.DayOfWeek == date.DayOfWeek).OrderBy(t => t.StartTime);
     // UC 4.10: the server decides eligibility (completed, final session held); a contract is reviewed once, also after a reload.
     private bool CanOfferReview => !_reviewed && !Contract.HasReview && Contract.CanReview;
     private string? ReviewNotice => _reviewed || Contract.HasReview
@@ -439,11 +442,11 @@
 
     private void CloseEditor() { _editor = null; _sessionId = null; }
     private void OpenEditor(PTSessionResponse item, string editor) { _sessionId = item.Id; _editor = editor; _absenceReason = ""; }
-    private void OpenMakeUp(PTSessionResponse item)
+    private async Task OpenMakeUp(PTSessionResponse item)
     {
         OpenEditor(item, MakeUp);
         _makeUpDate = Today.AddDays(1);
-        if (!MakeUpHours.Contains(_makeUpHour)) _makeUpHour = MakeUpHours.FirstOrDefault(9);
+        await RunAsync(async () => _template = await Api.WeeklyTemplateAsync(Contract.TrainerId));
     }
 
     private Task SendAbsenceAsync() => _sessionId is { } id
@@ -456,7 +459,7 @@
         : Task.CompletedTask;
 
     private Task SendMakeUpAsync() => _sessionId is { } id
-        ? RunAsync(async () => { await Api.ProposeMakeUpAsync(id, new(_makeUpDate, new TimeOnly(_makeUpHour, 0))); CloseEditor(); },
+        ? RunAsync(async () => { await Api.ProposeMakeUpAsync(id, new(_makeUpDate, MakeUpSlots.FirstOrDefault(t => t.StartTime.ToString("HH:mm") == _makeUpStart)?.StartTime ?? MakeUpSlots.First().StartTime)); CloseEditor(); },
             "Đã gửi đề xuất buổi bù.", refresh: true)
         : Task.CompletedTask;
 
