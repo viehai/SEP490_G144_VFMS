@@ -179,7 +179,8 @@ public sealed partial class PersonalTrainingService
 
     private async Task<Result<FreezePlan>> PlanFreeze(PTPurchase p, PTFreezeRequest input, CancellationToken ct)
     {
-        if (EffectiveStatus(p) != PTPurchaseStatus.Active || input.StartDate < Today ||
+        // Yêu cầu bảo lưu phải gửi trước ít nhất 2 ngày so với ngày bắt đầu.
+        if (EffectiveStatus(p) != PTPurchaseStatus.Active || input.StartDate < Today.AddDays(2) ||
             input.StartDate > p.EndDate || input.StartDate < p.StartDate)
             return Conflict<FreezePlan>("Ngày bảo lưu hoặc trạng thái hợp đồng không hợp lệ.");
         if (p.PTFreezes.Any(f => f.RequestStatus == PTFreezeRequestStatus.Pending || Approved(f)))

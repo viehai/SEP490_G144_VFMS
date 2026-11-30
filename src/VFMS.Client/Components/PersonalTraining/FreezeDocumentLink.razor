@@ -5,8 +5,7 @@
 
 @if (Document is { } document)
 {
-    <p class="trainer-copy">Minh chứng: <button type="button" class="trainer-link" disabled="@_busy" @onclick="DownloadAsync">@document.FileName</button>
-        <span class="trainer-muted">(@((document.Size / 1024d).ToString("0.#")) KiB)</span></p>
+    <p class="trainer-copy">Minh chứng: <button type="button" class="trainer-link" disabled="@_busy" @onclick="DownloadAsync">@document.FileName</button></p>
 }
 
 @code {

@@ -9,7 +9,7 @@ namespace VFMS.UnitTests.Feature34;
 
 public sealed class RequestFreezeTests
 {
-    private static readonly DateOnly Start = PtKit.Tomorrow; // Tue 2026-06-16
+    private static readonly DateOnly Start = PtKit.Today.AddDays(2); // the freeze must be submitted at least 2 days before it starts
     private static readonly DateOnly ContractEnd = new(2026, 9, 30);
 
     private static PTPurchase Contract(PTPurchaseStatus status = PTPurchaseStatus.Active, PTFreeze? freeze = null)
@@ -63,7 +63,7 @@ public sealed class RequestFreezeTests
     }
     [Fact] public async Task UTCID02() { var (s, _) = Setup(Contract()); Ok(await Submit(s, "m1", 10, Rq(days: 3), default)); }
     [Fact] public async Task UTCID03() { var (s, _) = Setup(Contract()); Ok(await Submit(s, "m1", 10, Rq(days: 14), default)); }
-    [Fact] public async Task UTCID04() { var (s, _) = Setup(Contract()); Ok(await Submit(s, "m1", 10, Rq(PtKit.Today), default)); }
+    [Fact] public async Task UTCID04() { var (s, _) = Setup(Contract()); Fail(await Submit(s, "m1", 10, Rq(PtKit.Today.AddDays(1)), default), "PT_CONFLICT"); }
     [Fact] public async Task UTCID05() { var (s, _) = Setup(Contract()); Fail(await Submit(s, "m1", 10, Rq(days: 2), default), "PT_FREEZE_DURATION"); }
     [Fact] public async Task UTCID06() { var (s, _) = Setup(Contract()); Fail(await Submit(s, "m1", 10, Rq(days: 15), default), "PT_FREEZE_DURATION"); }
     [Fact] public async Task UTCID07() { var (s, _) = Setup(Contract()); Fail(await Submit(s, "m1", 10, Rq(PtKit.Today.AddDays(-1)), default), "PT_CONFLICT"); }

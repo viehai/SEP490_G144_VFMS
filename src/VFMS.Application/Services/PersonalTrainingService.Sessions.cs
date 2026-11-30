@@ -91,7 +91,9 @@ public sealed partial class PersonalTrainingService
             total, used, reserved, status == PTPurchaseStatus.Expired ? 0 : Math.Max(0, total - used - reserved),
             Math.Max(0, total - used),
             p.FreezeMinimumDaysSnapshot, p.FreezeMaxTotalDaysSnapshot, RemainingFreezeDays(p),
-            p.Sessions.OrderBy(s => s.SessionDate).ThenBy(s => s.StartTime)
+            // A session cancelled by a freeze or a make-up move is shown once: its live replacement replaces it.
+            p.Sessions.Where(s => !(s.SessionStatus == PTSessionStatus.Cancelled && HasLiveReplacement(p, s.Id)))
+                .OrderBy(s => s.SessionDate).ThenBy(s => s.StartTime)
                 .Select(s => SessionResponse(s, Now, viewerId) with
                 {
                     IsMakeUpUnit = MakeUpUnits(p).Contains(s),
