@@ -111,14 +111,14 @@ public sealed record PTAssignedMember(int ContractId, string MemberId, string Fu
 /// name for the assigned trainer's weekly pattern; ReplacementTrainerId is accepted only to reject retired transfer requests.
 /// </summary>
 public sealed record PTFreezeRequest(DateOnly StartDate, DateOnly ResumeDate, string Reason,
-    PTEarlyResumeMove[]? Moves = null, string? ReplacementTrainerId = null, int[]? ReplacementTemplateIds = null,
-    PTFreezeDocumentUpload? Document = null);
+    PTEarlyResumeMove[]? Moves = null, int[]? ReplacementTemplateIds = null,
+    PTFreezeDocumentUpload? Document = null, string? PreviewToken = null);
 /// <summary>Evidence file sent with the freeze request (required when submitting; omitted by the schedule preview).</summary>
 public sealed record PTFreezeDocumentUpload(string FileName, string ContentType, byte[] Content);
 public sealed record PTFreezeDocumentInfo(string FileName, string ContentType, long Size);
 /// <summary>Proposed sessions after the freeze; SessionsNeedingSlot lists frozen sessions with no free slot yet.</summary>
 public sealed record PTFreezeProposal(DateOnly ExpiresOn, IReadOnlyList<PTPlannedSession> Sessions,
-    IReadOnlyList<int> SessionsNeedingSlot);
+    IReadOnlyList<int> SessionsNeedingSlot, string? PreviewToken = null);
 public sealed record PTPlannedSession(int OriginalSessionId, DateOnly Date, TimeOnly StartTime, TimeOnly EndTime, string TrainerId);
 public sealed record PTFreezeDecision(bool Approve, string? Reason);
 public sealed record PTFreezeResponse(int Id, int ContractId, string MemberId, string TrainerId, DateOnly StartDate,
@@ -168,7 +168,7 @@ public sealed record PTFreezeChangePreview(string Type, DateOnly ExpiresOn, PTWi
 public sealed record PTEarlyResumeMove(int SessionId, DateOnly Date, TimeOnly StartTime);
 public sealed record PTEarlyResumeRequest(DateOnly ResumeDate, PTEarlyResumeMove[]? Moves = null, int[]? TemplateIds = null);
 public sealed record PTEarlyResumeConfirmation(DateOnly ResumeDate, DateOnly CurrentResumeDate,
-    PTEarlyResumeMove[] Moves);
+    PTEarlyResumeMove[] Moves, int[]? TemplateIds = null);
 public sealed record PTEarlyResumePreview(DateOnly CurrentResumeDate, DateOnly ResumeDate, DateOnly ExpiresOn,
     int ActualFrozenDays, int RemainingFreezeDays, IReadOnlyList<PTEarlyResumeMove> Moves,
     IReadOnlyList<PTSessionResponse> Sessions, IReadOnlyList<int> SessionsNeedingNewSlot,

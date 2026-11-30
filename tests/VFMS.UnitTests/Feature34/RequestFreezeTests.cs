@@ -37,10 +37,17 @@ public sealed class RequestFreezeTests
         return (s, r);
     }
 
-    private static PTFreezeRequest Rq(DateOnly? start = null, int days = 7, string? replacement = null)
+    private static PTFreezeRequest Rq(DateOnly? start = null, int days = 7)
     {
         var st = start ?? Start;
-        return new PTFreezeRequest(st, st.AddDays(days), "Travel", null, replacement, null, new("evidence.pdf", "application/pdf", "%PDF-1.4\n%%EOF"u8.ToArray()));
+        return new PTFreezeRequest(st, st.AddDays(days), "Travel", null, null, new("evidence.pdf", "application/pdf", "%PDF-1.4\n%%EOF"u8.ToArray()));
+    }
+    // M1: a freeze is submitted only after its preview returned the same schedule.
+    private static async Task<Result<PTFreezeResponse>> Submit(PersonalTrainingService s, string actor, int id, PTFreezeRequest rq, CancellationToken ct)
+    {
+        var preview = await s.PreviewFreezeRequest(actor, id, rq, ct);
+        if (!preview.IsSuccess) return Result<PTFreezeResponse>.Failure(preview.ErrorMessage!, preview.ErrorCode!, preview.StatusCode);
+        return await s.RequestFreeze(actor, id, rq with { PreviewToken = preview.Data!.PreviewToken }, ct);
     }
     private static void Ok(Result<PTFreezeResponse> x) { Assert.True(x.IsSuccess, x.ErrorCode); Assert.Equal(201, x.StatusCode); Assert.Equal("Pending", x.Data!.Status); }
     private static void Fail(Result<PTFreezeResponse> x, string code) { Assert.False(x.IsSuccess); Assert.Equal(code, x.ErrorCode); }
@@ -48,24 +55,23 @@ public sealed class RequestFreezeTests
     [Fact] public async Task UTCID01()
     {
         var c = Contract(); var (s, r) = Setup(c);
-        Ok(await s.RequestFreeze("m1", 10, Rq(), default));
+        Ok(await Submit(s, "m1", 10, Rq(), default));
         Assert.Single(r.Added.OfType<PTFreeze>());
         Assert.Equal(PTSessionStatus.PendingFreeze, c.Sessions.First(e => e.Id == 100).SessionStatus);
         Assert.Contains(c.Sessions, e => e.SessionStatus == PTSessionStatus.FreezeHold);
         Assert.Contains(r.Added, x => x is Notification);
     }
-    [Fact] public async Task UTCID02() { var (s, _) = Setup(Contract()); Ok(await s.RequestFreeze("m1", 10, Rq(days: 3), default)); }
-    [Fact] public async Task UTCID03() { var (s, _) = Setup(Contract()); Ok(await s.RequestFreeze("m1", 10, Rq(days: 14), default)); }
-    [Fact] public async Task UTCID04() { var (s, _) = Setup(Contract()); Ok(await s.RequestFreeze("m1", 10, Rq(PtKit.Today), default)); }
-    [Fact] public async Task UTCID05() { var (s, _) = Setup(Contract()); Fail(await s.RequestFreeze("m1", 10, Rq(days: 2), default), "PT_FREEZE_DURATION"); }
-    [Fact] public async Task UTCID06() { var (s, _) = Setup(Contract()); Fail(await s.RequestFreeze("m1", 10, Rq(days: 15), default), "PT_FREEZE_DURATION"); }
-    [Fact] public async Task UTCID07() { var (s, _) = Setup(Contract()); Fail(await s.RequestFreeze("m1", 10, Rq(PtKit.Today.AddDays(-1)), default), "PT_CONFLICT"); }
-    [Fact] public async Task UTCID08() { var (s, _) = Setup(Contract()); Fail(await s.RequestFreeze("m1", 10, Rq(ContractEnd.AddDays(1)), default), "PT_CONFLICT"); }
-    [Fact] public async Task UTCID09() { var (s, _) = Setup(Contract()); Fail(await s.RequestFreeze("m1", 10, Rq(replacement: "pt2"), default), "PT_CONFLICT"); }
-    [Fact] public async Task UTCID10() { var (s, _) = Setup(Contract(PTPurchaseStatus.Completed)); Fail(await s.RequestFreeze("m1", 10, Rq(), default), "PT_CONFLICT"); }
-    [Fact] public async Task UTCID11() { var (s, _) = Setup(Contract(freeze: new PTFreeze { RequestStatus = PTFreezeRequestStatus.Pending })); Fail(await s.RequestFreeze("m1", 10, Rq(), default), "PT_CONFLICT"); }
-    [Fact] public async Task UTCID12() { var (s, _) = Setup(Contract(freeze: new PTFreeze { RequestStatus = PTFreezeRequestStatus.Approved, RequestedStartDate = new DateOnly(2026, 7, 1), RequestedEndDate = new DateOnly(2026, 7, 8), ActualEndDate = new DateOnly(2026, 7, 8) })); Fail(await s.RequestFreeze("m1", 10, Rq(), default), "PT_CONFLICT"); }
-    [Fact] public async Task UTCID13() { var (s, _) = Setup(Contract(), freeSlots: false); Fail(await s.RequestFreeze("m1", 10, Rq(), default), "PT_FREEZE_SLOT_REQUIRED"); }
-    [Fact] public async Task UTCID14() { var (s, _) = Setup(Contract()); Fail(await s.RequestFreeze("nobody", 10, Rq(), default), "PT_FORBIDDEN"); }
-    [Fact] public async Task UTCID15() { var (s, _) = Setup(null); Fail(await s.RequestFreeze("m1", 999, Rq(), default), "PT_NOT_FOUND"); }
+    [Fact] public async Task UTCID02() { var (s, _) = Setup(Contract()); Ok(await Submit(s, "m1", 10, Rq(days: 3), default)); }
+    [Fact] public async Task UTCID03() { var (s, _) = Setup(Contract()); Ok(await Submit(s, "m1", 10, Rq(days: 14), default)); }
+    [Fact] public async Task UTCID04() { var (s, _) = Setup(Contract()); Ok(await Submit(s, "m1", 10, Rq(PtKit.Today), default)); }
+    [Fact] public async Task UTCID05() { var (s, _) = Setup(Contract()); Fail(await Submit(s, "m1", 10, Rq(days: 2), default), "PT_FREEZE_DURATION"); }
+    [Fact] public async Task UTCID06() { var (s, _) = Setup(Contract()); Fail(await Submit(s, "m1", 10, Rq(days: 15), default), "PT_FREEZE_DURATION"); }
+    [Fact] public async Task UTCID07() { var (s, _) = Setup(Contract()); Fail(await Submit(s, "m1", 10, Rq(PtKit.Today.AddDays(-1)), default), "PT_CONFLICT"); }
+    [Fact] public async Task UTCID08() { var (s, _) = Setup(Contract()); Fail(await Submit(s, "m1", 10, Rq(ContractEnd.AddDays(1)), default), "PT_CONFLICT"); }
+    [Fact] public async Task UTCID10() { var (s, _) = Setup(Contract(PTPurchaseStatus.Completed)); Fail(await Submit(s, "m1", 10, Rq(), default), "PT_CONFLICT"); }
+    [Fact] public async Task UTCID11() { var (s, _) = Setup(Contract(freeze: new PTFreeze { RequestStatus = PTFreezeRequestStatus.Pending })); Fail(await Submit(s, "m1", 10, Rq(), default), "PT_CONFLICT"); }
+    [Fact] public async Task UTCID12() { var (s, _) = Setup(Contract(freeze: new PTFreeze { RequestStatus = PTFreezeRequestStatus.Approved, RequestedStartDate = new DateOnly(2026, 7, 1), RequestedEndDate = new DateOnly(2026, 7, 8), ActualEndDate = new DateOnly(2026, 7, 8) })); Fail(await Submit(s, "m1", 10, Rq(), default), "PT_CONFLICT"); }
+    [Fact] public async Task UTCID13() { var (s, _) = Setup(Contract(), freeSlots: false); Fail(await Submit(s, "m1", 10, Rq(), default), "PT_FREEZE_SLOT_REQUIRED"); }
+    [Fact] public async Task UTCID14() { var (s, _) = Setup(Contract()); Fail(await Submit(s, "nobody", 10, Rq(), default), "PT_FORBIDDEN"); }
+    [Fact] public async Task UTCID15() { var (s, _) = Setup(null); Fail(await Submit(s, "m1", 999, Rq(), default), "PT_NOT_FOUND"); }
 }

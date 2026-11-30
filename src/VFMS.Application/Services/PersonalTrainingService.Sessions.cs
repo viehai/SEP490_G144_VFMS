@@ -252,7 +252,8 @@ public sealed partial class PersonalTrainingService
                     session.EndTime, now, ct, isMakeUp: true) is { } error)
                 return error;
 
-            session.ProposalExpiresAt = new[] { now.AddHours(24), Utc(session.SessionDate, session.StartTime) }.Min();
+            // UC 4.7: the other party answers a make-up proposal at least 12 hours before the chosen make-up session.
+            session.ProposalExpiresAt = Utc(session.SessionDate, session.StartTime).AddHours(-12);
             contract.Sessions.Add(session);
             await repo.SaveChangesAsync(ct);
             Audit(actor, nameof(PTSession), session.Id, asTrainer ? "MakeUpProposed" : "MakeUpRequested");

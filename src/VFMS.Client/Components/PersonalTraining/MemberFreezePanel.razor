@@ -141,7 +141,8 @@
                                 <h5>Ca giữ @Date(session.Date) · @Time(session.StartTime)@(held.SessionsNeedingSlot.Contains(session.OriginalSessionId) ? " · cần chọn ca" : "")@(DraftSlot(draft) is { } picked ? $" · đã chọn {Date(picked.Date)} {Time(picked.Start)}" : "")</h5>
                                 <FreezeSlotPicker ContractId="Contract.Id" From="freeze.ResumeDate" FreezeId="freeze.Id"
                                                   OriginalSessionId="session.OriginalSessionId" Disabled="@_busy"
-                                                  Current="DraftSlot(draft)" Picked="slot => PickMove(draft, slot)" />
+                                                  Current="DraftSlot(draft)" Picked="slot => PickMove(draft, slot)"
+                                                  Conflict="held.SessionsNeedingSlot.Contains(session.OriginalSessionId) ? (((DateOnly Date, TimeOnly Start)?)(session.Date, session.StartTime)) : null" />
                             </div>
                         }
                         <div class="trainer-row">
@@ -298,7 +299,7 @@
 
     private PTFreezeRequest BuildRequest() => new(_start, Resume, _reason.Trim(), _moves.Where(m => m.Value.Date is not null && m.Value.Start is not null)
             .Select(m => new PTEarlyResumeMove(m.Key, m.Value.Date!.Value, m.Value.Start!.Value)).ToArray(),
-            null, _ownSelected.Count > 0 ? _ownSelected.Values.ToArray() : null);
+            _ownSelected.Count > 0 ? _ownSelected.Values.ToArray() : null);
 
     private Task PreviewRequestAsync() => RunAsync(async () =>
     {
@@ -347,7 +348,8 @@
         await stream.CopyToAsync(buffer);
         await Api.RequestFreezeAsync(Contract.Id, BuildRequest() with
         {
-            Document = new(file.Name, MembershipFreezeDocumentChooser.ContentType(file)!, buffer.ToArray())
+            Document = new(file.Name, MembershipFreezeDocumentChooser.ContentType(file)!, buffer.ToArray()),
+            PreviewToken = _proposal.PreviewToken
         });
         ClearProposal();
         _hasLiveRequest = true;
@@ -422,7 +424,8 @@
     private Task ConfirmAsync() => _early is { } early && _preview is { SessionsNeedingNewSlot.Count: 0 } preview
         ? RunAsync(async () =>
         {
-            await Api.ConfirmResumeAsync(early.Id, new(preview.ResumeDate, preview.CurrentResumeDate, preview.Moves.ToArray()));
+            await Api.ConfirmResumeAsync(early.Id, new(preview.ResumeDate, preview.CurrentResumeDate, preview.Moves.ToArray(),
+                _earlySelected.Count > 0 ? _earlySelected.Values.ToArray() : null));
             CloseEarlyResume();
             Toasts.Show("Đã gửi yêu cầu tập lại sớm. Bảo lưu giữ nguyên cho đến khi Quản lý duyệt.");
             await Changed.InvokeAsync();

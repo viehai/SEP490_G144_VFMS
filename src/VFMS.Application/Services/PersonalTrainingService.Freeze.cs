@@ -168,13 +168,17 @@ public sealed partial class PersonalTrainingService
         return Result<FreezePlan>.Success(new(p.PTUserId, planned, missing, [], end));
     }
 
+    /// <summary>Fingerprint of a freeze plan: the preview and the submit must produce the same schedule.</summary>
+    private static string FreezeToken(FreezePlan plan, DateOnly start, DateOnly resume) =>
+        Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            string.Join("|", new[] { start.ToString("yyyy-MM-dd"), resume.ToString("yyyy-MM-dd"), plan.TrainerId }
+                .Concat(plan.Sessions.Select(r => $"{r.Original.Id}@{r.Slot.Date:yyyy-MM-dd}@{r.Slot.StartTime:HH:mm}"))))));
+
     private static PTPlannedSession Planned(Replacement r, string trainerId) =>
         new(r.Original.Id, r.Slot.Date, r.Slot.StartTime, r.Slot.EndTime, trainerId);
 
     private async Task<Result<FreezePlan>> PlanFreeze(PTPurchase p, PTFreezeRequest input, CancellationToken ct)
     {
-        if (input.ReplacementTrainerId is not null)
-            return Conflict<FreezePlan>("Không còn hỗ trợ đổi huấn luyện viên của hợp đồng PT.");
         if (EffectiveStatus(p) != PTPurchaseStatus.Active || input.StartDate < Today ||
             input.StartDate > p.EndDate || input.StartDate < p.StartDate)
             return Conflict<FreezePlan>("Ngày bảo lưu hoặc trạng thái hợp đồng không hợp lệ.");
@@ -202,7 +206,8 @@ public sealed partial class PersonalTrainingService
         var data = plan.Data!;
         return Result<PTFreezeProposal>.Success(new(data.End,
             data.Sessions.Select(r => Planned(r, data.TrainerId)).ToArray(),
-            data.Missing.Concat(data.Conflicts.Select(c => c.Original.Id)).ToArray()));
+            data.Missing.Concat(data.Conflicts.Select(c => c.Original.Id)).ToArray(),
+            FreezeToken(data, input.StartDate, input.ResumeDate)));
     }
 
     public Task<Result<PTFreezeResponse>> RequestFreeze(string actor, int id, PTFreezeRequest input, CancellationToken ct) =>
@@ -232,6 +237,11 @@ public sealed partial class PersonalTrainingService
             if (plan.Missing.Count > 0 || plan.Conflicts.Count > 0)
                 return Result<PTFreezeResponse>.Failure("Một số buổi chưa có ca trống sau bảo lưu. Hãy chọn ca khác.",
                     "PT_FREEZE_SLOT_REQUIRED", 409);
+
+            // M1: the Member must have previewed exactly this schedule before submitting.
+            if (input.PreviewToken is null || input.PreviewToken != FreezeToken(plan, input.StartDate, input.ResumeDate))
+                return Result<PTFreezeResponse>.Failure("Vui lòng xem lịch sau bảo lưu trước khi gửi yêu cầu.",
+                    "PT_FREEZE_PREVIEW_REQUIRED", 409);
 
             var freeze = new PTFreeze
             {
@@ -326,9 +336,7 @@ public sealed partial class PersonalTrainingService
             slots = plan.Data.Sessions.Select(r => r.Slot).ToArray();
             end = plan.Data.End;
         }
-        var replacementName = f.ReplacementTrainerId is { } trainerId
-            ? await repo.GetUserNameAsync(trainerId, ct)
-            : null;
+        string? replacementName = null;
         PTCalendarSlot Slot(PTSession s) => new(s.PTAvailabilityId ?? 0, s.SessionDate, s.StartTime, s.EndTime, s.SessionStatus.ToString());
         return Result<PTFreezePreview>.Success(new(end, slots, replacementName)
         {
@@ -354,7 +362,16 @@ public sealed partial class PersonalTrainingService
                 return Conflict<PTFreezeResponse>("Hội viên đã gửi yêu cầu rút bảo lưu. Hãy xử lý yêu cầu rút trước.");
             var now = Now;
             var previousTrainer = purchase.PTUserId;
-            if (input.Approve)
+            // Duyệt sau ngày phục hồi: không xếp ca mới. Buổi trong khoảng bảo lưu chưa đến thành buổi bù,
+            // buổi đã đến giữ nguyên. Ngày kết thúc = buổi cuối còn lại (buổi bù chưa đặt chưa có ngày).
+            if (input.Approve && Today >= f.RequestedEndDate)
+            {
+                ReleaseFreeze(purchase, f, now);
+                purchase.EndDate = LastSessionDate(purchase);
+                f.ActualEndDate = f.RequestedEndDate;
+                f.RequestStatus = PTFreezeRequestStatus.Approved;
+            }
+            else if (input.Approve)
             {
                 var holds = Holds(purchase);
                 if (holds.Length == 0)
@@ -524,7 +541,7 @@ public sealed partial class PersonalTrainingService
             var f = p.PTFreezes.Single(x => x.Id == id);
             if (f.RequestStatus != PTFreezeRequestStatus.Pending)
                 return Conflict<PTFreezeResponse>("Chỉ đổi ca được khi yêu cầu bảo lưu đang chờ duyệt.");
-            if (f.ReplacementTrainerId is not null || Holds(p).Any(h => h.PTUserId != p.PTUserId))
+            if (Holds(p).Any(h => h.PTUserId != p.PTUserId))
                 return Conflict<PTFreezeResponse>("Yêu cầu cũ có đổi huấn luyện viên không còn được sửa. Vui lòng rút hoặc nhờ Quản lý từ chối rồi gửi lại.");
             var now = Now;
             var holds = Holds(p);
