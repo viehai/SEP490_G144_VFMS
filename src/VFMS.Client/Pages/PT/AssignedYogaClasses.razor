@@ -19,16 +19,26 @@
 
     <StatusMessage Error="@_error" />
 
-    @* GBR-146/GBR-81: classes of this instructor that were cancelled, with the reason. *@
-    @foreach (var c in _cancelled)
+    @* GBR-146/GBR-81: classes of this instructor that were cancelled, with the reason. Folded into one panel so the week's schedule stays at the top. *@
+    @if (_cancelled.Count > 0)
     {
-        <div role="alert" class="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">
-            <p><b>Lớp @c.ClassName đã bị hủy</b> ngày @DateTime.SpecifyKind(c.CancelledAt, DateTimeKind.Utc).AddHours(7).ToString("dd/MM/yyyy HH:mm").</p>
-            @if (!string.IsNullOrWhiteSpace(c.Reason))
-            {
-                <p class="mt-1"><b>Lý do:</b> @c.Reason</p>
-            }
-        </div>
+        <details class="cancelled-panel rounded-xl border border-[#D8D1CD] bg-white">
+            <summary class="flex cursor-pointer list-none items-center gap-3 px-5 py-3 text-sm" style="min-height:44px">
+                <span class="h-2 w-2 shrink-0 rounded-full" style="background:#B83A3A" aria-hidden="true"></span>
+                <span class="flex-1 font-semibold">Lớp đã bị hủy gần đây (@_cancelled.Count)</span>
+                <svg class="cancelled-panel__chevron h-4 w-4 text-[#6F6966]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </summary>
+            <ul class="divide-y border-t text-sm" style="border-color:#ECE6E2">
+                @foreach (var c in _cancelled)
+                {
+                    <li @key="c.YogaClassId" class="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-5 py-3" style="border-color:#ECE6E2">
+                        <span class="font-semibold">@c.ClassName</span>
+                        <span class="text-xs tabular-nums text-[#6F6966]">Hủy lúc @DateTime.SpecifyKind(c.CancelledAt, DateTimeKind.Utc).AddHours(7).ToString("dd/MM/yyyy HH:mm")</span>
+                        <p class="w-full text-[#6F6966]">Lý do: @(string.IsNullOrWhiteSpace(c.Reason) ? "Không ghi lý do." : c.Reason)</p>
+                    </li>
+                }
+            </ul>
+        </details>
     }
 
     @if (_loading)

@@ -46,7 +46,7 @@ public sealed partial class RouterAuthenticationTests
             "Staff", typeof(StaffPTLayout),
             [
                 "Tổng quan", "/staff/dashboard", "/staff/dashboard#quick-actions",
-                "Lễ tân & điểm danh", "/staff/check-ins", "/kiosk", "/staff/yoga",
+                "Lễ tân & điểm danh", "/staff/check-ins", "/kiosk",
                 "Khách hàng", "/staff/customers/create", "/staff/consultations", "/staff/feedback",
                 "Đơn hàng", "/staff/membership-cash-receipt", "/staff/supplement-orders",
                 "Tủ đồ", "/staff/lockers", "/staff/locker-contracts",

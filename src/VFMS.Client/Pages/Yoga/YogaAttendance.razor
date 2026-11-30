@@ -1,24 +1,23 @@
 @page "/pt/yoga/sessions/{SessionId:int}/attendance"
-@page "/staff/yoga/sessions/{SessionId:int}/attendance"
 @layout StaffPTLayout
-@attribute [Authorize(Roles = "YogaInstructor,Staff")]
+@attribute [Authorize(Roles = "YogaInstructor")]
 @using Microsoft.AspNetCore.Authorization
 @using VFMS.Client.Components.Operations
 @using VFMS.Contracts.Yoga
 @inject VfmsApiClient Api
+@inject ToastService Toasts
 @inject IJSRuntime JS
 @using Microsoft.Extensions.Logging
 @inject ILogger<YogaAttendance> Log
-@inject NavigationManager Navigation
 @implements IAsyncDisposable
 
 <PageTitle>Điểm danh Yoga | Victor Fitness</PageTitle>
 
-@* UC-42 Take Yoga Attendance: the session's instructor or any Staff (GBR-86); a member's QR marks them Attended (GBR-88). *@
+@* UC-42 Take Yoga Attendance: only the session's Yoga Instructor (GBR-86); a member's QR marks them Attended (GBR-88). *@
 <div class="workspace-page space-y-8 font-['Inter',sans-serif] text-[#242424]">
     <PageHeader Overline="VFMS / YOGA / ĐIỂM DANH" Title="@(_roster?.ClassName ?? "Điểm danh")"
                 Description="@(_roster is null ? "" : $"Buổi {VFMS.Client.Components.Memberships.YogaClassCard.DayName(_roster.Date)} {_roster.Date:dd/MM/yyyy} lúc {_roster.StartTime:HH\\:mm}. Đánh dấu từng học viên rồi gửi danh sách.")">
-        <a href="@BackHref" class="text-sm font-semibold text-[#B83A3A] underline underline-offset-4">← Danh sách buổi học</a>
+        <a href="/pt/yoga" class="text-sm font-semibold text-[#B83A3A] underline underline-offset-4">← Danh sách buổi học</a>
     </PageHeader>
 
     <StatusMessage Notice="@_notice" Error="@_error" />
@@ -121,7 +120,6 @@
 
     private bool Closed => _roster?.SubmittedAt is not null;
     private bool AllMarked => _marks.Values.All(m => m is not null);
-    private string BackHref => Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("pt/", StringComparison.OrdinalIgnoreCase) ? "/pt/yoga" : "/staff/yoga";
 
     protected override async Task OnParametersSetAsync()
     {
@@ -146,15 +144,16 @@
     {
         if (_working || !AllMarked) return;
         _working = true;
-        _notice = _error = null;
         try
         {
             var marks = _marks.Select(m => new YogaAttendanceMark(m.Key, m.Value!.Value)).ToList();
+            _notice = null;
             Apply(await Api.PostAsync<YogaAttendanceRosterResponse>($"api/yoga/sessions/{SessionId}/attendance", new SubmitYogaAttendanceRequest(marks)));
-            _notice ??= "Đã gửi danh sách điểm danh.";
+            Toasts.Show(_notice ?? "Đã gửi danh sách điểm danh.");
+            _notice = null;
             await StopCamera();
         }
-        catch (ApiException ex) { _error = Translate(ex); }
+        catch (ApiException ex) { Toasts.ShowError(Translate(ex)); }
         finally { _working = false; }
     }
 
@@ -168,41 +167,40 @@
 
     private async Task StartCamera()
     {
-        _error = null;
         try
         {
             await JS.InvokeVoidAsync("import", "./js/qr-code.js");
             _cameraOn = await JS.InvokeAsync<bool>("vfmsQr.startCamera", _video);
         }
-        catch (JSException ex) { Log.LogWarning(ex, "YogaAttendance: vfmsQr.startCamera (qr-code.js) failed"); _error = "Không mở được camera. Hãy cấp quyền camera và thử lại."; }
+        catch (JSException ex) { Log.LogWarning(ex, "YogaAttendance: vfmsQr.startCamera (qr-code.js) failed"); Toasts.ShowError("Không mở được camera. Hãy cấp quyền camera và thử lại."); }
     }
 
     private async Task ScanQr()
     {
         _working = true;
-        _notice = _error = null;
         StateHasChanged();
         try
         {
             var token = await JS.InvokeAsync<string?>("vfmsQr.scan", _video, 10000);
             if (string.IsNullOrWhiteSpace(token))
             {
-                _error = "Không đọc được mã QR. Hãy đưa mã gần camera hơn và thử lại.";
+                Toasts.ShowError("Không đọc được mã QR. Hãy đưa mã gần camera hơn và thử lại.");
                 return;
             }
             var before = _roster!.Roster.Where(e => e.Mark == "Attended").Select(e => e.BookingId).ToHashSet();
             Apply(await Api.PostAsync<YogaAttendanceRosterResponse>($"api/yoga/sessions/{SessionId}/attendance/qr", new YogaAttendanceQrRequest(token.Trim())));
             var marked = _roster.Roster.FirstOrDefault(e => e.Mark == "Attended" && !before.Contains(e.BookingId));
-            _notice = marked is null ? "Học viên này đã được đánh dấu có mặt." : $"Đã đánh dấu {marked.MemberName} có mặt.";
+            _notice = null;   // the toast below says it in Vietnamese
+            Toasts.Show(marked is null ?"Học viên này đã được đánh dấu có mặt." : $"Đã đánh dấu {marked.MemberName} có mặt.");
         }
-        catch (JSException ex) { Log.LogWarning(ex, "YogaAttendance: vfmsQr.scan (qr-code.js) failed"); _error = "Không đọc được mã QR. Vui lòng thử lại."; }
+        catch (JSException ex) { Log.LogWarning(ex, "YogaAttendance: vfmsQr.scan (qr-code.js) failed"); Toasts.ShowError("Không đọc được mã QR. Vui lòng thử lại."); }
         catch (ApiException ex)
         {
-            _error = ex.ErrorCode switch
+            Toasts.ShowError(ex.ErrorCode switch
             {
                 "ACCESS_DENIED" => "Mã QR không hợp lệ (đã dùng, hết hạn hoặc đã được thay) hoặc người này không đặt chỗ buổi học.",
                 _ => Translate(ex)
-            };
+            });
         }
         finally { _working = false; }
     }

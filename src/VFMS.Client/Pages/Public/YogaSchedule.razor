@@ -5,6 +5,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using VFMS.Client.Components.Memberships
 @inject VfmsApiClient Api
+@inject ToastService Toasts
 @inject IJSRuntime JS
 
 <PageTitle>Lịch Yoga | Victor Fitness</PageTitle>
@@ -136,16 +137,7 @@
             </div>
             <p class="rounded-lg border border-[#D8D1CD] bg-[#ECE8E4] px-3 py-2 text-xs text-[#242424]">Một lần đặt chỗ giữ thảm của bạn cho <b>mọi buổi</b> của lớp này. Hủy trong vòng 2 giờ trước buổi học sẽ tính là vắng mặt.</p>
 
-            @if (_bookingResult is { } result)
-            {
-                <StatusMessage Notice="@result" />
-                <div class="flex justify-end gap-2">
-                    <a href="/yoga/my-bookings" class="@Ui.PrimaryButton">Lịch yoga của tôi</a>
-                    <button type="button" class="@Ui.Button" @onclick="CloseBooking">Đóng</button>
-                </div>
-            }
-            else
-            {
+            @{
                 @if (b.FreeSeats > 0)
                 {
                     <fieldset>
@@ -173,7 +165,6 @@
                 {
                     <p class="text-sm text-[#242424]">Lớp đã đủ chỗ. Bạn sẽ vào hàng chờ miễn phí; khi có chỗ trống, người đăng ký trước được tự động xếp vào lớp trước và nhận thông báo. Hàng chờ bị hủy khi hết hạn đăng ký.</p>
                 }
-                <StatusMessage Error="@_bookingError" />
                 <div class="flex justify-end gap-2">
                     <button type="button" class="@Ui.Button" @onclick="CloseBooking">Hủy</button>
                     <button type="button" class="@Ui.PrimaryButton disabled:opacity-50" disabled="@_bookingBusy" @onclick="ConfirmBooking">
@@ -189,7 +180,7 @@
     private YogaSessionResponse? _booking;
     private YogaMatMapResponse? _mats;
     private int? _mat;
-    private string? _bookingResult, _bookingError;
+    
     private bool _bookingBusy;
 
     private async Task OpenBooking(YogaSessionResponse session)
@@ -197,26 +188,25 @@
         _booking = session;
         _mats = null;
         _mat = null;
-        _bookingResult = _bookingError = null;
         if (session.FreeSeats == 0) return;
         try { _mats = await Api.GetAsync<YogaMatMapResponse>($"api/yoga/bookings/classes/{session.YogaClassId}/mats"); }
-        catch (ApiException ex) { _bookingError = ex.Message; }
+        catch (ApiException ex) { Toasts.ShowError(ex.Message); }
     }
 
     private async Task ConfirmBooking()
     {
         if (_booking is null || _bookingBusy) return;
         _bookingBusy = true;
-        _bookingError = null;
         try
         {
             var r = await Api.PostAsync<YogaBookingResponse>("api/yoga/bookings", new YogaBookingRequest(_booking.YogaClassId, _mat));
-            _bookingResult = r.Status == "Waitlisted"
+            Toasts.Show(r.Status == "Waitlisted"
                 ? $"Bạn đang ở vị trí {r.WaitlistPosition} trong danh sách chờ của lớp {r.ClassName}."
-                : $"Đã đặt chỗ lớp {r.ClassName}{(r.MatNumber is { } mat ? $", thảm {mat}" : "")}.";
+                : $"Đã đặt chỗ lớp {r.ClassName}{(r.MatNumber is { } mat ? $", thảm {mat}" : "")}. Xem trong Lịch yoga của tôi.");
+            _booking = null;
             await Task.WhenAll(Load(), LoadMine());
         }
-        catch (ApiException ex) { _bookingError = BookingError(ex); }
+        catch (ApiException ex) { Toasts.ShowError(BookingError(ex)); }
         finally { _bookingBusy = false; }
     }
 

@@ -343,7 +343,7 @@ public sealed partial class YogaBookingTests
     {
         var (_, service, session) = RosterSession(TimeSpan.FromMinutes(10));
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true), (2, false)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true), (2, false)));
 
         Assert.True(result.IsSuccess, result.ErrorMessage);
         Assert.Equal(new string?[] { "Attended", "No-show" }, result.Data!.Roster.Select(r => r.Mark));
@@ -356,7 +356,7 @@ public sealed partial class YogaBookingTests
     {
         var (_, service, _) = RosterSession(TimeSpan.FromMinutes(30));
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true), (2, true)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true), (2, true)));
 
         Assert.False(result.Data!.SubmittedLate);
     }
@@ -366,20 +366,20 @@ public sealed partial class YogaBookingTests
     {
         var (_, service, _) = RosterSession(TimeSpan.FromMinutes(31));
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true), (2, true)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true), (2, true)));
 
         Assert.True(result.Data!.SubmittedLate);
     }
 
     [Fact]
-    public async Task SubmitAttendance_UTCID04_StaffSubmitRecordsTheSessionInstructor()
+    public async Task SubmitAttendance_UTCID04_StaffCannotOpenTheSession()
     {
         var (_, service, session) = RosterSession(TimeSpan.FromMinutes(10));
 
-        var result = await service.SubmitAsync(20, "staff-1", true, Marks((1, true), (2, false)));
+        var result = await service.SubmitAsync(20, "staff-1", Marks((1, true), (2, false)));   // only the session's Yoga Instructor (GBR-86)
 
-        Assert.True(result.IsSuccess, result.ErrorMessage);
-        Assert.All(session.Attendances, a => Assert.Equal("yi", a.InstructorUserId));
+        Assert.Equal(404, result.StatusCode);
+        Assert.Empty(session.Attendances);
     }
 
     [Fact]
@@ -387,7 +387,7 @@ public sealed partial class YogaBookingTests
     {
         var (_, service, _) = RosterSession(TimeSpan.FromMinutes(10));
 
-        var result = await service.SubmitAsync(20, "yi-other", false, Marks((1, true), (2, false)));
+        var result = await service.SubmitAsync(20, "yi-other", Marks((1, true), (2, false)));
 
         Assert.Equal((404, "YOGA_SESSION_NOT_FOUND"), (result.StatusCode, result.ErrorCode));
     }
@@ -397,7 +397,7 @@ public sealed partial class YogaBookingTests
     {
         var (_, service, session) = RosterSession(TimeSpan.FromMinutes(10));
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true)));
 
         Assert.Equal((400, "ROSTER_INCOMPLETE"), (result.StatusCode, result.ErrorCode));
         Assert.Null(session.AttendanceSubmittedAt);
@@ -408,7 +408,7 @@ public sealed partial class YogaBookingTests
     {
         var (_, service, _) = RosterSession(TimeSpan.FromMinutes(10));
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true), (2, true), (9, true)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true), (2, true), (9, true)));
 
         Assert.Equal((400, "NOT_ON_ROSTER"), (result.StatusCode, result.ErrorCode));
     }
@@ -419,7 +419,7 @@ public sealed partial class YogaBookingTests
         var (_, service, session) = RosterSession(TimeSpan.FromMinutes(10));
         session.AttendanceSubmittedAt = Now.AddMinutes(-1);
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true), (2, true)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true), (2, true)));
 
         Assert.Equal((409, "ATTENDANCE_CLOSED"), (result.StatusCode, result.ErrorCode));
     }
@@ -429,7 +429,7 @@ public sealed partial class YogaBookingTests
     {
         var (_, service, _) = RosterSession(TimeSpan.FromMinutes(-31));
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true), (2, true)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true), (2, true)));
 
         Assert.Equal((409, "SESSION_NOT_STARTED"), (result.StatusCode, result.ErrorCode));
     }
@@ -439,7 +439,7 @@ public sealed partial class YogaBookingTests
     {
         var (_, service, _) = RosterSession(TimeSpan.FromMinutes(-30));
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true), (2, true)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true), (2, true)));
 
         Assert.True(result.IsSuccess, result.ErrorMessage);
     }
@@ -450,7 +450,7 @@ public sealed partial class YogaBookingTests
         var (_, service, session) = RosterSession(TimeSpan.FromMinutes(10));
         session.ScheduleStatus = YogaScheduleStatus.Cancelled;
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true), (2, true)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true), (2, true)));
 
         Assert.Equal((404, "YOGA_SESSION_NOT_FOUND"), (result.StatusCode, result.ErrorCode));
     }
@@ -461,7 +461,7 @@ public sealed partial class YogaBookingTests
         var (repo, service, _) = RosterSession(TimeSpan.FromMinutes(10));
         repo.Memberships.Single(m => m.MemberUserId == "m2").EndDate = Today.AddDays(-1);
 
-        var result = await service.SubmitAsync(20, "yi", false, Marks((1, true), (2, true)));
+        var result = await service.SubmitAsync(20, "yi", Marks((1, true), (2, true)));
 
         Assert.Equal((403, "YOGA_PLAN_ON_HOLD"), (result.StatusCode, result.ErrorCode));
     }
