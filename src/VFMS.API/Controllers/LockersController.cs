@@ -14,63 +14,66 @@ namespace VFMS.API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class LockersController(ILockerService service) : ControllerBase
 {
+    // Customer-side accounts may rent lockers; Staff, Manager and Admin act at the desk, not as renters.
+    private const string SelfServiceRoles = "Customer,Member,PT,YogaInstructor";
+
     private async Task<IActionResult> AsUser<T>(Func<string, Task<Result<T>>> action) =>
         User.GetUserId() is { } actor ? this.ToActionResult(await action(actor)) : Unauthorized();
 
     private UserRole DeskRole => User.IsInRole(nameof(UserRole.Manager)) ? UserRole.Manager : UserRole.Staff;
 
     [HttpGet]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> Grid(CancellationToken ct) => AsUser(actor => service.Grid(actor, UserRole.Member, ct));
 
     [HttpGet("pricing")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> Pricing(CancellationToken ct) => AsUser(actor => service.Pricing(actor, UserRole.Member, ct));
 
     [HttpGet("my-rental")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> MyRental(CancellationToken ct) => AsUser(actor => service.MyRental(actor, ct));
 
     [HttpGet("my-rentals/history")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> MyHistory([FromQuery] int page = 1, CancellationToken ct = default) =>
         AsUser(actor => service.MyHistory(actor, page, ct));
 
     [HttpGet("my-rentals/{id:int}")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> MyRentalDetails(int id, CancellationToken ct) =>
         AsUser(actor => service.MyRentalDetails(actor, id, ct));
 
     [HttpGet("rules")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> Rules(CancellationToken ct) => AsUser(actor => service.Rules(actor, UserRole.Member, ct));
 
     [HttpGet("my-outstanding")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> MyOutstanding(CancellationToken ct) => AsUser(actor => service.MyOutstanding(actor, ct));
 
     [HttpPost("rentals")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> Rent(LockerRentalRequest request, CancellationToken ct) =>
         AsUser(actor => service.Rent(actor, request, ct));
 
     [HttpGet("orders/{number}")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> Order(string number, CancellationToken ct) =>
         AsUser(actor => service.GetCheckout(actor, UserRole.Member, number, ct));
 
     [HttpPost("orders/{number}/proceed")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> Proceed(string number, CancellationToken ct) =>
         AsUser(actor => service.Proceed(actor, number, ct));
 
     [HttpPost("orders/{number}/cancel")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> CancelOrder(string number, CancellationToken ct) =>
         AsUser(actor => service.CancelCheckout(actor, UserRole.Member, number, ct));
 
     [HttpPost("orders/{number}/payment")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> ChoosePayment(string number, LockerPaymentRequest request, CancellationToken ct) =>
         AsUser(actor => service.ChoosePayment(actor, UserRole.Member, number, request, ct));
 
@@ -80,12 +83,12 @@ public sealed class LockersController(ILockerService service) : ControllerBase
         AsUser(actor => service.ChoosePayment(actor, UserRole.Staff, number, request, ct));
 
     [HttpPost("rentals/{id:int}/renew")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> Renew(int id, LockerRenewalRequest request, CancellationToken ct) =>
         AsUser(actor => service.Renew(actor, UserRole.Member, id, request, ct));
 
     [HttpPost("rentals/{id:int}/replacement")]
-    [Authorize(Roles = "Member")]
+    [Authorize(Roles = SelfServiceRoles)]
     public Task<IActionResult> SelectReplacement(int id, LockerRelocationRequest request, CancellationToken ct) =>
         AsUser(actor => service.SelectReplacement(actor, id, request.LockerId, ct));
 

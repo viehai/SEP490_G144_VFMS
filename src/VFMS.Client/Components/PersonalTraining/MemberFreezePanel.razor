@@ -22,8 +22,8 @@
         {
             <form class="trainer-stack" @onsubmit="RequestAsync" @onsubmit:preventDefault>
                 <fieldset class="trainer-grid" disabled="@_busy">
-                    <label>Ngày bắt đầu bảo lưu<input type="date" class="trainer-input" min="@Today.ToString("yyyy-MM-dd")" @bind="_start" @bind:after="ClearProposal" aria-invalid="@Invalid("StartDate")" />@FieldError("StartDate")</label>
-                    <label>Ngày kết thúc bảo lưu<input type="date" class="trainer-input" min="@_start.ToString("yyyy-MM-dd")" @bind="_end" @bind:after="ClearProposal" aria-invalid="@Invalid("ResumeDate")" />@FieldError("ResumeDate")</label>
+                    <label>Ngày bắt đầu bảo lưu<input type="date" lang="vi-VN" class="trainer-input" min="@Today.AddDays(2).ToString("yyyy-MM-dd")" @bind="_start" @bind:after="OnDatesChanged" aria-invalid="@Invalid("StartDate")" />@FieldError("StartDate")</label>
+                    <label>Ngày kết thúc bảo lưu<input type="date" lang="vi-VN" class="trainer-input" min="@_start.ToString("yyyy-MM-dd")" @bind="_end" @bind:after="OnDatesChanged" aria-invalid="@Invalid("ResumeDate")" />@FieldError("ResumeDate")</label>
                 </fieldset>
                 <p class="trainer-muted">Số ngày bảo lưu: @Math.Max(0, Days). Ngày bắt đầu và ngày kết thúc đều tính vào kỳ bảo lưu.</p>
                 <label>Lý do<textarea class="trainer-input" rows="3" maxlength="1000" @bind="_reason" required disabled="@_busy" aria-invalid="@Invalid("Reason")"></textarea>@FieldError("Reason")</label>
@@ -162,7 +162,7 @@
     {
         <form class="trainer-stack" @onsubmit="PreviewAsync" @onsubmit:preventDefault>
             <h4>Tập lại sớm</h4>
-            <label>Ngày tập lại mới<input type="date" class="trainer-input" min="@Today.ToString("yyyy-MM-dd")"
+            <label>Ngày tập lại mới<input type="date" lang="vi-VN" class="trainer-input" min="@Today.ToString("yyyy-MM-dd")"
                 max="@early.ResumeDate.AddDays(-1).ToString("yyyy-MM-dd")" @bind="_earlyDate" @bind:after="ClearPreview" disabled="@_busy" /></label>
             <p class="trainer-muted">Chọn ca tập sau khi tập lại sớm (mỗi ngày một ca). Không chọn thì ưu tiên đưa các buổi về ca cũ.</p>
             <PTWeeklyGrid Slots="_ownSlots" SelectedIds="_earlySelected.Values" SlotSelected="EarlySlotSelected" Disabled="_busy" />
@@ -275,15 +275,29 @@
     private void MarkEdited() => _edited = true;
 
     /// <summary>UC 4.8 steps 3-4: field errors shown under each field (MSG-02, MSG-07).</summary>
+    /// <summary>Date rules, checked as soon as a date changes (same rules the server applies: at least 2 days ahead).</summary>
+    private void ValidateDates()
+    {
+        _fieldErrors.Remove("StartDate");
+        _fieldErrors.Remove("ResumeDate");
+        var first = Today.AddDays(2) > Contract.StartDate ? Today.AddDays(2) : Contract.StartDate;
+        if (_start < first || _start > Contract.EndDate)
+            _fieldErrors["StartDate"] = $"Chọn ngày bắt đầu từ {Date(first)} đến {Date(Contract.EndDate)}.";
+        var days = Days;
+        if (days < Contract.FreezeMinimumDays || days > Contract.FreezeMaxTotalDays)
+            _fieldErrors["ResumeDate"] = $"Số ngày bảo lưu phải từ {Contract.FreezeMinimumDays} đến {Contract.FreezeMaxTotalDays}.";
+    }
+
+    private void OnDatesChanged()
+    {
+        ClearProposal();
+        ValidateDates();
+    }
+
     private bool Validate()
     {
         _fieldErrors = [];
-        var days = Days;
-        var first = Today > Contract.StartDate ? Today : Contract.StartDate;
-        if (_start < first || _start > Contract.EndDate)
-            _fieldErrors["StartDate"] = $"Chọn ngày bắt đầu từ {Date(first)} đến {Date(Contract.EndDate)}.";
-        if (days < Contract.FreezeMinimumDays || days > Contract.FreezeMaxTotalDays)
-            _fieldErrors["ResumeDate"] = $"Số ngày bảo lưu phải từ {Contract.FreezeMinimumDays} đến {Contract.FreezeMaxTotalDays}.";
+        ValidateDates();
         if (string.IsNullOrWhiteSpace(_reason))
             _fieldErrors["Reason"] = "Vui lòng nhập lý do bảo lưu.";
         if (_document is null)

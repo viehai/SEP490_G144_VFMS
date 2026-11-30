@@ -58,7 +58,7 @@ public sealed partial class LockerService(ILockerRepository repo, TimeProvider c
     }
 
     private Task<ApplicationUser?> Actor(string id, UserRole role, CancellationToken ct) =>
-        repo.GetActiveUserInRoleAsync(id, role, ct);
+        role == UserRole.Member ? repo.GetActiveSelfServiceUserAsync(id, ct) : repo.GetActiveUserInRoleAsync(id, role, ct);
 
     private Task<Result<T>> Write<T>(Func<Task<Result<T>>> action, CancellationToken ct) =>
         repo.RunSerializableAsync(action, ct);
