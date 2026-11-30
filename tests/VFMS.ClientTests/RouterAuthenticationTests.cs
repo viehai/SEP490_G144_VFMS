@@ -151,12 +151,18 @@ public sealed partial class RouterAuthenticationTests
             Task.FromResult(respond(request));
     }
 
-    private sealed class Storage(string json) : IJSRuntime
+    private sealed class Storage(string? json, string? resetFragment = null) : IJSRuntime
     {
         public string? Json { get; private set; } = json;
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => InvokeAsync<TValue>(identifier, default, args);
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
         {
+            if (identifier == "vfmsPasswordReset.takeFragment")
+            {
+                var fragment = resetFragment;
+                resetFragment = null;
+                return ValueTask.FromResult((TValue)(object?)fragment!);
+            }
             if (identifier == "vfmsAuthStorage.read") return ValueTask.FromResult((TValue)(object?)Json!);
             if (identifier == "vfmsAuthStorage.clear") Json = null;
             return ValueTask.FromResult(default(TValue)!);

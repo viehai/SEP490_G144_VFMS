@@ -29,7 +29,7 @@
         foreach (var failure in Validator.Validate(CreateRequest()).Errors.Where(error => error.PropertyName == args.FieldIdentifier.FieldName))
             _messages.Add(args.FieldIdentifier, Translate(failure.ErrorMessage));
         // Recheck confirmation after editing the password it depends on.
-        if (args.FieldIdentifier.FieldName == "Password")
+        if (args.FieldIdentifier.FieldName is "Password" or "NewPassword")
         {
             var confirmation = new FieldIdentifier(CurrentEditContext.Model, "ConfirmPassword");
             _messages.Clear(confirmation);
