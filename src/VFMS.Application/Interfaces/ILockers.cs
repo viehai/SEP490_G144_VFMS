@@ -18,7 +18,7 @@ public interface ILockerRepository : IAuditedRepository
     /// <summary>An active, unbanned user holding the role.</summary>
     Task<ApplicationUser?> GetActiveUserInRoleAsync(string userId, UserRole role, CancellationToken cancellationToken = default);
     /// <summary>Up to 25 active Members of the gym matching name, phone or email, flagged eligible when they may rent now.</summary>
-    Task<IReadOnlyList<LockerMember>> SearchMembersAsync(int gymId, string search, DateTime now, DateOnly today,
+    Task<IReadOnlyList<LockerMember>> SearchMembersAsync(int gymId, string search, DateTime now,
         CancellationToken cancellationToken = default);
 
     // ── Lockers and pricing ──────────────────────────────────────

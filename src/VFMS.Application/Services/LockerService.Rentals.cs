@@ -168,7 +168,7 @@ public sealed partial class LockerService
         if (string.IsNullOrEmpty(search) || search.Length > 100)
             return Invalid<IReadOnlyList<LockerMember>>("Nhập tên, số điện thoại hoặc email để tìm hội viên.");
         var now = Now.UtcDateTime;
-        var users = await repo.SearchMembersAsync(staff.GymId, search, now, LocalDate(now), ct);
+        var users = await repo.SearchMembersAsync(staff.GymId, search, now, ct);
         return Result<IReadOnlyList<LockerMember>>.Success(users);
     }
 

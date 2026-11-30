@@ -54,9 +54,6 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
     private static List<T> Records<T>(string? json) =>
         string.IsNullOrWhiteSpace(json) ? [] : JsonSerializer.Deserialize<List<T>>(json) ?? [];
 
-    private void Mail(TrainerApplication application, string email, string subject, string body) =>
-        repo.QueueEmail(application, email, subject, body);
-
     // UC 3.1: the status page link is left out when no page URL is configured, so a submission never fails over it.
     private string TrackingLine(TrainerApplication application) =>
         setupLinks?.TryBuildTracking(application.TrackingCode) is { } link ? $" Xem trạng thái hồ sơ tại: {link}" : "";
@@ -276,7 +273,7 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         };
         repo.Add(a);
         await repo.SaveChangesAsync(ct);
-        Mail(a, email, "Đã nhận hồ sơ ứng tuyển huấn luyện viên", $"Mã theo dõi hồ sơ của bạn là {a.TrackingCode}. Hồ sơ đang chờ xét duyệt.{TrackingLine(a)}");
+        repo.QueueEmail(a, email, "Đã nhận hồ sơ ứng tuyển huấn luyện viên", $"Mã theo dõi hồ sơ của bạn là {a.TrackingCode}. Hồ sơ đang chờ xét duyệt.{TrackingLine(a)}");
         if (update)
         {
             var managers = await repo.GetActiveUserIdsInRoleAsync("Manager", ct);
@@ -601,15 +598,15 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             if (isNew)
                 QueueSetup(user, a);
             else
-                Mail(a, user.Email, "Đã kích hoạt quyền huấn luyện viên", $"Tài khoản {user.Email} của bạn đã có quyền huấn luyện viên {(trainerRole!.RoleName == TrainerRoleNames.Yoga ? "Yoga" : "cá nhân")}. Hãy đăng nhập bằng email {user.Email} và mật khẩu hiện tại; vui lòng đăng nhập lại để cập nhật quyền truy cập.");
+                repo.QueueEmail(a, user.Email, "Đã kích hoạt quyền huấn luyện viên", $"Tài khoản {user.Email} của bạn đã có quyền huấn luyện viên {(trainerRole!.RoleName == TrainerRoleNames.Yoga ? "Yoga" : "cá nhân")}. Hãy đăng nhập bằng email {user.Email} và mật khẩu hiện tại; vui lòng đăng nhập lại để cập nhật quyền truy cập.");
         }
         else
         {
             a.ApplicationStatus = r.Action == "Interview" ? TrainerApplicationStatus.Interviewing : TrainerApplicationStatus.Rejected;
             if (r.Action == "Reject")
-                Mail(a, a.Email, "Kết quả xét duyệt hồ sơ ứng tuyển huấn luyện viên", $"Hồ sơ {a.TrackingCode} đã bị từ chối. Lý do: {Note(r)}.{TrackingLine(a)}");
+                repo.QueueEmail(a, a.Email, "Kết quả xét duyệt hồ sơ ứng tuyển huấn luyện viên", $"Hồ sơ {a.TrackingCode} đã bị từ chối. Lý do: {Note(r)}.{TrackingLine(a)}");
             else if (before != nameof(TrainerApplicationStatus.Interviewing))
-                Mail(a, a.Email, "Hồ sơ ứng tuyển huấn luyện viên đang được phỏng vấn", $"Hồ sơ {a.TrackingCode} đã chuyển sang trạng thái đang phỏng vấn. Vui lòng chờ phòng tập liên hệ.{TrackingLine(a)}");
+                repo.QueueEmail(a, a.Email, "Hồ sơ ứng tuyển huấn luyện viên đang được phỏng vấn", $"Hồ sơ {a.TrackingCode} đã chuyển sang trạng thái đang phỏng vấn. Vui lòng chờ phòng tập liên hệ.{TrackingLine(a)}");
         }
         if (r.Action == "Interview")
         {
@@ -634,7 +631,7 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         user.PasswordSetupTokenHash = HashSetupToken(token);
         // GBR-04: the 48 hours start when TrainerEmailWorker sends the link; until then the link cannot be used.
         user.PasswordSetupExpiresAt = null;
-        Mail(application, user.Email, SetupSubject, "SETUP:" + token);
+        repo.QueueEmail(application, user.Email, SetupSubject, "SETUP:" + token);
     }
     private async Task<ApplicationUser?> PendingSetupAccount(TrainerApplication? application, CancellationToken ct)
     {

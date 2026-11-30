@@ -254,12 +254,12 @@
         await SaveAsync();
     }
 
-    private async Task PublishUnpinnedAsync()
+    private Task PublishUnpinnedAsync()
     {
-        if (_form is null) return;
+        if (_form is null) return Task.CompletedTask;
         _form.Pinned = false;
         _pinLimit = false;
-        await SaveAsync();
+        return SaveAsync();
     }
 
     private async Task ArchiveAsync(AnnouncementResponse row)

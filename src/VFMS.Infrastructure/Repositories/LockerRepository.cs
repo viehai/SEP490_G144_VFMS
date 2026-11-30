@@ -44,7 +44,7 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
     public Task<ApplicationUser?> GetActiveUserInRoleAsync(string userId, UserRole role, CancellationToken cancellationToken = default) =>
         Users(role).SingleOrDefaultAsync(u => u.UserId == userId, cancellationToken);
 
-    public async Task<IReadOnlyList<LockerMember>> SearchMembersAsync(int gymId, string search, DateTime now, DateOnly today,
+    public async Task<IReadOnlyList<LockerMember>> SearchMembersAsync(int gymId, string search, DateTime now,
         CancellationToken cancellationToken = default)
     {
         var allocated = Allocations(Context.LockerRentalContracts, now);

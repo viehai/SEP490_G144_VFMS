@@ -169,12 +169,11 @@ public sealed partial class PersonalTrainingService
         var now = Now;
         var candidates = templates.ToDictionary(s => s.Id, s => Candidates(request.StartDate,
             selected.Where(item => item.DayOfWeek != s.DayOfWeek).Append(s).ToArray(), count, now));
-        var conflicts = await ConflictingSlots(request.TrainerId, actor,
-            candidates.Values.SelectMany(slots => slots).Distinct().ToArray(), now, ct);
+        var dates = candidates.Values.SelectMany(slots => slots).Distinct().ToArray();
+        var conflicts = await ConflictingSlots(request.TrainerId, actor, dates, now, ct);
         // GBR-12: busy dates move to the end, so a slot is blocked only when the schedule cannot be completed.
         var patterns = candidates.ToDictionary(item => item.Key, item => Schedule(request.StartDate, item.Value, conflicts, count).Dates);
-        var dates = candidates.Values.SelectMany(slots => slots).ToArray();
-        var memberConflicts = await MemberConflicts(actor, dates.Distinct().ToArray(), now, ct);
+        var memberConflicts = await MemberConflicts(actor, dates, now, ct);
         var through = dates.Length == 0 ? request.StartDate : dates.Max(s => s.Date);
         var trainerBusy = await repo.GetOccupyingSessionsAsync(now, request.StartDate, through, request.TrainerId, null,
             cancellationToken: ct);
