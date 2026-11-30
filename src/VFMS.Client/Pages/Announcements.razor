@@ -3,6 +3,7 @@
 @using VFMS.Client.Components.Announcements
 @using VFMS.Contracts.Announcements
 @inject VfmsApiClient Api
+@inject RealtimeUpdates Realtime
 @implements IDisposable
 
 <PageTitle>Tin tức &amp; Thông báo | Victor Fitness</PageTitle>
@@ -61,7 +62,13 @@
     private IReadOnlyList<AnnouncementResponse> Filter(IReadOnlyList<AnnouncementResponse> rows) =>
         rows.Where(a => _category.Length == 0 || a.Category == _category).ToArray();
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.AnnouncementsChanged += OnAnnouncementsChanged;
+        await Realtime.EnsureConnectedAsync();
+        await LoadAsync();
+    }
+    private void OnAnnouncementsChanged() => _ = InvokeAsync(LoadAsync);
 
     private async Task LoadAsync()
     {
@@ -101,5 +108,10 @@
     private const int PreviewLength = 220;
     private static string Preview(string content) => content.Length <= PreviewLength ? content : content[..PreviewLength].TrimEnd() + "…";
 
-    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+    public void Dispose()
+    {
+        Realtime.AnnouncementsChanged -= OnAnnouncementsChanged;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
 }

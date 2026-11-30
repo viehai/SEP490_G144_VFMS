@@ -242,6 +242,7 @@ public sealed class NotificationClientTests
         var toast = new ToastService();
         await using var services = new ServiceCollection().AddLogging()
             .AddSingleton(new VfmsApiClient(http, session)).AddSingleton(toast)
+            .AddSingleton(new RealtimeUpdates(new Uri("https://api.example.test/"), session))
             .AddSingleton<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>(new TestAuthenticationStateProvider())
             .AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(new TestNavigationManager())
             .AddSingleton<IComponentActivator>(activator).BuildServiceProvider();
@@ -269,6 +270,7 @@ public sealed class NotificationClientTests
         var activator = new Activator();
         await using var services = new ServiceCollection().AddLogging()
             .AddSingleton(new VfmsApiClient(http, session)).AddSingleton(new ToastService())
+            .AddSingleton(new RealtimeUpdates(new Uri("https://api.example.test/"), session))
             .AddSingleton<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>(new TestAuthenticationStateProvider())
             .AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(new TestNavigationManager())
             .AddSingleton<IComponentActivator>(activator).BuildServiceProvider();

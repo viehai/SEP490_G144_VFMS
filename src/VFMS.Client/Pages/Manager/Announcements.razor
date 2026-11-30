@@ -7,6 +7,7 @@
 @attribute [Authorize(Roles = "Manager,Admin")]
 @inject VfmsApiClient Api
 @inject ToastService Toast
+@inject RealtimeUpdates Realtime
 @implements IDisposable
 
 <PageTitle>Quản lý thông báo chung | Victor Fitness</PageTitle>
@@ -148,7 +149,13 @@
     private IReadOnlyList<AnnouncementResponse> Rows =>
         (_items ?? []).Where(a => _statusFilter.Length == 0 || a.Status == _statusFilter).ToArray();
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.AnnouncementsChanged += OnAnnouncementsChanged;
+        await Realtime.EnsureConnectedAsync();
+        await LoadAsync();
+    }
+    private void OnAnnouncementsChanged() => _ = InvokeAsync(LoadAsync);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -223,5 +230,10 @@
         finally { _working = false; }
     }
 
-    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+    public void Dispose()
+    {
+        Realtime.AnnouncementsChanged -= OnAnnouncementsChanged;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
 }

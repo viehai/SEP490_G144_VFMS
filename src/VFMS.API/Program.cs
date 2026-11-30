@@ -10,6 +10,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using VFMS.API.Extensions;
+using VFMS.API.Realtime;
+using Microsoft.AspNetCore.SignalR;
 using VFMS.Application.Interfaces;
 using VFMS.Application.Mappings;
 using VFMS.Application.Services;
@@ -30,8 +32,11 @@ var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
 
-builder.Services.AddDbContext<VfmsDbContext>(options =>
-    options.UseSqlServer(connectionString));
+builder.Services.AddScoped<RealtimeChangeInterceptor>();
+builder.Services.AddDbContext<VfmsDbContext>((sp, options) =>
+    options.UseSqlServer(connectionString).AddInterceptors(sp.GetRequiredService<RealtimeChangeInterceptor>()));
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IUserIdProvider, SubjectUserIdProvider>();
 
 // ── FluentValidation ─────────────────────────────────────────
 builder.Services.AddFluentValidationAutoValidation();
@@ -102,6 +107,14 @@ builder.Services.AddAuthentication(options =>
     };
     options.Events = new JwtBearerEvents
     {
+        // Browsers cannot set headers on the SignalR WebSocket, so the hub reads the token from the query string.
+        OnMessageReceived = context =>
+        {
+            var token = context.Request.Query["access_token"];
+            if (!string.IsNullOrEmpty(token) && context.HttpContext.Request.Path.StartsWithSegments("/hubs"))
+                context.Token = token;
+            return Task.CompletedTask;
+        },
         OnTokenValidated = async context =>
         {
             var userId = context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ??
@@ -204,5 +217,6 @@ app.UseAuthorization();
 app.UseRateLimiter();
 
 app.MapControllers();
+app.MapHub<RealtimeHub>("/hubs/realtime");
 
 app.Run();
