@@ -18,7 +18,9 @@
         <div class="trainer-split">
             <section id="pt-basic-profile" class="trainer-panel trainer-stack trainer-anchor">
                 <div class="trainer-row">
-                    <TrainerAvatar Trainer="detail.Profile" />
+                    <div class="trainer-avatar-column">
+                        <TrainerAvatar Trainer="detail.Profile" Zoomable="true" Version="_avatarRevision" />
+                    </div>
                     <div><h2>@detail.Profile.FullName</h2><p class="trainer-muted">@detail.Profile.TrainerRole · @detail.Profile.Specialty · @PTDisplay.Level(detail.Profile.Level) · @detail.Profile.ExperienceYears năm kinh nghiệm</p>
                     @if (detail.Profile.AverageRating > 0) { <StarRating Value="detail.Profile.AverageRating" /> }
                     else { <p class="trainer-muted">Chưa có đánh giá</p> }</div>
@@ -132,6 +134,7 @@
     private string _bio = "";
     private IReadOnlyList<string> _bannedWords = [];
     private int _avatarVersion;
+    private int _avatarRevision;
     private bool _loading = true, _saving, _historyLoading;
     private string? _error, _historyError, _avatarError;
 
@@ -152,6 +155,7 @@
     {
         _profile = await Api.MineAsync();
         _bio = _profile.Profile.Bio ?? "";
+        _avatarRevision++;
     }
 
     private Task ReloadHistoryAsync() => HistoryAsync(1);

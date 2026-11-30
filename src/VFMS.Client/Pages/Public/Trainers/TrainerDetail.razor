@@ -15,7 +15,13 @@
     {
         <header class="trainer-panel trainer-stack">
             <div class="trainer-row">
-                <TrainerAvatar Trainer="detail.Profile" />
+                <div class="trainer-avatar-column">
+                    <TrainerAvatar Trainer="detail.Profile" Zoomable="true" Version="_avatarRevision" />
+                    @if (detail.IsOwnProfile)
+                    {
+                        <TrainerAvatarChanger OnChanged="AvatarChangedAsync" />
+                    }
+                </div>
                 <div>
                     <h1>@detail.Profile.FullName</h1>
                     <p class="trainer-muted">@detail.Profile.TrainerRole · @detail.Profile.Specialty · @PTDisplay.Level(detail.Profile.Level) · @detail.Profile.ExperienceYears năm kinh nghiệm</p>
@@ -55,7 +61,7 @@
                     {
                         <a class="trainer-button" href="@($"/trainers/{Id}/my-pt-schedule")">Xem lịch PT của tôi</a>
                     }
-                    @if (detail.OtherActivePTName is not null)
+                    @if (IsPT && detail.OtherActivePTName is not null)
                     {
                         <p class="trainer-muted">Bạn đang học PT @detail.OtherActivePTName. Bạn không thể học nhiều PT cùng lúc.</p>
                         <a class="trainer-button" href="@($"/trainers/{detail.OtherActivePTProfileId}/my-pt-schedule")">Xem lịch PT của tôi</a>
@@ -134,6 +140,14 @@
     private bool _loadingReviews;
     private string? _error;
     private int _requestVersion;
+    private int _avatarRevision;
+
+    // Only the owner sees the change control; after saving, the profile is re-read in place.
+    private async Task AvatarChangedAsync()
+    {
+        _detail = await Api.DetailAsync(Id);
+        _avatarRevision++;
+    }
 
     private async Task LoadReviewsAsync(int page)
     {
