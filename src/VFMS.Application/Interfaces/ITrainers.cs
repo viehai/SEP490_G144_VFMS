@@ -82,6 +82,9 @@ public interface ITrainerRepository : IAuditedRepository
     Task<TrainerProfileResponse?> GetPublicProfileAsync(int id, CancellationToken cancellationToken = default);
     Task<bool> HasRunningContractWithTrainerAsync(string memberId, string trainerUserId, DateOnly today,
         CancellationToken cancellationToken = default);
+    /// <summary>The PT the Member is learning with now (running or awaiting payment), if any: one PT at a time.</summary>
+    Task<(int ProfileId, string Name)?> RunningPTTrainerAsync(string memberId, DateOnly today, DateTime nowUtc,
+        CancellationToken cancellationToken = default);
     Task<int> CountPublishedReviewsAsync(string trainerUserId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TrainerReviewResponse>> GetPublishedReviewsAsync(string trainerUserId, int skip, int take,
         CancellationToken cancellationToken = default);

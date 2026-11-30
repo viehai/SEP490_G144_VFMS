@@ -239,6 +239,12 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         Context.PTPurchases.Where(p => p.PTUserId == trainerUserId).Where(PersonalTrainingRules.StillRunning(today))
             .AnyAsync(cancellationToken);
 
+    public async Task<bool> HasOpenPTContractAsync(string memberId, DateOnly today, DateTime nowUtc, CancellationToken cancellationToken = default) =>
+        await Context.PTPurchases.AnyAsync(p => p.MemberUserId == memberId && p.Status == PTPurchaseStatus.PendingPayment &&
+            p.HoldExpiresAt > nowUtc, cancellationToken) ||
+        await Context.PTPurchases.Where(p => p.MemberUserId == memberId).Where(PersonalTrainingRules.StillRunning(today))
+            .AnyAsync(cancellationToken);
+
     public async Task<IReadOnlyList<PTPurchase>> GetExpiredCheckoutsAsync(DateTime now, int take, CancellationToken cancellationToken = default) =>
         await Context.PTPurchases.Include(p => p.Sessions)
             .Include(p => p.Order!).ThenInclude(o => o.PaymentTransaction)

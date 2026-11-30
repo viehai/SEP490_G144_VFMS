@@ -142,7 +142,6 @@
                     else { <TrainerStatus Status="@(item.IsAwaitingAttendance ? "AwaitingAttendance" : item.Status)" /> }
                 </div>
                 <p class="trainer-muted">@(item.IsAwaitingAttendance ? "Chưa trừ buổi" : $"Tính {item.CreditUnits} buổi")</p>
-                @if (item.CompletedByCheckIn) { <p class="trainer-muted">Lịch sử điểm danh tự động tại kiosk theo quy tắc cũ.</p> }
                 @if (IsTrainer)
                 {
                     <div class="trainer-row">

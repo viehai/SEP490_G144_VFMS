@@ -318,7 +318,10 @@ public sealed partial class LockerService
             LockerRentalContract = rental,
             LockerPurpose = purpose,
             PaymentExpiresAt = now.Add(PaymentWindow),
-            HoldExpiresAt = now.Add(method == PaymentMethod.VietQR ? HoldWindow : PaymentWindow)
+            // Counter cash for a Monthly rental holds 24 hours, as PT counter orders do; a Daily rental is paid at the counter at once (15 minutes).
+            HoldExpiresAt = now.Add(method == PaymentMethod.VietQR ? HoldWindow
+                : channel == OrderChannel.Counter && rental.LockerPricingPolicy.RentalType == RentalType.Monthly
+                    ? TimeSpan.FromHours(PackageOrderTiming.CounterPaymentHours) : PaymentWindow)
         };
         order.PaymentTransaction = charge;
         return charge;

@@ -33,6 +33,9 @@ public sealed partial class PersonalTrainingService
         var member = await Purchaser(actor, ct);
         if (member is null)
             return Forbidden<Booking>();
+        // One PT at a time: a Member learning with a PT, or paying for one, cannot buy another.
+        if (await repo.HasOpenPTContractAsync(actor, today, now, ct))
+            return Conflict<Booking>("Bạn đang học PT hoặc đang thanh toán gói PT khác. Chỉ học một PT tại một thời điểm.");
         var trainer = await User(request.TrainerId, UserRole.PT, ct);
         if (trainer is null || actor == request.TrainerId)
             return Missing<Booking>();
@@ -64,21 +67,24 @@ public sealed partial class PersonalTrainingService
             package, profile, trainer, pattern));
     }
 
-    // UC 4.2 / GBR-12: a slot busy in the start week cannot be used (another schedule holds it). A later busy date is
-    // skipped and the session moves to the next free occurrence of the pattern after the last session.
-    // shortcut: looks ahead at most twice the session count; a pattern busy more often than that cannot be booked.
+    // UC 4.2 / GBR-12: a busy date is skipped and the session moves to the next free occurrence of the pattern after the
+    // last session. At most 20% of the sessions (rounded down) may be moved; more busy dates make the slot unavailable.
+    // Candidates = count + 20% of count occurrences: enough free dates exist exactly when at most 20% are busy.
     // Only session dates after today in Vietnam are offered, regardless of the number of hours remaining.
-    private static PTCalendarSlot[] Candidates(DateOnly start, PTAvailability[] pattern, int count, DateTime now) =>
-        count <= 0 ? [] : ProposedDates(start, pattern, count * 2 + pattern.Length)
-            .Where(slot => PersonalTrainingRules.HasBookingNotice(slot.Date, now)).Take(count * 2).ToArray();
+    private static PTCalendarSlot[] Candidates(DateOnly start, PTAvailability[] pattern, int count, DateTime now)
+    {
+        if (count <= 0)
+            return [];
+        var horizon = count + count / 5;
+        return ProposedDates(start, pattern, horizon + pattern.Length)
+            .Where(slot => PersonalTrainingRules.HasBookingNotice(slot.Date, now)).Take(horizon).ToArray();
+    }
 
     private static (PTCalendarSlot[] Dates, PTCalendarSlot[] Skipped) Schedule(DateOnly start, PTCalendarSlot[] candidates,
         IReadOnlySet<PTCalendarSlot> busy, int count)
     {
         var dates = candidates.Where(slot => !busy.Contains(slot)).Take(count).ToArray();
-        // The start week ends on Sunday.
-        var startWeekEnds = start.DayNumber + 7 - (((int)start.DayOfWeek + 6) % 7);
-        if (count <= 0 || dates.Length < count || candidates.Any(slot => slot.Date.DayNumber < startWeekEnds && busy.Contains(slot)))
+        if (count <= 0 || dates.Length < count)
             return ([], []);
         return (dates, candidates.Where(slot => busy.Contains(slot) && slot.Date <= dates[^1].Date).ToArray());
     }
@@ -150,6 +156,8 @@ public sealed partial class PersonalTrainingService
         var member = await Purchaser(actor, ct);
         if (member is null)
             return Forbidden<PTWeeklySlot[]>();
+        if (await repo.HasOpenPTContractAsync(actor, Today, Now, ct))
+            return Conflict<PTWeeklySlot[]>("Bạn đang học PT hoặc đang thanh toán gói PT khác. Chỉ học một PT tại một thời điểm.");
         var trainer = await User(request.TrainerId, UserRole.PT, ct);
         if (trainer is null || actor == request.TrainerId)
             return Missing<PTWeeklySlot[]>();

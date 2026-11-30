@@ -737,15 +737,17 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         var stored = await repo.GetProfileAsync(id, ct);
         var certificates = Docs(stored!.CertificatesJson, $"/api/trainers/{id}", true);
         // UC 3.4 step 7: a frozen contract is still the member's package, so its schedule stays reachable.
-        var hasActiveContract = (await HasRole(actor, "Member", ct) || await HasRole(actor, "Customer", ct)) &&
-            await repo.HasRunningContractWithTrainerAsync(actor!, p.UserId, today, ct);
+        var isMember = actor is not null && (await HasRole(actor, "Member", ct) || await HasRole(actor, "Customer", ct));
+        var hasActiveContract = isMember && await repo.HasRunningContractWithTrainerAsync(actor!, p.UserId, today, ct);
+        // One PT at a time: a Member learning with another PT sees that PT instead of the purchase button.
+        var other = isMember && !hasActiveContract ? await repo.RunningPTTrainerAsync(actor!, today, DateTime.UtcNow, ct) : null;
         const int pageSize = 10;
         // GBR-108: only PT contract reviews (UC 4.10) belong to a trainer.
         var reviewTotal = await repo.CountPublishedReviewsAsync(p.UserId, ct);
         reviewPage = Math.Clamp(reviewPage, 1, Math.Max(1, (int)Math.Ceiling((double)reviewTotal / pageSize)));
         var page = await repo.GetPublishedReviewsAsync(p.UserId, (reviewPage - 1) * pageSize, pageSize, ct);
         return Result<TrainerPublicDetail>.Success(new(p, certificates, page,
-            hasActiveContract, actor == p.UserId, reviewPage, reviewTotal));
+            hasActiveContract, actor == p.UserId, reviewPage, reviewTotal, other?.ProfileId, other?.Name));
     }
     public async Task<Result<TrainerPublicDetail>> Mine(string actor, CancellationToken ct)
     {

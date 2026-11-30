@@ -78,8 +78,6 @@ public sealed record PTSessionResponse(int Id, DateOnly Date, TimeOnly StartTime
     public bool IsMakeUpUnit { get; init; }
     public bool CanRecordAttendance { get; init; }
     public bool IsAwaitingAttendance { get; init; }
-    /// <summary>Historical record created by a kiosk before attendance became trainer-only.</summary>
-    public bool CompletedByCheckIn { get; init; }
     /// <summary>A make-up unit from a 'PT Absent' report that waits for the PT: usable from this time (UTC, GBR-103).</summary>
     public DateTime? MakeUpAvailableAt { get; init; }
 }

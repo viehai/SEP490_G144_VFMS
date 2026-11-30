@@ -76,6 +76,8 @@ public interface IPersonalTrainingRepository : IAuditedRepository
         bool historical, int page, int pageSize, CancellationToken cancellationToken = default);
     /// <summary>GBR-14: true while the trainer has a contract still running, make-up period included.</summary>
     Task<bool> HasRunningContractAsync(string trainerUserId, DateOnly today, CancellationToken cancellationToken = default);
+    /// <summary>One PT at a time: a Member has a running contract, or an unexpired order awaiting payment, with any PT.</summary>
+    Task<bool> HasOpenPTContractAsync(string memberId, DateOnly today, DateTime nowUtc, CancellationToken cancellationToken = default);
     /// <summary>Unpaid checkouts whose hold has expired, with sessions, payment and voucher loaded.</summary>
     Task<IReadOnlyList<PTPurchase>> GetExpiredCheckoutsAsync(DateTime now, int take, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<int>> GetReviewedContractIdsAsync(string memberId, CancellationToken cancellationToken = default);
