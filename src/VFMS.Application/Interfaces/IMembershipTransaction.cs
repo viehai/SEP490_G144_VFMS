@@ -21,7 +21,8 @@ public interface IMembershipTransactionRepository
 public sealed record OwnedMembershipTransaction(
     int OrderId, string OrderNumber, DateTime CreatedAt, DateTime? CompletedAt,
     OrderStatus OrderStatus, PaymentStatus PaymentStatus, PaymentMethod PaymentMethod, bool IsRenewal,
-    string PurchaseSummary, int ItemCount, decimal AmountDue, decimal AmountReceived, string? InvoiceNumber);
+    string PurchaseSummary, int ItemCount, decimal AmountDue, decimal AmountReceived, string? InvoiceNumber,
+    bool IsLocker = false);
 
 public sealed record OwnedMembershipTransactionDetail(
     OwnedMembershipTransaction Transaction, DateTime? PaidAt, IReadOnlyList<OwnedMembershipTransactionItem> Items,

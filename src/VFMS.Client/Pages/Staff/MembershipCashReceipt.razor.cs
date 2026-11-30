@@ -12,6 +12,7 @@ public partial class MembershipCashReceipt : IDisposable
 {
     [Inject] private MembershipPlanApiClient Plans { get; set; } = default!;
     [Inject] private PersonalTrainingApiClient Training { get; set; } = default!;
+    [Inject] private LockerApiClient Lockers { get; set; } = default!;
 
     private static readonly string?[] OrderStatuses = [null, "Pending", "Paid", "Expired", "Cancelled"];
     private static readonly string[] PaymentMethods = ["Cash", "VietQR", "BankTransfer", "NoCharge"];
@@ -154,9 +155,11 @@ public partial class MembershipCashReceipt : IDisposable
         var ct = _lifetime.Token;
         try
         {
-            var invoice = order.IsPersonalTraining
-                ? (await Training.ConfirmCashAsync(order.OrderNumber, new(due), ct)).InvoiceNumber
-                : (await Plans.ConfirmCashAsync(order.OrderNumber, new(due), ct)).InvoiceNumber;
+            var invoice = order.IsLocker
+                ? (await Lockers.ConfirmCashAsync(order.OrderNumber, due, ct)).InvoiceNumber
+                : order.IsPersonalTraining
+                    ? (await Training.ConfirmCashAsync(order.OrderNumber, new(due), ct)).InvoiceNumber
+                    : (await Plans.ConfirmCashAsync(order.OrderNumber, new(due), ct)).InvoiceNumber;
             if (ct.IsCancellationRequested) return;
 
             _selected = null;
@@ -183,7 +186,7 @@ public partial class MembershipCashReceipt : IDisposable
     private static string MethodLabel(string? method) => method is null ? "Chưa chọn phương thức" : TransactionDisplay.Method(method);
     private static string PaymentLabel(string? status) => status is null ? "Chưa tạo giao dịch" : TransactionDisplay.Status(status);
     private static string AmountLabel(decimal? amount) => amount is { } value ? OperationsText.Money(value) : "—";
-    private static string ServiceLabel(string service) => service switch { "GYM" => "Gym", "YOGA" => "Yoga", _ => service };
+    private static string ServiceLabel(string service) => service switch { "GYM" => "Gym", "YOGA" => "Yoga", StaffPackageOrderQuery.LockerService => "Tủ", _ => service };
 
     private static string? RefundLabel(string? status) => status switch
     {

@@ -24,9 +24,11 @@ public sealed class MembershipTransactionRepository(VfmsDbContext context) : IMe
                 new OwnedMembershipTransaction(order.Id, order.OrderNumber, order.CreatedAt, order.CompletedAt,
                     order.OrderStatus, order.PaymentTransaction!.PaymentStatus, order.PaymentTransaction.PaymentMethod,
                     order.Items.Any(item => item.RenewedFromMembershipId != null),
-                    order.Items.OrderBy(item => item.Id).Select(item => item.PackageNameSnapshot).First()!,
+                    order.PaymentTransaction.LockerRentalContractId != null ? LockerSummary
+                        : order.Items.OrderBy(item => item.Id).Select(item => item.PackageNameSnapshot).First()!,
                     order.Items.Count, order.PaymentTransaction.AmountDue, order.PaymentTransaction.AmountReceived,
-                    order.PaymentTransaction.Invoice == null ? null : order.PaymentTransaction.Invoice.InvoiceNumber),
+                    order.PaymentTransaction.Invoice == null ? null : order.PaymentTransaction.Invoice.InvoiceNumber,
+                    order.PaymentTransaction.LockerRentalContractId != null),
                 order.PaymentTransaction.PaidAt,
                 order.Items.OrderBy(item => item.Id).Select(item => new OwnedMembershipTransactionItem(
                     item.PackageNameSnapshot, item.UnitPriceSnapshot, item.BeneficiaryUserId == purchaserId,
@@ -42,14 +44,20 @@ public sealed class MembershipTransactionRepository(VfmsDbContext context) : IMe
     // Order is the canonical purchase aggregate; supplement orders use separate tables.
     // No active membership, current package, beneficiary account, or mutable voucher is joined.
     // Detail exposes only the purchaser's current display name, which has no historical snapshot.
+    // Locker orders carry no package items; they are identified by the locker-linked payment.
     private IQueryable<Order> OwnedOrders(string purchaserId) => context.Orders.AsNoTracking()
-        .Where(order => order.PurchaserUserId == purchaserId && order.PaymentTransaction != null && order.Items.Any());
+        .Where(order => order.PurchaserUserId == purchaserId && order.PaymentTransaction != null &&
+            (order.Items.Any() || order.PaymentTransaction.LockerRentalContractId != null));
+
+    private const string LockerSummary = "Thuê tủ";
 
     private static readonly Expression<Func<Order, OwnedMembershipTransaction>> SummaryProjection = order =>
         new(order.Id, order.OrderNumber, order.CreatedAt, order.CompletedAt, order.OrderStatus,
             order.PaymentTransaction!.PaymentStatus, order.PaymentTransaction.PaymentMethod,
             order.Items.Any(item => item.RenewedFromMembershipId != null),
-            order.Items.OrderBy(item => item.Id).Select(item => item.PackageNameSnapshot).First()!, order.Items.Count,
+            order.PaymentTransaction.LockerRentalContractId != null ? LockerSummary
+                : order.Items.OrderBy(item => item.Id).Select(item => item.PackageNameSnapshot).First()!, order.Items.Count,
             order.PaymentTransaction.AmountDue, order.PaymentTransaction.AmountReceived,
-            order.PaymentTransaction.Invoice == null ? null : order.PaymentTransaction.Invoice.InvoiceNumber);
+            order.PaymentTransaction.Invoice == null ? null : order.PaymentTransaction.Invoice.InvoiceNumber,
+            order.PaymentTransaction.LockerRentalContractId != null);
 }

@@ -34,7 +34,8 @@ public sealed class MembershipTransactionService(IMembershipTransactionRepositor
                 "Không tìm thấy giao dịch.", "TRANSACTION_NOT_FOUND", 404);
 
         // Both operands are transaction snapshots. Never use today's catalog or voucher configuration.
-        var subtotal = row.Items.Sum(item => item.UnitPrice);
+        // A locker order has no package items; its value is the charge itself.
+        var subtotal = row.Items.Count > 0 ? row.Items.Sum(item => item.UnitPrice) : row.Transaction.AmountDue;
         var discount = Math.Max(0, subtotal - row.Transaction.AmountDue);
         var voucher = row.Voucher is { } redemption &&
             (redemption.RedemptionStatus != VoucherRedemptionStatus.Released ||
@@ -53,7 +54,7 @@ public sealed class MembershipTransactionService(IMembershipTransactionRepositor
     private static MembershipTransactionSummaryResponse ToSummary(OwnedMembershipTransaction row) =>
         new(row.OrderId, row.OrderNumber, Utc(row.CreatedAt), Utc(row.CompletedAt), row.OrderStatus.ToString(),
             row.PaymentStatus.ToString(), row.PaymentMethod.ToString(), row.IsRenewal, row.PurchaseSummary,
-            row.ItemCount, row.AmountDue, row.AmountReceived, row.InvoiceNumber);
+            row.ItemCount, row.AmountDue, row.AmountReceived, row.InvoiceNumber, row.IsLocker);
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
     private static DateTimeOffset? Utc(DateTime? value) => value is { } date ? Utc(date) : null;

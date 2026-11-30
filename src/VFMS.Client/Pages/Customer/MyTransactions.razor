@@ -61,7 +61,7 @@
                             </div>
                             <div class="flex flex-wrap items-center gap-2 text-xs text-vfms-text-secondary"><span>Đơn hàng</span><TransactionStatusBadge Status="@transaction.OrderStatus" /></div>
                         </div>
-                        <p class="break-words text-sm font-semibold text-vfms-text">@(transaction.IsRenewal ? "Gia hạn gói hội viên" : "Mua gói hội viên") · @transaction.PurchaseSummary@(transaction.ItemCount > 1 ? $" (+{transaction.ItemCount - 1} gói khác)" : "")</p>
+                        <p class="break-words text-sm font-semibold text-vfms-text">@(transaction.IsLocker ? "Thuê tủ đồ" : (transaction.IsRenewal ? "Gia hạn gói hội viên" : "Mua gói hội viên") + " · " + transaction.PurchaseSummary + (transaction.ItemCount > 1 ? $" (+{transaction.ItemCount - 1} gói khác)" : ""))</p>
                         <dl class="grid min-w-0 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
                             <div class="min-w-0">
                                 <dt class="text-xs text-vfms-text-secondary">Tổng thanh toán</dt>

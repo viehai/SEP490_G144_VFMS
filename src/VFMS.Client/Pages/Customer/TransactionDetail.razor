@@ -47,7 +47,7 @@
                 <TransactionStatusBadge Status="@transaction.OrderStatus" />
             </div>
             <dl class="grid min-w-0 gap-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                <div class="min-w-0"><dt class="text-xs text-vfms-text-secondary">Loại giao dịch</dt><dd class="m-0 mt-1 font-semibold text-vfms-text">@(transaction.IsRenewal ? "Gia hạn gói hội viên" : "Mua gói hội viên")</dd></div>
+                <div class="min-w-0"><dt class="text-xs text-vfms-text-secondary">Loại giao dịch</dt><dd class="m-0 mt-1 font-semibold text-vfms-text">@(transaction.IsLocker ? "Thuê tủ đồ" : (transaction.IsRenewal ? "Gia hạn gói hội viên" : "Mua gói hội viên"))</dd></div>
                 <div class="min-w-0"><dt class="text-xs text-vfms-text-secondary">Ngày tạo (UTC+7)</dt><dd class="m-0 mt-1 text-vfms-text"><time datetime="@transaction.CreatedAt.ToString("O")">@TransactionDisplay.Date(transaction.CreatedAt)</time></dd></div>
                 <div class="min-w-0"><dt class="text-xs text-vfms-text-secondary">Phương thức</dt><dd class="m-0 mt-1 break-words text-vfms-text">@TransactionDisplay.Method(transaction.PaymentMethod)</dd></div>
                 <div class="min-w-0"><dt class="mb-1 text-xs text-vfms-text-secondary">Trạng thái thanh toán</dt><dd class="m-0"><TransactionStatusBadge Status="@transaction.PaymentStatus" /></dd></div>
@@ -67,7 +67,11 @@
         </section>
 
         <section class="min-w-0 space-y-4 rounded-xl border border-vfms-border bg-vfms-surface p-[20px] sm:p-6" aria-labelledby="items-title">
-            <h2 id="items-title" class="font-heading text-xl font-bold text-vfms-text">Gói đã mua</h2>
+            <h2 id="items-title" class="font-heading text-xl font-bold text-vfms-text">@(transaction.IsLocker ? "Dịch vụ đã mua" : "Gói đã mua")</h2>
+            @if (transaction.IsLocker)
+            {
+                <p class="m-0 text-sm text-vfms-text-secondary">Thuê tủ đồ tại cơ sở.</p>
+            }
             <ul class="m-0 list-none divide-y divide-vfms-border p-0">
                 @foreach (var item in detail.Items)
                 {
