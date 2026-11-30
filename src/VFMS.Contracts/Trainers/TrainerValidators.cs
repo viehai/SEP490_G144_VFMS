@@ -51,6 +51,9 @@ public static class TrainerRoleNames
 
 public sealed class SubmitTrainerApplicationValidator : AbstractValidator<SubmitTrainerApplicationRequest>
 {
+    private static int CertificateCount(SubmitTrainerApplicationRequest x) =>
+        (x.Certificates?.Count ?? 0) + (x.CertificateUrls?.Count ?? 0) + (x.CertificateLinks?.Count ?? 0);
+
     public SubmitTrainerApplicationValidator()
     {
         RuleFor(x => x.ApplicationType).Must(x => x is "Recruitment" or "ProfileUpdate").WithMessage("Loại hồ sơ không hợp lệ. Vui lòng kiểm tra lại.");
@@ -73,9 +76,12 @@ public sealed class SubmitTrainerApplicationValidator : AbstractValidator<Submit
         RuleFor(x => x.TrainerRole).Must(TrainerRoleNames.IsValid).WithMessage("Vị trí huấn luyện viên không hợp lệ. Vui lòng kiểm tra lại.").When(x => x.ApplicationType == "Recruitment");
         RuleFor(x => x.Consent).Equal(true).WithMessage("Vui lòng xác nhận trước khi tiếp tục.");
         RuleFor(x => x.Certificates).NotNull().WithMessage("Vui lòng cung cấp danh sách chứng chỉ.");
-        RuleFor(x => x).Must(x => (x.Certificates?.Count ?? 0) + (x.CertificateUrls?.Count ?? 0) +
-            (x.CertificateLinks?.Count ?? 0) is >= 1 and <= 5).WithMessage("Danh sách chứng chỉ không hợp lệ. Vui lòng kiểm tra lại.")
+        // UC 3.1: a Recruitment needs 1-5 certificates. UC 3.3: a ProfileUpdate may have none (then it needs a specialization), at most 5.
+        RuleFor(x => x).Must(x => CertificateCount(x) is >= 0 and <= 5 &&
+            (x.ApplicationType == "ProfileUpdate" || CertificateCount(x) >= 1)).WithMessage("Danh sách chứng chỉ không hợp lệ. Vui lòng kiểm tra lại.")
             .WithName("Certificates");
+        RuleFor(x => x).Must(x => x.ApplicationType != "ProfileUpdate" || CertificateCount(x) > 0 || !string.IsNullOrWhiteSpace(x.Specialty))
+            .WithMessage("Vui lòng nhập chuyên môn hoặc đính kèm chứng chỉ.").WithName("Specialty");
         RuleFor(x => x.CertificateUrls).Must((request, urls) => urls is null || urls.Count == 0 ||
             (request.ApplicationType == "Recruitment" && urls.Count <= 5 && urls.All(TrainerFileRules.IsCertificateUrl)))
             .WithMessage("Chỉ hồ sơ ứng tuyển mới được dùng liên kết chứng chỉ HTTPS tối đa 2.048 ký tự.");
@@ -94,8 +100,8 @@ public sealed class ReviewTrainerApplicationValidator : AbstractValidator<Review
     {
         RuleFor(x => x.Action).Must(x => x is "Interview" or "Reject" or "Hire" or "Approve").WithMessage("Quyết định không hợp lệ. Vui lòng kiểm tra lại.");
         RuleFor(x => x.Note).MaximumLength(2000).WithMessage("Ghi chú không được vượt quá {MaxLength} ký tự.");
-        // UC 3.2/3.3: interview notes and rejection reasons are mandatory; Hire and Approve notes are optional.
-        When(x => x.Action is "Interview" or "Reject", () => RuleFor(x => x.Note).NotEmpty().WithMessage("Ghi chú không được để trống."));
+        // UC 3.2/3.3: rejection reasons are mandatory; the interview note is mandatory when submitted (checked in the service); Hire and Approve notes are optional.
+        When(x => x.Action == "Reject", () => RuleFor(x => x.Note).NotEmpty().WithMessage("Ghi chú không được để trống."));
         When(x => x.Action == "Hire", () =>
         {
             RuleFor(x => x.Level).Must(x => x is "Junior" or "Senior" or "Master").WithMessage("Cấp huấn luyện viên không hợp lệ. Vui lòng kiểm tra lại.");
@@ -128,7 +134,7 @@ public sealed class TrainerSearchValidator : AbstractValidator<TrainerSearch>
         RuleFor(x => x.PageSize).InclusiveBetween(1, 100).WithMessage("Số mục mỗi trang phải từ {From} đến {To}.");
         RuleFor(x => x.Search).MaximumLength(200).WithMessage("Từ khóa tìm kiếm không được vượt quá {MaxLength} ký tự.");
         RuleFor(x => x.TrainerRole).Must(x => string.IsNullOrEmpty(x) || TrainerRoleNames.IsValid(x)).WithMessage("Vị trí huấn luyện viên không hợp lệ. Vui lòng kiểm tra lại.");
-        RuleFor(x => x.Level).Must(x => x == null || x is "Junior" or "Senior" or "Expert" or "Master").WithMessage("Cấp huấn luyện viên không hợp lệ. Vui lòng kiểm tra lại.");
+        RuleFor(x => x.Level).Must(x => x == null || x is "Junior" or "Senior" or "Master").WithMessage("Cấp huấn luyện viên không hợp lệ. Vui lòng kiểm tra lại.");
         RuleFor(x => x.Gender).Must(x => x == null || x is "Male" or "Female" or "Other").WithMessage("Giới tính không hợp lệ. Vui lòng kiểm tra lại.");
         RuleFor(x => x.MinimumRating).InclusiveBetween(0, 5).WithMessage("Điểm đánh giá tối thiểu phải từ {From} đến {To}.");
     }
@@ -143,7 +149,7 @@ public sealed class TrainerApplicationFilterValidator : AbstractValidator<Traine
         RuleFor(x => x.TrackingCode).MaximumLength(64).WithMessage("Mã theo dõi không được vượt quá {MaxLength} ký tự.");
         RuleFor(x => x.Name).MaximumLength(200).WithMessage("Tên tìm kiếm không được vượt quá {MaxLength} ký tự.");
         RuleFor(x => x.TrainerRole).Must(x => string.IsNullOrEmpty(x) || TrainerRoleNames.IsValid(x)).WithMessage("Vị trí huấn luyện viên không hợp lệ. Vui lòng kiểm tra lại.");
-        RuleFor(x => x.Status).Must(x => x == null || x is "Pending" or "Interviewing" or "Hired" or "Rejected" or "UnderReview" or "Approved" or "Blacklisted").WithMessage("Trạng thái không hợp lệ. Vui lòng kiểm tra lại.");
+        RuleFor(x => x.Status).Must(x => x == null || x is "Pending" or "Interviewing" or "Hired" or "Rejected" or "UnderReview" or "Approved").WithMessage("Trạng thái không hợp lệ. Vui lòng kiểm tra lại.");
         RuleFor(x => x).Must(x => x.From == null || x.To == null || x.From <= x.To).WithMessage("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.");
     }
 }

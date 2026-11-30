@@ -61,7 +61,7 @@ public interface ITrainerRepository : IAuditedRepository
     /// <summary>Users among the IDs holding any of the roles.</summary>
     Task<IReadOnlyList<string>> GetUsersWithAnyRoleAsync(IReadOnlyCollection<string> userIds, IReadOnlyCollection<string> roleNames,
         CancellationToken cancellationToken = default);
-    Task<bool> HasUnfinishedPTContractAsync(string userId, DateTime now, DateOnly makeUpFrom, CancellationToken cancellationToken = default);
+    Task<bool> HasUnfinishedPTContractAsync(string userId, DateTime now, DateOnly today, CancellationToken cancellationToken = default);
     Task<TrainerProfile?> FindProfileForHireAsync(string userId, CancellationToken cancellationToken = default);
     Task<bool> HasActiveYogaAssignmentsAsync(string userId, CancellationToken cancellationToken = default);
     Task<bool> UserHasRoleIdAsync(string userId, int roleId, CancellationToken cancellationToken = default);

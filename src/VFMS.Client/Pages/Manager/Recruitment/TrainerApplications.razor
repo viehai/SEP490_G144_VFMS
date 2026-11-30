@@ -20,7 +20,7 @@
     <form class="trainer-panel trainer-stack" @onsubmit="FilterAsync" @onsubmit:preventDefault>
         <fieldset class="trainer-grid" disabled="@Busy">
             <label>Loại hồ sơ<select class="trainer-input" @bind="_type"><option value="">Tất cả</option><option value="Recruitment">Tuyển dụng</option><option value="ProfileUpdate">Cập nhật chứng chỉ</option></select></label>
-            <label>Trạng thái<select class="trainer-input" @bind="_status"><option value="">Tất cả</option><option value="Pending">Chờ duyệt</option><option value="Interviewing">Đang phỏng vấn</option><option value="Hired">Đã tuyển</option><option value="Approved">Đã duyệt</option><option value="Rejected">Từ chối</option></select></label>
+            <label>Trạng thái<select class="trainer-input" @bind="_status"><option value="">Tất cả</option><option value="Pending">Chờ duyệt</option><option value="Interviewing">Đang phỏng vấn</option><option value="UnderReview">Đang xem xét</option><option value="Hired">Đã tuyển</option><option value="Approved">Đã duyệt</option><option value="Rejected">Từ chối</option></select></label>
             <label>Vị trí<select class="trainer-input" @bind="_trainerRole"><option value="">Tất cả</option><option value="PT">PT</option><option value="Yoga">Yoga</option></select></label>
             <label>Tên ứng viên<input class="trainer-input" maxlength="200" placeholder="Nhập tên" @bind="_name" /></label>
             <label>Mã theo dõi<input class="trainer-input" maxlength="64" placeholder="TR-…" @bind="_trackingCode" /></label>
@@ -354,9 +354,9 @@
     {
         ("ProfileUpdate", "Pending" or "UnderReview") => ["Approve", "Reject"],
         ("Recruitment", "Pending") => ["Interview", "Reject"],
-        ("Recruitment", "UnderReview") => ["Interview", "Hire", "Reject"],
-        // The interview is recorded once; an interviewed application is hired or rejected.
-        ("Recruitment", "Interviewing") => ["Hire", "Reject"],
+        // Submitting the interview note (from Interviewing) moves the application to UnderReview, where it is hired or rejected.
+        ("Recruitment", "Interviewing") => ["Interview", "Reject"],
+        ("Recruitment", "UnderReview") => ["Hire", "Reject"],
         _ => []
     };
 

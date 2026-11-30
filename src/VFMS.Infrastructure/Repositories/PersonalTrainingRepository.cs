@@ -98,6 +98,10 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         await Context.TrainerProfiles.Where(p => p.IsActive && !p.AcceptingNewMembers && p.ReadinessSince != null)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<TrainerProfile>> GetAcceptingProfilesWithAccruedDaysAsync(CancellationToken cancellationToken = default) =>
+        await Context.TrainerProfiles.Where(p => p.IsActive && p.AcceptingNewMembers && p.NotAcceptingAccumulatedDays > 0)
+            .ToListAsync(cancellationToken);
+
     // ── Schedule ─────────────────────────────────────────────────
 
     public async Task<IReadOnlyList<PTAvailability>> GetPublishedSlotsAsync(string trainerUserId, CancellationToken cancellationToken = default) =>

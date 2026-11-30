@@ -247,11 +247,15 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
         await Context.ApplicationUserRoles.Where(ur => userIds.Contains(ur.UserId) && roleNames.Contains(ur.Role.RoleName))
             .Select(ur => ur.UserId).Distinct().ToListAsync(cancellationToken);
 
-    public Task<bool> HasUnfinishedPTContractAsync(string userId, DateTime now, DateOnly makeUpFrom,
-        CancellationToken cancellationToken = default) =>
-        Context.PTPurchases.AnyAsync(p => p.MemberUserId == userId && p.Status != PTPurchaseStatus.Completed &&
-            (p.Status == PTPurchaseStatus.PendingPayment && p.HoldExpiresAt > now ||
-             (p.Status == PTPurchaseStatus.Active || p.Status == PTPurchaseStatus.Frozen) && p.EndDate >= makeUpFrom), cancellationToken);
+    public async Task<bool> HasUnfinishedPTContractAsync(string userId, DateTime now, DateOnly today,
+        CancellationToken cancellationToken = default)
+    {
+        if (await Context.PTPurchases.AnyAsync(p => p.MemberUserId == userId && p.Status == PTPurchaseStatus.PendingPayment &&
+            p.HoldExpiresAt > now, cancellationToken))
+            return true;
+        return await Context.PTPurchases.Where(p => p.MemberUserId == userId)
+            .Where(PersonalTrainingRules.StillRunning(today)).AnyAsync(cancellationToken);
+    }
 
     public Task<TrainerProfile?> FindProfileForHireAsync(string userId, CancellationToken cancellationToken = default) =>
         Context.TrainerProfiles.FirstOrDefaultAsync(x => x.PTUserId == userId,

@@ -1311,7 +1311,7 @@ public class VfmsDbContext : DbContext
             entity.Property(e => e.TargetAudience).HasConversion<string>().HasMaxLength(32);
             entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
             entity.Property(e => e.ImageUrl).HasMaxLength(512);
-            entity.HasIndex(e => new { e.Status, e.IsPinned, e.PublishedAt });
+            entity.HasIndex(e => new { e.Status, e.PublishedAt });
 
             entity.HasOne(e => e.Gym)
                 .WithMany(g => g.Announcements)

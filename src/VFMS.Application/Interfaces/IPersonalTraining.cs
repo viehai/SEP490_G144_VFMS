@@ -33,6 +33,8 @@ public interface IPersonalTrainingRepository : IAuditedRepository
     /// <summary>The active profile of a trainer whose Trainer Role is PT.</summary>
     Task<TrainerProfile?> GetPTProfileAsync(string trainerUserId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TrainerProfile>> GetNotAcceptingProfilesAsync(CancellationToken cancellationToken = default);
+    /// <summary>Accepting trainers that still carry accumulated 'Not Accepting' days (GBR-104 reset check).</summary>
+    Task<IReadOnlyList<TrainerProfile>> GetAcceptingProfilesWithAccruedDaysAsync(CancellationToken cancellationToken = default);
 
     // ── Schedule ─────────────────────────────────────────────────
     /// <summary>The trainer's published weekly slots.</summary>
@@ -135,7 +137,7 @@ public interface IPersonalTrainingService
     Task<Result<MembershipFreezeDocumentContent>> FreezeDocument(string actor, int id, CancellationToken ct);
     Task<Result<PTFreezePreview>> PreviewFreeze(string actor, int id, CancellationToken ct);
     Task<Result<PTFreezeResponse>> DecideFreeze(string actor, int id, PTFreezeDecision input, CancellationToken ct);
-    /// <summary>Sends a withdraw request; the Manager decides (see NewScope.txt).</summary>
+    /// <summary>Sends a withdraw request; the Manager decides.</summary>
     Task<Result<PTFreezeResponse>> WithdrawFreeze(string actor, int id, CancellationToken ct);
     Task<Result<IReadOnlyList<PTRescheduleSlot>>> FreezeSlotOptions(string actor, int contractId, PTFreezeSlotOptionsRequest input, CancellationToken ct);
     Task<Result<PTWithdrawPreview>> PreviewWithdraw(string actor, int id, CancellationToken ct);

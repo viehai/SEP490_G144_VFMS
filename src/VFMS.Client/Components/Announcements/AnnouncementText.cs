@@ -3,7 +3,6 @@ namespace VFMS.Client.Components.Announcements;
 /// <summary>Vietnamese labels and gym-time helpers shared by the announcement pages (UC 6.2, UC 6.3).</summary>
 public static class AnnouncementText
 {
-    public const int MaxPinned = 3;
     public const int MaxLifetimeDays = 60;
     private static readonly TimeSpan GymOffset = TimeSpan.FromHours(7);
 

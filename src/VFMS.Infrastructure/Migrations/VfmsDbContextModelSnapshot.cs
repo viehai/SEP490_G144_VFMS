@@ -1130,9 +1130,6 @@ namespace VFMS.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("IsPinned")
-                        .HasColumnType("bit");
-
                     b.Property<DateTime>("PublishedAt")
                         .HasColumnType("datetime2");
 
@@ -1160,7 +1157,7 @@ namespace VFMS.Infrastructure.Migrations
 
                     b.HasIndex("GymId");
 
-                    b.HasIndex("Status", "IsPinned", "PublishedAt");
+                    b.HasIndex("Status", "PublishedAt");
 
                     b.ToTable("GymAnnouncements");
                 });

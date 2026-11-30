@@ -90,6 +90,8 @@ public sealed partial class PersonalTrainingService(IPersonalTrainingRepository 
     /// including its 14-day make-up period (GBR-14).</summary>
     public async Task ExpireInactiveTrainers(DateOnly today, CancellationToken ct)
     {
+        foreach (var accepting in await repo.GetAcceptingProfilesWithAccruedDaysAsync(ct))
+            TrainerReadinessRules.ResetAfterAcceptingPeriod(accepting, today);
         var profiles = await repo.GetNotAcceptingProfilesAsync(ct);
         var ptRoleId = await repo.GetRoleIdAsync(nameof(UserRole.PT), ct);
         foreach (var profile in profiles)

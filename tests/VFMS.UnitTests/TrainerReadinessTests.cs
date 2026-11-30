@@ -8,7 +8,6 @@ namespace VFMS.UnitTests;
 public class TrainerReadinessTests
 {
     [Theory]
-    [InlineData(0, 59)]
     [InlineData(9, 59)]
     [InlineData(10, 0)]
     [InlineData(11, 0)]
@@ -17,18 +16,13 @@ public class TrainerReadinessTests
         var day = new DateOnly(2026, 11, 23);
         var profile = new TrainerProfile
         {
-            AcceptingNewMembers = false, NotAcceptingSince = day.AddDays(-59),
-            NotAcceptingCountFrom = day.AddDays(-59)
+            AcceptingNewMembers = false, NotAcceptingSince = day, NotAcceptingCountFrom = day,
+            NotAcceptingAccumulatedDays = 59
         };
         TrainerReadinessRules.SetAccepting(profile, true, day, false);
-        TrainerReadinessRules.SetAccepting(profile, false, day.AddDays(acceptingDays), false);
-
+        // The daily sweep clears the count only after the PT has been accepting for 10 continuous days.
+        TrainerReadinessRules.ResetAfterAcceptingPeriod(profile, day.AddDays(acceptingDays));
         Assert.Equal(expected, profile.NotAcceptingAccumulatedDays);
-        TrainerReadinessRules.AccumulateInactiveDays(profile, day.AddDays(acceptingDays + 1), false);
-        Assert.Equal(expected + 1, profile.NotAcceptingAccumulatedDays);
-        Assert.False(TrainerReadinessRules.HasExpired(profile));
-        TrainerReadinessRules.AccumulateInactiveDays(profile, day.AddDays(acceptingDays + 2), false);
-        Assert.Equal(expected == 59, TrainerReadinessRules.HasExpired(profile));
     }
 
     [Fact]
@@ -53,10 +47,11 @@ public class TrainerReadinessTests
     public void RepeatingAcceptingRequestDoesNotRestartTheTenDayWindow()
     {
         var day = new DateOnly(2026, 11, 23);
-        var profile = new TrainerProfile { NotAcceptingSince = day.AddDays(-59) };
+        var profile = new TrainerProfile { NotAcceptingSince = day.AddDays(-59), NotAcceptingCountFrom = day.AddDays(-59) };
         TrainerReadinessRules.SetAccepting(profile, true, day, false);
         TrainerReadinessRules.SetAccepting(profile, true, day.AddDays(9), false);
-        TrainerReadinessRules.SetAccepting(profile, false, day.AddDays(10), false);
+        Assert.Equal(59, profile.NotAcceptingAccumulatedDays);
+        TrainerReadinessRules.ResetAfterAcceptingPeriod(profile, day.AddDays(10));
         Assert.Equal(0, profile.NotAcceptingAccumulatedDays);
     }
 
@@ -145,6 +140,8 @@ public class TrainerReadinessTests
             "HasRunningPTContractAsync" or "HasRunningContractAsync" => Task.FromResult(Running),
             "GetNotAcceptingProfilesAsync" => Task.FromResult<IReadOnlyList<TrainerProfile>>(
                 Profile.AcceptingNewMembers || !Profile.IsActive ? [] : [Profile]),
+            "GetAcceptingProfilesWithAccruedDaysAsync" => Task.FromResult<IReadOnlyList<TrainerProfile>>(
+                Profile.AcceptingNewMembers && Profile.NotAcceptingAccumulatedDays > 0 ? [Profile] : []),
             "GetRoleIdAsync" => Task.FromResult<int?>(1),
             "GetRoleAssignmentAsync" => Task.FromResult<ApplicationUserRole?>(null),
             "Add" or "Remove" => null,

@@ -7,11 +7,10 @@ using VFMS.Domain.Enums;
 
 namespace VFMS.Application.Services;
 
-/// <summary>UC 6.2 / 6.3 with GBR-22 (audience, 60-day expiry) and GBR-23 (3 pinned, auto expiry).</summary>
+/// <summary>UC 6.2 / 6.3 with GBR-22 (audience, 60-day expiry) and GBR-23 (auto expiry).</summary>
 public sealed class AnnouncementService(
     IAnnouncementRepository repository, IValidator<AnnouncementRequest> validator, TimeProvider clock) : IAnnouncementService
 {
-    public const int MaxPinned = 3;
     public const int MaxLifetimeDays = 60;
     private const string Entity = nameof(GymAnnouncement);
 
@@ -41,21 +40,14 @@ public sealed class AnnouncementService(
         if (gymId is null)
             return Result<AnnouncementResponse>.Failure("Không xác định được phòng tập của người đăng.", "ANNOUNCEMENT_GYM_NOT_FOUND", 409);
 
-        // Recipients are read before the serializable transaction so the broadcast does not hold user/role locks.
         var row = new GymAnnouncement { GymId = gymId.Value, CreatedByUserId = actorUserId, PublishedAt = now };
         Apply(row, request);
-        var notices = await NoticesAsync(row, actorUserId, ct);
 
         var result = NotFound();
         await repository.ExecuteInSerializableTransactionAsync(async () =>
         {
-            if (request.IsPinned == true && await repository.CountActivePinnedAsync(null, now, ct) >= MaxPinned)
-            {
-                result = PinLimit();
-                return;
-            }
             var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Create, Entity, ipAddress, newValue: Snapshot(row));
-            await AuditedWriter.SaveNewAsync(repository, row, audit, notices, ct);
+            await AuditedWriter.SaveNewAsync(repository, row, audit, notifications: null, ct);
             result = Result<AnnouncementResponse>.Success(ToResponse((await repository.GetAsync(row.Id, ct))!, now), 201);
         }, ct);
         return result;
@@ -80,11 +72,6 @@ public sealed class AnnouncementService(
                 return;
             }
             if (ExpiryError(request.ExpiresAt!.Value, now, row.PublishedAt) is { } expiry) { result = expiry; return; }
-            if (request.IsPinned == true && !row.IsPinned && await repository.CountActivePinnedAsync(id, now, ct) >= MaxPinned)
-            {
-                result = PinLimit();
-                return;
-            }
             var before = Snapshot(row);
             Apply(row, request);
             var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, Entity, ipAddress, before, Snapshot(row));
@@ -119,10 +106,7 @@ public sealed class AnnouncementService(
     {
         var now = Now();
         var rows = (await repository.ListActiveAsync(now, audiences, ct)).Select(a => ToResponse(a, now)).ToArray();
-        // The pinned cap is enforced on write; Take keeps the feed layout safe even for old data.
-        var pinned = rows.Where(a => a.IsPinned).Take(MaxPinned).ToArray();
-        var others = rows.Where(a => !pinned.Contains(a)).OrderByDescending(a => a.PublishedAt).ToArray();
-        return Result<AnnouncementFeedResponse>.Success(new(pinned, others));
+        return Result<AnnouncementFeedResponse>.Success(new(rows));
     }
 
     public async Task<Result<AnnouncementResponse>> GetPublicAsync(
@@ -161,32 +145,10 @@ public sealed class AnnouncementService(
         row.Category = Enum.Parse<AnnouncementCategory>(request.Category!.Value.ToString());
         row.TargetAudience = Enum.Parse<AnnouncementAudience>(request.TargetAudience!.Value.ToString());
         row.ExpiresAt = request.ExpiresAt!.Value;
-        row.IsPinned = request.IsPinned == true;
         row.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim();
         row.Status = AnnouncementStatus.Published;
         row.IsActive = true;
     }
-
-    /// <summary>Login roles that receive a broadcast. Everyone reaches every role except the publishers.</summary>
-    private static string[] RolesOf(AnnouncementAudience audience) => audience switch
-    {
-        AnnouncementAudience.Customers => ["Customer"],
-        AnnouncementAudience.Members => ["Member"],
-        AnnouncementAudience.Staff => ["Staff"],
-        _ => ["Customer", "Member", "Staff", "PT", "YogaInstructor"]
-    };
-
-    private async Task<Notification[]> NoticesAsync(GymAnnouncement row, string actorUserId, CancellationToken ct)
-    {
-        var recipients = new HashSet<string>();
-        foreach (var role in RolesOf(row.TargetAudience))
-            recipients.UnionWith(await repository.GetActiveUserIdsInRoleAsync(role, ct));
-        recipients.Remove(actorUserId);
-        return recipients.Select(id => AuditedWriter.Notify(id, actorUserId, row.Title, Preview(row.Content), Entity,
-            NotificationType.GymAnnouncement)).ToArray();
-    }
-
-    private static string Preview(string content) => content.Length <= 200 ? content : content[..197] + "...";
 
     /// <summary>GBR-23: a published announcement past its expiry reads as Expired before the hourly job has run.</summary>
     private static AnnouncementStatus EffectiveStatus(GymAnnouncement row, DateTime now) =>
@@ -194,17 +156,12 @@ public sealed class AnnouncementService(
             ? AnnouncementStatus.Expired : row.Status;
 
     private static string Snapshot(GymAnnouncement a) =>
-        $"Title={a.Title}; Category={a.Category}; Audience={a.TargetAudience}; Status={a.Status}; Pinned={a.IsPinned}; Expires={a.ExpiresAt:yyyy-MM-dd HH:mm}";
+        $"Title={a.Title}; Category={a.Category}; Audience={a.TargetAudience}; Status={a.Status}; Expires={a.ExpiresAt:yyyy-MM-dd HH:mm}";
 
     private static AnnouncementResponse ToResponse(GymAnnouncement a, DateTime now) =>
         new(a.Id, a.Title, a.Content, a.Category.ToString(), a.TargetAudience.ToString(), EffectiveStatus(a, now).ToString(),
-            a.IsPinned && EffectiveStatus(a, now) == AnnouncementStatus.Published, a.PublishedAt, a.ExpiresAt, a.ImageUrl,
-            a.CreatedByUser?.FullName);
+            a.PublishedAt, a.ExpiresAt, a.ImageUrl, a.CreatedByUser?.FullName);
 
     private static Result<AnnouncementResponse> NotFound() =>
         Result<AnnouncementResponse>.Failure("Không tìm thấy thông báo.", "ANNOUNCEMENT_NOT_FOUND", 404);
-
-    private static Result<AnnouncementResponse> PinLimit() =>
-        Result<AnnouncementResponse>.Failure(
-            $"Đã có {MaxPinned} thông báo được ghim. Bỏ ghim một thông báo cũ hoặc đăng không ghim.", "ANNOUNCEMENT_PIN_LIMIT", 409);
 }

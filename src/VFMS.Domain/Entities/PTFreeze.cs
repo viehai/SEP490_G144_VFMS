@@ -39,7 +39,7 @@ public class PTFreeze : BaseEntity
     public long? SupportingDocumentSize { get; set; }
     public byte[]? SupportingDocumentContent { get; set; }
 
-    // ── Withdraw / early-resume requests (the Manager decides; see NewScope.txt, UC 4.8 steps 8.2 and 8.3) ──
+    // ── Withdraw / early-resume requests (the Manager decides; UC 4.8 steps 8.2 and 8.3) ──
     public PTFreezeChangeState ChangeState { get; set; }
     public DateTime? ChangeRequestedAt { get; set; }
     /// <summary>JSON of the confirmed early-resume request (resume dates and the chosen moves).</summary>

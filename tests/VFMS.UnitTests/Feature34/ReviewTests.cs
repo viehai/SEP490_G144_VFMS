@@ -39,7 +39,7 @@ public sealed class ReviewTests
 
     [Fact] public async Task UTCID03()
     {
-        var app = A(TrainerApplicationStatus.Interviewing); var (s, r) = Setup(app);
+        var app = A(TrainerApplicationStatus.UnderReview); var (s, r) = Setup(app);
         r.Returns("GetTrainerRoleAsync", new TrainerRole { Id = 1, RoleName = "PT", Role = new ApplicationRole { Id = 7, RoleName = "PT" } })
          .Returns("GetDefaultGymAsync", new Gym { Id = 1 });
         Ok(await s.Review(1, Rq("Hire", null, "Junior"), "mgr", default));
@@ -57,7 +57,7 @@ public sealed class ReviewTests
         Assert.Equal(TrainerApplicationStatus.Approved, app.ApplicationStatus);
     }
 
-    [Fact] public async Task UTCID05() { var (s, _) = Setup(A(TrainerApplicationStatus.Interviewing)); Fail(await s.Review(1, Rq("Interview", "again"), "mgr", default), "TRAINER_INTERVIEW_ALREADY_RECORDED"); }
+    [Fact] public async Task UTCID05() { var (s, _) = Setup(A(TrainerApplicationStatus.UnderReview)); Fail(await s.Review(1, Rq("Interview", "again"), "mgr", default), "TRAINER_INTERVIEW_ALREADY_RECORDED"); }
 
     [Fact] public async Task UTCID06()
     {
@@ -75,19 +75,21 @@ public sealed class ReviewTests
 
     [Fact] public async Task UTCID13()
     {
-        var (s, r) = Setup(A(TrainerApplicationStatus.Interviewing, applicant: "u1"));
+        var (s, r) = Setup(A(TrainerApplicationStatus.UnderReview, applicant: "u1"));
         r.Returns("GetUserAsync", new ApplicationUser { UserId = "u1", AccountStatus = AccountStatus.Active, IsBanned = true });
         Fail(await s.Review(1, Rq("Hire", null, "Junior", "u1"), "mgr", default), "TRAINER_IDENTITY_CONFLICT");
     }
 
     [Fact] public async Task UTCID14()
     {
-        var (s, r) = Setup(A(TrainerApplicationStatus.Interviewing, applicant: "u1"));
+        var (s, r) = Setup(A(TrainerApplicationStatus.UnderReview, applicant: "u1"));
         r.Returns("GetUserAsync", new ApplicationUser { UserId = "u1", Email = "applicant@example.com", AccountStatus = AccountStatus.Active })
          .Returns("FindProfileForHireAsync", new TrainerProfile { PTUserId = "u1", IsActive = true });
         Fail(await s.Review(1, Rq("Hire", null, "Junior", "u1"), "mgr", default), "TRAINER_PROFILE_EXISTS");
     }
 
-    [Fact] public async Task UTCID15() { var (s, _) = Setup(A(TrainerApplicationStatus.Pending)); Fail(await s.Review(1, Rq("Interview", ""), "mgr", default), "TRAINER_VALIDATION"); }
+    // UC 3.2 step 5: starting the interview needs no note; submitting the note from Interviewing is required.
+    [Fact] public async Task UTCID15() { var app = A(TrainerApplicationStatus.Pending); var (s, _) = Setup(app); Ok(await s.Review(1, Rq("Interview", ""), "mgr", default)); Assert.Equal(TrainerApplicationStatus.Interviewing, app.ApplicationStatus); }
+    [Fact] public async Task UTCID15b() { var (s, _) = Setup(A(TrainerApplicationStatus.Interviewing)); Fail(await s.Review(1, Rq("Interview", " "), "mgr", default), "TRAINER_VALIDATION"); }
     [Fact] public async Task UTCID16() { var (s, _) = Setup(A(TrainerApplicationStatus.Interviewing)); Fail(await s.Review(1, Rq("Hire", null, "Expert"), "mgr", default), "TRAINER_VALIDATION"); }
 }
