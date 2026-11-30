@@ -41,6 +41,16 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
         .Where(u => u.AccountStatus == AccountStatus.Active && !u.IsBanned &&
             u.UserRoles.Any(r => r.Role.RoleName == role.ToString()));
 
+    // Customer-side roles may rent a locker; Staff, Manager and Admin are not renters.
+    private static readonly string[] SelfServiceRoleNames = ["Customer", "Member", "PT", "YogaInstructor"];
+
+    private IQueryable<ApplicationUser> SelfServiceUsers => Context.ApplicationUsers
+        .Where(u => u.AccountStatus == AccountStatus.Active && !u.IsBanned &&
+            u.UserRoles.Any(r => SelfServiceRoleNames.Contains(r.Role.RoleName)));
+
+    public Task<ApplicationUser?> GetActiveSelfServiceUserAsync(string userId, CancellationToken cancellationToken = default) =>
+        SelfServiceUsers.SingleOrDefaultAsync(u => u.UserId == userId, cancellationToken);
+
     public Task<ApplicationUser?> GetActiveUserInRoleAsync(string userId, UserRole role, CancellationToken cancellationToken = default) =>
         Users(role).SingleOrDefaultAsync(u => u.UserId == userId, cancellationToken);
 
@@ -50,7 +60,7 @@ public sealed class LockerRepository(VfmsDbContext db) : AuditedRepositoryBase(d
         var allocated = Allocations(Context.LockerRentalContracts, now);
         var unpaid = Unpaid(Context.LockerRentalContracts);
         search = search.ToLowerInvariant();
-        return await Users(UserRole.Member).Where(u => u.GymId == gymId &&
+        return await SelfServiceUsers.Where(u => u.GymId == gymId &&
                 (u.FullName.ToLower().Contains(search) || u.PhoneNumber.Contains(search)))
             .OrderBy(u => u.FullName).ThenBy(u => u.UserId).Take(25)
             .Select(u => new LockerMember(u.UserId, u.FullName, u.PhoneNumber,

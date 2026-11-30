@@ -4,7 +4,7 @@
 @using VFMS.Client.Components.Operations
 @using VFMS.Client.Components.Lockers
 @using VFMS.Contracts.Lockers
-@attribute [Authorize(Roles = "Member")]
+@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 @inject LockerApiClient Api
 @inject NavigationManager Navigation
 @inject ToastService Toasts
