@@ -2,7 +2,12 @@
 <PTPreviewCalendar @key="Options" Slots="_slots" StartDate="From">
     <SlotContent Context="slot">
         @{ var option = Options[slot.TemplateId]; }
-        @if (Is(option, Conflict))
+        @if (Is(option, Scheduled))
+        {
+            <div class="pt-calendar-slot"><strong>@Time(option.StartTime) – @Time(option.EndTime)</strong>
+                <span class="pt-pills"><span class="pt-status-pill" data-tone="gray">Đã lên lịch</span></span></div>
+        }
+        else if (Is(option, Conflict))
         {
             <div class="pt-calendar-slot pt-proposed-slot"><strong>@Time(option.StartTime) – @Time(option.EndTime)</strong>
                 <span class="pt-pills"><span class="pt-status-pill" data-tone="amber">Ca đang trùng</span></span></div>
@@ -45,6 +50,8 @@
     [Parameter] public (DateOnly Date, TimeOnly Start)? Proposed { get; set; }
     /// <summary>The held slot of a freeze session that no longer fits; shown in amber so the Member sees what must change.</summary>
     [Parameter] public (DateOnly Date, TimeOnly Start)? Conflict { get; set; }
+    /// <summary>The session's current slot once a change is settled ("Đã lên lịch").</summary>
+    [Parameter] public (DateOnly Date, TimeOnly Start)? Scheduled { get; set; }
 
     private static bool Is(PTRescheduleSlot o, (DateOnly Date, TimeOnly Start)? mark) =>
         mark is { } m && o.Date == m.Date && o.StartTime == m.Start;

@@ -207,13 +207,17 @@ public sealed partial class PersonalTrainingService
     }
 
     // GBR-14: requests are sent at least 12 hours ahead and answered no later than 4 hours before the start.
-    private static readonly TimeSpan RequestLeadTime = TimeSpan.FromHours(12);
+    private static readonly TimeSpan RequestLeadTime = TimeSpan.FromHours(8);
+    private static readonly TimeSpan MakeUpLeadTime = TimeSpan.FromHours(12);
     private static readonly TimeSpan ResponseCutoff = TimeSpan.FromHours(4);
 
-    private Result<T>? LeadTimeError<T>(PTSession session, DateTime now) =>
-        Utc(session.SessionDate, session.StartTime) - now < RequestLeadTime
-            ? Result<T>.Failure("Yêu cầu đổi hoặc hủy buổi phải gửi trước giờ tập ít nhất 12 giờ.", "PT_LEAD_TIME", 409)
+    private Result<T>? LeadTimeError<T>(PTSession session, DateTime now, TimeSpan? lead = null)
+    {
+        var min = lead ?? RequestLeadTime;
+        return Utc(session.SessionDate, session.StartTime) - now < min
+            ? Result<T>.Failure($"Yêu cầu phải gửi trước giờ tập ít nhất {min.TotalHours:0} giờ.", "PT_LEAD_TIME", 409)
             : null;
+    }
 
     private static DateTime ResponseDeadline(DateTime start) => start - ResponseCutoff;
 
@@ -246,14 +250,14 @@ public sealed partial class PersonalTrainingService
             };
             if (!IsWholeHour(request.StartTime))
                 return Invalid<PTSessionResponse>("Buổi bù phải bắt đầu vào giờ tròn.");            // GBR-14: a make-up appointment is also sent at least 12 hours ahead of its start.
-            if (LeadTimeError<PTSessionResponse>(session, now) is { } late)
+            if (LeadTimeError<PTSessionResponse>(session, now, MakeUpLeadTime) is { } late)
                 return late;
             if (await AdjustError<PTSessionResponse>(contract, session, session.SessionDate, session.StartTime,
                     session.EndTime, now, ct, isMakeUp: true) is { } error)
                 return error;
 
-            // UC 4.7: the other party answers a make-up proposal at least 12 hours before the chosen make-up session.
-            session.ProposalExpiresAt = Utc(session.SessionDate, session.StartTime).AddHours(-12);
+            // UC 4.7 / GBR-14: the other party answers a make-up proposal no later than 4 hours before the chosen make-up session.
+            session.ProposalExpiresAt = Utc(session.SessionDate, session.StartTime).AddHours(-4);
             contract.Sessions.Add(session);
             await repo.SaveChangesAsync(ct);
             Audit(actor, nameof(PTSession), session.Id, asTrainer ? "MakeUpProposed" : "MakeUpRequested");

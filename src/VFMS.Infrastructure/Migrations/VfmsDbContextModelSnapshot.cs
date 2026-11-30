@@ -1251,6 +1251,12 @@ namespace VFMS.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("BelongingsReleasedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("BelongingsReleasedByUserId")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -4088,7 +4094,6 @@ namespace VFMS.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
-                    b.Property<int?>("RescheduledFromId")
                         .HasColumnType("int");
 
                     b.Property<string>("ScheduleStatus")
@@ -4115,7 +4120,6 @@ namespace VFMS.Infrastructure.Migrations
 
                     b.HasIndex("InstructorUserId");
 
-                    b.HasIndex("RescheduledFromId");
 
                     b.HasIndex("YogaClassId");
 
@@ -5428,9 +5432,7 @@ namespace VFMS.Infrastructure.Migrations
                         .HasForeignKey("InstructorUserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("VFMS.Domain.Entities.YogaClassSchedule", "RescheduledFrom")
                         .WithMany("RescheduledSessions")
-                        .HasForeignKey("RescheduledFromId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("VFMS.Domain.Entities.YogaClass", "YogaClass")
@@ -5445,7 +5447,6 @@ namespace VFMS.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("RescheduledFrom");
 
                     b.Navigation("YogaClass");
 
@@ -5758,9 +5759,3 @@ namespace VFMS.Infrastructure.Migrations
         }
     }
 }
-                    b.Property<DateTime?>("BelongingsReleasedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("BelongingsReleasedByUserId")
-                        .HasColumnType("nvarchar(max)");
-

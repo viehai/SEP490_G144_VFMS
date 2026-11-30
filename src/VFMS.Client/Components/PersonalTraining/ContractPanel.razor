@@ -267,7 +267,8 @@
                     @if (_calendarOptions is { Length: > 0 } all)
                     {
                         <RescheduleSlotCalendar Options="all" From="item.Date" Disabled="true"
-                                                Original="OriginalMark(item)" Proposed="ProposedMark(item)" />
+                                                Original="OriginalMark(item)" Proposed="ProposedMark(item)"
+                                                Scheduled="ScheduledMark(item)" />
                     }
                     else if (_calendarOptions is null && _busy) { <p role="status">Đang tải lịch…</p> }
                     else
@@ -325,7 +326,11 @@
     private PTRescheduleSlot[]? _calendarOptions;
     private static bool CanLoadOptions(PTSessionResponse item) =>
         item.Status is "Scheduled" or "ReschedulePending" or "RescheduleRequested" && IsFuture(item.Date, item.StartTime);
-    private static (DateOnly, TimeOnly)? OriginalMark(PTSessionResponse item) => (item.Date, item.StartTime);
+    // "Buổi ban đầu" only while a reschedule is pending; once accepted the session's slot is "Đã lên lịch".
+    private static (DateOnly, TimeOnly)? OriginalMark(PTSessionResponse item) =>
+        item.Proposal is { Type: "Reschedule" } ? (item.Date, item.StartTime) : null;
+    private static (DateOnly, TimeOnly)? ScheduledMark(PTSessionResponse item) =>
+        item.Proposal is null && item.Status == "Scheduled" ? (item.Date, item.StartTime) : null;
     private static (DateOnly, TimeOnly)? ProposedMark(PTSessionResponse item) =>
         item.Proposal is { Type: "Reschedule" } p ? (p.Date, p.StartTime) : null;
 
