@@ -8,7 +8,7 @@
 
 <section class="trainer-page trainer-public trainer-stack">
     <a class="trainer-back" href="@DirectoryUrl">← Danh sách huấn luyện viên</a>
-    <header><h1>Chọn lịch và gói PT</h1><p class="trainer-muted">Chọn một ca cho mỗi ngày lặp. Lịch dự kiến chỉ được giữ khi bạn tiếp tục thanh toán.</p></header>
+    <header><h1>Chọn lịch và gói PT</h1><p class="trainer-muted">Bạn có thể chọn nhiều ca trong cùng ngày. Các ca đã chọn lặp lại hằng tuần đến khi đủ số buổi của gói. Lịch dự kiến chỉ được giữ khi bạn tiếp tục thanh toán.</p></header>
     <TrainerFeedback Error="@_error" />
     @if (_loading) { <p role="status">Đang tải gói và lịch…</p> }
     else if (_trainer is { } trainer)
@@ -37,9 +37,9 @@
                     </label>
                 </fieldset>
                 <p class="trainer-muted">Chọn ngày bắt đầu bất kỳ. Cần đăng ký chậm nhất vào ngày trước buổi tập đầu tiên theo giờ Việt Nam, không cần cách đủ 24 giờ. Ca bận trong 7 ngày đầu không chọn được; ngày bận ở các tuần sau được dời ra sau buổi cuối. Mua và tập PT không yêu cầu gói Gym.</p>
-                <PTWeeklyGrid Slots="_slots" SelectedIds="_selected.Values" SlotSelected="SelectSlot" Disabled="@(_busy || !ValidStart)" />
+                <PTWeeklyGrid Slots="_slots" SelectedIds="_selected" SlotSelected="SelectSlot" Disabled="@(_busy || !ValidStart)" />
                 <div class="trainer-row">
-                    <span>@_selected.Count ngày lặp đã chọn</span>
+                    <span>@_selected.Count ca lặp mỗi tuần đã chọn</span>
                     <button class="trainer-button trainer-primary" disabled="@(_busy || !CanPreview)" @onclick="PreviewAsync">Xem lịch dự kiến</button>
                 </div>
             }
@@ -78,7 +78,7 @@
     private TrainerPublicDetail? _trainer;
     private PTPackageResponse[] _packages = [];
     private PTWeeklySlot[] _slots = [];
-    private readonly Dictionary<DayOfWeek, int> _selected = [];
+    private readonly HashSet<int> _selected = [];
     private PTBookingPreview? _preview;
     private PTBookingRequest? _booking;
     private static DateOnly EarliestDate => Today.AddDays(1);
@@ -89,7 +89,7 @@
     private bool ValidStart => _start >= EarliestDate;
     private string DirectoryUrl => PackageId is { } packageId ? PackageCatalogLinks.Trainers(packageId) : "/trainers";
 
-    private bool CanPreview => ValidStart && _selected.Count > 0 && _selected.Values.All(id =>
+    private bool CanPreview => ValidStart && _selected.Count > 0 && _selected.All(id =>
         _slots.Any(slot => slot.TemplateId == id && slot.BlockedReason is null));
 
     protected override async Task OnParametersSetAsync()
@@ -139,7 +139,7 @@
         _busy = true;
         try
         {
-            _slots = await Api.BookingSlotsAsync(new(_trainer.Profile.UserId, _packageId, _start, _selected.Values.ToArray()));
+            _slots = await Api.BookingSlotsAsync(new(_trainer.Profile.UserId, _packageId, _start, _selected.Order().ToArray()));
         }
         catch (AuthApiException ex) { _slots = []; _error = ex.Message; }
         finally { _busy = false; }
@@ -154,15 +154,13 @@
 
     private async Task SelectSlot(PTWeeklySlot slot)
     {
-        if (_busy || slot.BlockedReason is not null && !_selected.ContainsValue(slot.TemplateId)) return;
+        if (_busy || slot.BlockedReason is not null && !_selected.Contains(slot.TemplateId)) return;
         ClearPreview();
-        var day = slot.DayOfWeek;
-        if (_selected.GetValueOrDefault(day) == slot.TemplateId) _selected.Remove(day);
-        else _selected[day] = slot.TemplateId;
+        if (!_selected.Remove(slot.TemplateId)) _selected.Add(slot.TemplateId);
         await RefreshSlotsAsync();
     }
     private Task PreviewAsync() => _trainer is null || !ValidStart ? Task.CompletedTask :
-        PreviewAsync(new PTBookingRequest(_trainer.Profile.UserId, _packageId, _start, _selected.Values.ToArray()));
+        PreviewAsync(new PTBookingRequest(_trainer.Profile.UserId, _packageId, _start, _selected.Order().ToArray()));
 
     private async Task PreviewAsync(PTBookingRequest request)
     {

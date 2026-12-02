@@ -297,10 +297,13 @@ public sealed partial class MembershipPurchaseApiTests
         using var member = Client("member", "Member");
         using var hold = await member.PostAsJsonAsync("/api/pt/purchases", request);
         Assert.Equal(HttpStatusCode.Created, hold.StatusCode);
-        using var response = await member.PostAsJsonAsync("/api/pt/schedule/preview", request);
+        // The buyer already holds an open PT contract; inspect the trainer's held slots as a different learner.
+        using var otherMember = Client("gift", "Customer");
+        using var response = await otherMember.PostAsJsonAsync("/api/pt/schedule/preview", request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var preview = (await response.Content.ReadFromJsonAsync<PTBookingPreview>())!;
         Assert.Equal(12, preview.Sessions.Count);
-        using var bookingSlots = await member.PostAsJsonAsync("/api/pt/schedule/booking-slots",
+        using var bookingSlots = await otherMember.PostAsJsonAsync("/api/pt/schedule/booking-slots",
             new PTBookingSlotsRequest(request.TrainerId, request.PackageId, request.StartDate, request.TemplateIds));
         Assert.Equal(HttpStatusCode.OK, bookingSlots.StatusCode);
         var options = (await bookingSlots.Content.ReadFromJsonAsync<PTWeeklySlot[]>())!;
