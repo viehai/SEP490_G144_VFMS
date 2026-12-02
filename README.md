@@ -101,7 +101,26 @@ Members use their fitness survey to generate a plan and mark exercises complete.
 
 ## Built With
 
-![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?style=flat-square) ![Blazor WebAssembly](https://img.shields.io/badge/Blazor-WebAssembly-592C8C?style=flat-square) ![SQL Server](https://img.shields.io/badge/SQL_Server-EF_Core-B83A3A?style=flat-square)
+![.NET 8](https://img.shields.io/badge/.NET_8-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)
+![Blazor WebAssembly](https://img.shields.io/badge/Blazor-512BD4?style=for-the-badge&logo=blazor&logoColor=white)
+![C#](https://img.shields.io/badge/C%23-1A7F26?style=for-the-badge)
+![ASP.NET Core](https://img.shields.io/badge/ASP.NET_Core-512BD4?style=for-the-badge)
+![SQL Server](https://img.shields.io/badge/SQL_Server-CC2927?style=for-the-badge)
+![Entity Framework Core](https://img.shields.io/badge/Entity_Framework_Core-512BD4?style=for-the-badge)<br>
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-087E99?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![SignalR](https://img.shields.io/badge/SignalR-512BD4?style=for-the-badge)
+![Gemini](https://img.shields.io/badge/Gemini-2869D9?style=for-the-badge&logo=googlegemini&logoColor=white)
+![xUnit](https://img.shields.io/badge/xUnit-333333?style=for-the-badge)
+![SePay](https://img.shields.io/badge/SePay-1769AA?style=for-the-badge)
+
+### AI & Computer Vision
+
+![FaceNet embedding storage](https://img.shields.io/badge/FaceNet-1768BB?style=for-the-badge)
+![Gemini AI](https://img.shields.io/badge/Gemini_AI-2869D9?style=for-the-badge&logo=googlegemini&logoColor=white)
+
+Gemini generates workout plans. The browser extracts face descriptors with face-api.js, and the API stores them encrypted in `FaceNetEmbedding`.
+
+### Technology Versions
 
 | Layer | Technology |
 | --- | --- |
@@ -112,6 +131,8 @@ Members use their fitness survey to generate a plan and mark exercises complete.
 | Realtime updates | ASP.NET Core SignalR and the .NET SignalR client 8.0.10 |
 | Validation and mapping | FluentValidation 11.10.0 and Mapster 7.4.0 |
 | Tests | xUnit 2.5.3, ASP.NET Core TestHost 8.0.10 and EF Core SQLite 8.0.10 |
+
+<p align="right"><a href="#victor-fitness-management-system-vfms">Back to top</a></p>
 
 ## Architecture and Project Structure
 
