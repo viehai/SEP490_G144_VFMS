@@ -109,7 +109,6 @@ Members use their fitness survey to generate a plan and mark exercises complete.
 ![Entity Framework Core](https://img.shields.io/badge/Entity_Framework_Core-512BD4?style=for-the-badge)<br>
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-087E99?style=for-the-badge&logo=tailwindcss&logoColor=white)
 ![SignalR](https://img.shields.io/badge/SignalR-512BD4?style=for-the-badge)
-![Gemini](https://img.shields.io/badge/Gemini-2869D9?style=for-the-badge&logo=googlegemini&logoColor=white)
 ![xUnit](https://img.shields.io/badge/xUnit-333333?style=for-the-badge)
 ![SePay](https://img.shields.io/badge/SePay-1769AA?style=for-the-badge)
 
