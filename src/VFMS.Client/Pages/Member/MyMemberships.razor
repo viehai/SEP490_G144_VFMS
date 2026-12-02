@@ -80,6 +80,7 @@
         }
 
         var shown = VisibleMemberships.ToArray();
+        var renewalsAreCurrent = _isMember == true && _renewalsLoadedOn == MembershipDisplay.Today;
         @if (shown.Length == 0)
         {
             <p role="status" class="rounded-xl border border-vfms-border bg-vfms-surface p-5 text-sm text-vfms-text-secondary">Không có gói tập phù hợp với bộ lọc.</p>
@@ -155,11 +156,11 @@
                                 Mua gói mới
                             </a>
                         }
-                        @if (option is not null)
+                        @if (renewalsAreCurrent && option is { Eligible: true })
                         {
                             <button type="button"
                                     class="min-h-[44px] rounded-lg bg-vfms-primary px-5 py-2 text-sm font-semibold text-white enabled:hover:bg-vfms-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vfms-primary disabled:opacity-50"
-                                    disabled="@(!option.Eligible || _submittingMembershipId.HasValue)"
+                                    disabled="@_submittingMembershipId.HasValue"
                                     @onclick="() => RenewAsync(option)">
                                 @(_submittingMembershipId == option.MembershipId ? "Đang tạo đơn..." : "Gia hạn gói")
                             </button>
@@ -193,6 +194,7 @@
     private IJSObjectReference? _purchaseSubscription;
     private string? _loadError;
     private bool _loadingRenewals;
+    private DateOnly? _renewalsLoadedOn;
     private string? _renewalsLoadError;
     private int? _submittingMembershipId;
     private string? _renewalError;
@@ -254,7 +256,9 @@
         {
             var memberships = await Plans.GetMyMembershipsAsync(ct);
             _loadError = null;
-            if (periodic && _renewalsLoadError is null && _memberships.SequenceEqual(memberships)) return;
+            if (periodic && _renewalsLoadError is null && _memberships.SequenceEqual(memberships) &&
+                (_isMember != true || memberships.Count == 0 || _renewalsLoadedOn == MembershipDisplay.Today))
+                return;
             _memberships = memberships;
         }
         catch (AuthApiException ex)
@@ -313,7 +317,9 @@
         StateHasChanged();
         try
         {
+            var today = MembershipDisplay.Today;
             _options = (await Plans.ListRenewalsAsync(ct)).ToDictionary(option => option.MembershipId);
+            _renewalsLoadedOn = today;
         }
         catch (AuthApiException ex)
         {

@@ -20,14 +20,13 @@ public sealed partial class MembershipPurchaseService
 
         var now = clock.GetUtcNow();
         var today = LocalDate(now);
-        var gym = await repository.GetRenewalPolicyGymAsync(ct);
         var plans = (await repository.LoadPlansAsync(
             memberships.Select(membership => membership.OrderItem.PackageId).Distinct().ToArray(), ct))
             .ToDictionary(plan => plan.Id);
         var orders = await repository.LoadRenewalOrdersAsync(
             memberships.Select(membership => membership.Id).ToArray(), forUpdate: false, ct);
         var current = await repository.LoadCurrentMembershipsAsync([memberId], today, ct);
-        var options = memberships.Select(membership => EvaluateRenewal(membership, gym,
+        var options = memberships.Select(membership => EvaluateRenewal(membership,
             plans.GetValueOrDefault(membership.OrderItem.PackageId),
             orders.Where(order => order.Items.Any(item => item.RenewedFromMembershipId == membership.Id)),
             current, now).Option).ToArray();
@@ -47,15 +46,13 @@ public sealed partial class MembershipPurchaseService
 
             var now = clock.GetUtcNow();
             var today = LocalDate(now);
-            var gym = await repository.GetRenewalPolicyGymAsync(ct);
             var plan = (await repository.LoadPlansAsync([membership.OrderItem.PackageId], ct)).SingleOrDefault();
             var orders = await repository.LoadRenewalOrdersAsync([membership.Id], forUpdate: false, ct);
             var current = await repository.LoadCurrentMembershipsAsync([memberId], today, ct);
-            var (option, pending) = EvaluateRenewal(membership, gym, plan, orders, current, now);
+            var (option, pending) = EvaluateRenewal(membership, plan, orders, current, now);
             if (!option.Eligible)
             {
-                var status = option.MessageCode is "RENEWAL_ALREADY_PAID" or "RENEWAL_SCHEDULE_CONFLICT" ? 409
-                    : option.MessageCode == "RENEWAL_POLICY_UNAVAILABLE" ? 503 : 400;
+                var status = option.MessageCode is "RENEWAL_ALREADY_PAID" or "RENEWAL_SCHEDULE_CONFLICT" ? 409 : 400;
                 return Result<MembershipPurchaseResponse>.Failure(option.Message!, option.MessageCode!, status);
             }
 
@@ -77,7 +74,7 @@ public sealed partial class MembershipPurchaseService
         }, ct);
 
     private static (MembershipRenewalOption Option, Order? Pending) EvaluateRenewal(
-        MemberMembership membership, Gym? gym, Package? plan, IEnumerable<Order> orders,
+        MemberMembership membership, Package? plan, IEnumerable<Order> orders,
         IReadOnlyCollection<MemberMembership> current, DateTimeOffset now)
     {
         var today = LocalDate(now);
@@ -88,10 +85,16 @@ public sealed partial class MembershipPurchaseService
             return (option with { MessageCode = MembershipPurchaseMessages.RenewalBlockedCode,
                 Message = MembershipPurchaseMessages.RenewalBlocked }, null);
 
-        if (status is not (MembershipStatus.Active or MembershipStatus.Expired) || membership.StartDate > today ||
+        // A scheduled term can reach its start date before the activation worker updates its status.
+        if (status is not (MembershipStatus.Scheduled or MembershipStatus.Active or MembershipStatus.Expired) ||
             membership.EndDate == DateOnly.MaxValue)
             return (option with { MessageCode = "MEMBERSHIP_NOT_RENEWABLE",
                 Message = "Trạng thái hiện tại của gói chưa cho phép gia hạn." }, null);
+
+        var start = membership.EndDate.AddDays(1);
+        if (today < membership.StartDate || today > start)
+            return (option with { MessageCode = "RENEWAL_OUTSIDE_WINDOW",
+                Message = "Chỉ có thể gia hạn từ ngày gói có hiệu lực đến hết ngày sau ngày hết hạn." }, null);
 
         if (orders.Any(order => order.OrderStatus == OrderStatus.Paid))
             return (option with { MessageCode = "RENEWAL_ALREADY_PAID",
@@ -106,25 +109,11 @@ public sealed partial class MembershipPurchaseService
                 RenewalStartDate = item.ActivationStartDate, Price = item.UnitPriceSnapshot }, pending);
         }
 
-        if (gym is null)
-            return (option with { MessageCode = "RENEWAL_POLICY_UNAVAILABLE",
-                Message = "Chính sách gia hạn chưa sẵn sàng." }, null);
-
-        var daysUntilExpiry = membership.EndDate.DayNumber - today.DayNumber;
-        if (daysUntilExpiry > gym.RenewalAdvanceDays || daysUntilExpiry < -gym.RenewalGraceDays)
-            return (option with { MessageCode = "RENEWAL_OUTSIDE_WINDOW",
-                Message = "Gói nằm ngoài thời hạn gia hạn. Bạn có thể mua một gói mới." }, null);
-
-        var start = membership.EndDate.AddDays(1);
         if (plan is null || !IsPurchasable(plan, start) ||
+            !plan.Components.Any(component => component.ComponentType == ComponentType.GYM) ||
             plan.Components.Select(component => component.ComponentType).Distinct().Count() != plan.Components.Count)
             return (option with { MessageCode = "PLAN_NOT_PURCHASABLE",
                 Message = "Gói hiện tại không còn hỗ trợ gia hạn." }, null);
-
-        var gymComponent = plan.Components.Single(component => component.ComponentType == ComponentType.GYM);
-        if (EndDate(start, ToTerms(gymComponent)) < today)
-            return (option with { MessageCode = "RENEWAL_TERM_ELAPSED",
-                Message = "Thời gian sử dụng của kỳ gia hạn đã qua. Bạn có thể mua một gói mới." }, null);
 
         if (HasRenewalOverlap(start, plan.Components.Select(ToTerms), current))
             return (option with { MessageCode = "RENEWAL_SCHEDULE_CONFLICT",

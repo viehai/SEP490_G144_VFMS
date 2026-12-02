@@ -45,7 +45,10 @@ else
                     <PasswordInput id="login-password" class="auth-input" @bind-Value="_model.Password" autocomplete="current-password" aria-describedby="login-password-error" />
                     <div id="login-password-error"><ValidationMessage For="() => _model.Password" /></div>
                 </div>
-                <label class="auth-remember"><InputCheckbox @bind-Value="_model.RememberMe" /> Ghi nhớ đăng nhập trên thiết bị này</label>
+                <div class="auth-login-options">
+                    <label class="auth-remember"><InputCheckbox @bind-Value="_model.RememberMe" /> Ghi nhớ đăng nhập trên thiết bị này</label>
+                    <a href="/auth/forgot-password">Quên mật khẩu?</a>
+                </div>
                 <button class="auth-submit" type="submit">
                     @if (_busy) { <span class="auth-spinner" aria-hidden="true"></span> }
                     @(_busy ? "ĐANG ĐĂNG NHẬP..." : "ĐĂNG NHẬP") <span aria-hidden="true">↗</span>
