@@ -92,7 +92,8 @@ public sealed partial class PersonalTrainingService
         var dates = candidates.Where(slot => !busy.Contains(slot)).Take(count).ToArray();
         if (count <= 0 || dates.Length < count)
             return ([], []);
-        return (dates, candidates.Where(slot => busy.Contains(slot) && slot.Date <= dates[^1].Date).ToArray());
+        // Only missed occurrences from the original pattern need a replacement shown to the customer.
+        return (dates, candidates.Take(count).Where(busy.Contains).ToArray());
     }
 
     private static PTCalendarSlot[] ProposedDates(DateOnly start, PTAvailability[] pattern, int count)
