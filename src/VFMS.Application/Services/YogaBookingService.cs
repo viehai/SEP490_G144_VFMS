@@ -96,6 +96,10 @@ public sealed class YogaBookingService : IYogaBookingService
                     $"Lớp vẫn đang đủ chỗ. Bạn đang ở vị trí số {myWaitlistEntry.Position} trong danh sách chờ.", "ALREADY_WAITLISTED", 409)
                 : await JoinWaitlistAsync(memberUserId, yogaClass, waitlist, now, cancellationToken);
 
+        if (await HasPtConflictAsync(memberUserId, yogaClass, now, cancellationToken))
+            return Result<YogaBookingResponse>.Failure(
+                "Lịch lớp Yoga trùng lịch PT của bạn.", "YOGA_MEMBER_SCHEDULE_CONFLICT", 409);
+
         var taken = confirmed.Where(b => b.MatNumber is not null).Select(b => b.MatNumber!.Value).ToHashSet();
         var mat = request.MatNumber ?? Enumerable.Range(1, yogaClass.MaxParticipants).FirstOrDefault(n => !taken.Contains(n));
         if (mat > yogaClass.MaxParticipants)
@@ -127,6 +131,20 @@ public sealed class YogaBookingService : IYogaBookingService
         await _repository.SaveChangesAsync(cancellationToken);
         return Result<YogaBookingResponse>.Success(new YogaBookingResponse(
             booking.Id, yogaClass.Id, yogaClass.ClassName, "Confirmed", mat, null, "Đặt lớp yoga thành công."), 201);   // MSG-04
+    }
+
+    private async Task<bool> HasPtConflictAsync(string memberUserId, YogaClass yogaClass, DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var sessions = yogaClass.Schedules.Where(s =>
+            s.ScheduleStatus is YogaScheduleStatus.Scheduled or YogaScheduleStatus.Ongoing &&
+            YogaTime.ToUtc(s.ScheduledDate, s.EndTime) > now).ToList();
+        if (sessions.Count == 0)
+            return false;
+        var pt = await _repository.GetMemberPtSessionsAsync(memberUserId,
+            sessions.Min(s => s.ScheduledDate), sessions.Max(s => s.ScheduledDate), now, cancellationToken);
+        return sessions.Any(yoga => pt.Any(s => s.SessionDate == yoga.ScheduledDate &&
+            PersonalTrainingRules.Overlaps(yoga.StartTime, yoga.EndTime, s.StartTime, s.EndTime)));
     }
 
     public async Task<Result<YogaMyPlanResponse>> GetMyPlanAsync(string userId, CancellationToken cancellationToken = default)
@@ -283,6 +301,8 @@ public sealed class YogaBookingService : IYogaBookingService
         foreach (var waiting in await _repository.GetWaitlistAsync(yogaClass.Id, cancellationToken))
         {
             if (confirmed.Any(b => b.MemberUserId == waiting.MemberUserId))
+                continue;
+            if (await HasPtConflictAsync(waiting.MemberUserId, yogaClass, now, cancellationToken))
                 continue;
             var memberships = await _repository.GetMembershipsAsync(waiting.MemberUserId, cancellationToken);
             var plan = MembershipRules.Usable(
