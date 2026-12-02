@@ -50,6 +50,8 @@
                     }
                     @if (auth.User.IsInRole("Member") || auth.User.IsInRole("Customer"))
                     {
+                        <NavLink href="/my-schedule" Match="NavLinkMatch.All" class="@MyMembershipsClass"
+                                 ActiveClass="text-[#B83A3A] underline underline-offset-4">Lịch tập</NavLink>
                         <NavLink href="/my-memberships" Match="NavLinkMatch.Prefix" ActiveClass="text-[#B83A3A] underline underline-offset-4"
                                  class="@MyMembershipsClass">
                             Gói của tôi

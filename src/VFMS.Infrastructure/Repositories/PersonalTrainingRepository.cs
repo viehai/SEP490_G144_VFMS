@@ -138,8 +138,33 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
                 s.SessionStatus != PTSessionStatus.FreezeHold)
             .OrderBy(s => s.SessionDate).ThenBy(s => s.StartTime).ToListAsync(cancellationToken);
 
-    // ── Packages (UC 4.3) ────────────────────────────────────────
+    public async Task<IReadOnlyList<PTSession>> GetMemberTrainingSessionsAsync(string memberUserId, DateOnly from,
+        DateOnly through, CancellationToken cancellationToken = default) =>
+        await Context.PTSessions.AsNoTracking().Include(s => s.PTUser).ThenInclude(u => u.Gym)
+            .Where(s => s.PTPurchase.MemberUserId == memberUserId && s.SessionDate >= from && s.SessionDate <= through &&
+                s.PTPurchase.Status != PTPurchaseStatus.PendingPayment &&
+                s.SessionStatus != PTSessionStatus.CheckoutHold && s.SessionStatus != PTSessionStatus.Cancelled &&
+                s.SessionStatus != PTSessionStatus.MakeUpPending && s.SessionStatus != PTSessionStatus.MakeUpRequested &&
+                s.SessionStatus != PTSessionStatus.FreezeHold)
+            .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<MemberTrainingSlot>> GetMemberYogaScheduleAsync(string memberUserId, DateOnly from,
+        DateOnly through, CancellationToken cancellationToken = default) =>
+        await Context.YogaClassSchedules.AsNoTracking()
+            .Where(s => s.ScheduledDate >= from && s.ScheduledDate <= through &&
+                s.ScheduleStatus != YogaScheduleStatus.Cancelled && s.ScheduleStatus != YogaScheduleStatus.Rescheduled &&
+                s.YogaClass.ClassStatus != YogaClassStatus.Cancelled &&
+                s.YogaClass.Bookings.Any(b => b.MemberUserId == memberUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
+                    (b.StartDate == null || b.StartDate <= s.ScheduledDate) && (b.EndDate == null || b.EndDate >= s.ScheduledDate)))
+            .Select(s => new MemberTrainingSlot(s.Id, "Yoga", s.YogaClassId, s.ScheduledDate, s.StartTime, s.EndTime,
+                s.YogaClass.ClassName,
+                s.InstructorUserId == null ? s.YogaClass.Instructor.FullName :
+                    Context.ApplicationUsers.Where(u => u.UserId == s.InstructorUserId).Select(u => u.FullName).FirstOrDefault() ?? "",
+                s.YogaStudio.StudioName, s.ScheduleStatus.ToString()))
+            .ToListAsync(cancellationToken);
+
+
+    // ── Packages (UC 4.3) ────────────────────────────────────────
     private IQueryable<Package> PTPackages => Context.Packages.Include(p => p.Components)
         .Where(p => p.Components.Count == 1 &&
             p.Components.Any(c => c.ComponentType == ComponentType.PT && c.ApplicableTrainerLevel != null));
