@@ -70,6 +70,7 @@ public sealed class TrainerSetupEligibilityTests
         await fixture.Initialize();
         TrainerTestDatabase.Success(await fixture.Service.Submit(SetupDatabase.Request with { TrainerRole = "Yoga" }, null, default));
         var application = await fixture.Db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await fixture.Service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await fixture.Service.Review(application.Id, new("Interview", "Checked"), "manager", default));
         var hired = TrainerTestDatabase.Success(await fixture.Service.Review(application.Id, new("Hire", "Verified", "Junior"), "manager", default));
         Assert.True(CanResend(hired));
@@ -104,6 +105,7 @@ public sealed class TrainerSetupEligibilityTests
 
         TrainerTestDatabase.Success(await fixture.Service.Submit(request, null, default));
         var application = await fixture.Db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await fixture.Service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await fixture.Service.Review(application.Id, new("Interview", "Checked"), "manager", default));
         var hired = TrainerTestDatabase.Success(await fixture.Service.Review(application.Id, new("Hire", "Verified", "Junior", customer.UserId), "manager", default));
         Assert.False(CanResend(hired));
@@ -170,6 +172,7 @@ public sealed class TrainerSetupEligibilityTests
         {
             TrainerTestDatabase.Success(await Service.Submit(Request, null, default));
             var app = await Db.TrainerApplications.SingleAsync();
+            TrainerTestDatabase.Success(await Service.Review(app.Id, new("Interview", null), "manager", default));
             TrainerTestDatabase.Success(await Service.Review(app.Id, new("Interview", "Checked"), "manager", default));
             var hired = TrainerTestDatabase.Success(await Service.Review(app.Id, new("Hire", "Verified", "Junior"), "manager", default));
             Assert.True(CanResend(hired));

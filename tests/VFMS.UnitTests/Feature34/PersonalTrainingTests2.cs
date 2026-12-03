@@ -74,7 +74,16 @@ public sealed class CheckoutTests
     [Fact] public async Task UTCID06() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(trainer: "m1"), default), "PT_NOT_FOUND"); }
     [Fact] public async Task UTCID07() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(trainer: "unknown"), default), "PT_NOT_FOUND"); }
     [Fact] public async Task UTCID08() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(pkg: 2), default), "PT_VALIDATION"); }
-    [Fact] public async Task UTCID09() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(ids: [1, 3]), default), "PT_VALIDATION"); }
+    [Fact] public async Task UTCID09()
+    {
+        var (s, r) = Setup();
+        var result = await s.Checkout("m1", Rq(ids: [1, 3]), default);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var sessions = Assert.Single(r.Added.OfType<PTPurchase>()).Sessions.OrderBy(x => x.SessionDate).ThenBy(x => x.StartTime).ToArray();
+        Assert.Equal(3, sessions.Length);
+        Assert.Equal(sessions[0].SessionDate, sessions[1].SessionDate);
+        Assert.True(sessions[0].EndTime <= sessions[1].StartTime);
+    }
     [Fact] public async Task UTCID10() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(ids: [1, 99]), default), "PT_VALIDATION"); }
     [Fact] public async Task UTCID11() { var (s, _) = Setup(accepting: false); Fail(await s.Checkout("m1", Rq(), default), "PT_CONFLICT"); }
 

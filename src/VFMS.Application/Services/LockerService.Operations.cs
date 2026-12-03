@@ -59,9 +59,11 @@ public sealed partial class LockerService
                 rental.CancelledAt = now;
                 rental.CollectBy = null;
                 await ReleaseLocker(rental, now, ct);
-                // GBR-102: no refund is made by the system; the front desk resolves the paid amount.
-                Notify(rental, "Đã hủy thuê tủ do chưa nhận chìa", FormattableString.Invariant(
-                    $"Hợp đồng {rental.ContractNumber} đã bị hủy vì chưa nhận chìa trong 48 giờ. Khoản {charge.AmountDue:N0} VND đã thanh toán, vui lòng liên hệ lễ tân."), now);
+                // Record the paid amount once for front-desk review; this does not send a refund.
+                if (charge.AmountReceived > 0)
+                    repo.RequestRefund(charge, "KeyNotCollected", now);
+                else
+                    Notify(rental, "Đã hủy thuê tủ do chưa nhận chìa", $"Hợp đồng {rental.ContractNumber} đã bị hủy vì chưa nhận chìa đúng hạn.", now);
                 Audit(null, rental, "LockerHandoverExpired:FrontDeskReview", now);
             }
 

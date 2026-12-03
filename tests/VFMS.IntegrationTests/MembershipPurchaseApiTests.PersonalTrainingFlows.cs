@@ -187,7 +187,7 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task EitherPartyCanAskToCancelAtLeast12HoursAheadAndAcceptanceReturnsAMakeUp()
+    public async Task EitherPartyCanAskToCancelAtLeast8HoursAheadAndAcceptanceReturnsAMakeUp()
     {
         using var member = Client("member", "Member");
         using var trainer = Client("buyer", "PT");
@@ -195,11 +195,11 @@ public sealed partial class MembershipPurchaseApiTests
         var first = contract.Sessions[0];
         var second = contract.Sessions[1];
 
-        _clock.Now = LocalTime(first.Date, first.StartTime).AddHours(-11);
+        _clock.Now = LocalTime(first.Date, first.StartTime).AddHours(-8).AddSeconds(1);
         using var tooLate = await member.PostAsync($"/api/pt/sessions/{first.Id}/cancellation-request", null);
         Assert.Equal(HttpStatusCode.Conflict, tooLate.StatusCode);
 
-        _clock.Now = LocalTime(first.Date, first.StartTime).AddHours(-24);
+        _clock.Now = LocalTime(first.Date, first.StartTime).AddHours(-8);
         using var requested = await member.PostAsync($"/api/pt/sessions/{first.Id}/cancellation-request", null);
         Assert.True(requested.StatusCode == HttpStatusCode.OK, await requested.Content.ReadAsStringAsync());
         var pending = (await requested.Content.ReadFromJsonAsync<PTSessionResponse>())!;

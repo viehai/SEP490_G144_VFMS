@@ -100,7 +100,7 @@ public sealed partial class MembershipPurchaseApiTests
     {
         // Both Tuesday 18:00 and 23:59:59 in Vietnam allow Wednesday's first occurrence.
         _clock.Now = new DateTimeOffset(2026, 12, 1, 11, 0, 0, TimeSpan.Zero).AddSeconds(lateRegistration ? 21599 : 0);
-        var request = await PreparePTCheckout(4);
+        var request = await PreparePTCheckout(5);
         using var member = Client("member", "Member");
         var template = (await member.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/buyer/weekly-template"))!;
         var pattern = template.Where(slot => slot.StartTime.Hour == 18 &&
@@ -117,7 +117,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var previewResponse = await member.PostAsJsonAsync("/api/pt/schedule/preview", request);
         Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
         var preview = (await previewResponse.Content.ReadFromJsonAsync<PTBookingPreview>())!;
-        DateOnly[] expected = [new(2026, 12, 2), new(2026, 12, 9), new(2026, 12, 14), new(2026, 12, 16)];
+        DateOnly[] expected = [new(2026, 12, 2), new(2026, 12, 9), new(2026, 12, 14), new(2026, 12, 16), new(2026, 12, 21)];
         Assert.Equal(expected, preview.Sessions.Select(session => session.Date));
         Assert.Equal(new DateOnly(2026, 12, 7), Assert.Single(preview.Skipped).Date);
         Assert.Empty(preview.Deferred);

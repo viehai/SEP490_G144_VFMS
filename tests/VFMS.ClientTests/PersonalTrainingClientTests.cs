@@ -18,6 +18,16 @@ namespace VFMS.ClientTests;
 public sealed class PersonalTrainingClientTests
 {
     [Fact]
+    public void SessionNineHoursAwayAllowsAChangeRequest()
+    {
+        var start = DateTime.UtcNow.AddHours(7).AddHours(9);
+        var session = new PTSessionResponse(1, DateOnly.FromDateTime(start), TimeOnly.FromDateTime(start),
+            TimeOnly.FromDateTime(start.AddHours(1)), "Scheduled", 1, null, null, null);
+        var canRequest = typeof(ContractPanel).GetMethod("CanRequestChange", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        Assert.True((bool)canRequest.Invoke(null, [session])!);
+    }
+
+    [Fact]
     public async Task HoldAndPaymentAreSeparateAuthenticatedRequests()
     {
         var paths = new List<string>();

@@ -182,7 +182,7 @@
                     {
                         @if (!CanRequestChange(item))
                         {
-                            <span class="trainer-muted">Đổi hoặc hủy buổi cần gửi trước giờ tập ít nhất 12 giờ.</span>
+                            <span class="trainer-muted">Đổi hoặc hủy buổi cần gửi trước giờ tập ít nhất 8 giờ.</span>
                         }
                         else if (IsTrainer)
                         {
@@ -400,8 +400,8 @@
     }
     private static DateTime LocalNow => DateTime.UtcNow.AddHours(7);
     private static bool IsFuture(DateOnly date, TimeOnly time) => date.ToDateTime(time) > LocalNow;
-    // GBR-14: changes are requested at least 12 hours before the start.
-    private static bool CanRequestChange(PTSessionResponse s) => s.Date.ToDateTime(s.StartTime) - LocalNow >= TimeSpan.FromHours(12);
+    // GBR-14: changes are requested at least 8 hours before the start.
+    private static bool CanRequestChange(PTSessionResponse s) => s.Date.ToDateTime(s.StartTime) - LocalNow >= TimeSpan.FromHours(8);
     // GBR-103: the Member reports 'PT Absent' on the session day, after it started.
     private bool CanReportAbsence(PTSessionResponse s) => !IsTrainer && s.TrainerAbsenceReportedAt is null && s.Date == Today &&
         !IsFuture(s.Date, s.StartTime) && s.Status is "Scheduled" or "Completed" or "NoShow" or "ReschedulePending" or "RescheduleRequested";

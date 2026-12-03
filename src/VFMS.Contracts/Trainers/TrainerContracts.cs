@@ -24,7 +24,7 @@ public sealed record TrainerApplicationTracking(string TrackingCode, string Appl
 public sealed record TrainerApplicantPrefill(string FullName, string Email, string PhoneNumber, DateOnly? DateOfBirth, string? Gender);
 public sealed record ReviewTrainerApplicationRequest(string Action, string? Note, string? Level = null,
     string? ExistingUserId = null);
-public sealed record UpdateTrainerProfileRequest(string? Bio = null, TrainerFileInput? Avatar = null);
+public sealed record UpdateTrainerProfileRequest(string? Bio = null, TrainerFileInput? Avatar = null, string? Specialty = null);
 public sealed record TrainerSetupRequest(string Token, string Password);
 /// <summary>Search matches the trainer name or specialization; TrainerRole filters PT or Yoga (UC 3.4).</summary>
 public sealed record TrainerSearch(string? Search = null, string? TrainerRole = null, string? Gender = null,

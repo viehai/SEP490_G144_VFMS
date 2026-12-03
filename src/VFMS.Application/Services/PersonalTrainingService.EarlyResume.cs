@@ -13,9 +13,7 @@ public sealed partial class PersonalTrainingService
     public async Task<Result<PTEarlyResumePreview>> PreviewEarlyResume(
         string actor, int id, PTEarlyResumeRequest request, CancellationToken ct)
     {
-        // Dừng bảo lưu sớm: Member chọn lại ca tập như lúc làm đơn.
-        if (request.TemplateIds is not { Length: > 0 })
-            return Result<PTEarlyResumePreview>.Failure("Chọn ca tập sau khi dừng bảo lưu sớm.", "PT_VALIDATION");
+        // UC 4.8: without a new pattern, restore the original slots where still free.
         var result = await PlanEarlyResume(actor, id, request.ResumeDate, request.Moves ?? [], null, ct, request.TemplateIds);
         return result.IsSuccess
             ? Result<PTEarlyResumePreview>.Success(result.Data!.Preview)
@@ -26,8 +24,6 @@ public sealed partial class PersonalTrainingService
     public Task<Result<PTContractResponse>> ConfirmEarlyResume(
         string actor, int id, PTEarlyResumeConfirmation request, CancellationToken ct) => Write(async () =>
     {
-        if (request.TemplateIds is not { Length: > 0 })
-            return Result<PTContractResponse>.Failure("Chọn ca tập sau khi dừng bảo lưu sớm.", "PT_VALIDATION");
         var result = await PlanEarlyResume(actor, id, request.ResumeDate, request.Moves, request.CurrentResumeDate, ct,
             request.TemplateIds);
         if (!result.IsSuccess)

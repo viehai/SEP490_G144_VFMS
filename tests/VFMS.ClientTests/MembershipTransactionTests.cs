@@ -342,7 +342,9 @@ public sealed partial class MembershipPlanApiClientTests
         var session = new AuthSession(storage, new AuthApiClient(http));
         await using var services = new ServiceCollection().AddLogging().AddAuthorizationCore()
             .AddSingleton<IJSRuntime>(storage).AddSingleton(session)
+            .AddSingleton<AuthenticationStateProvider>(session)
             .AddSingleton(new VfmsApiClient(http, session))
+            .AddSingleton(new RealtimeUpdates(http.BaseAddress!, session))
             .AddSingleton(new ToastService())
             .AddSingleton<NavigationManager>(new TransactionPreviewNavigation()).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());

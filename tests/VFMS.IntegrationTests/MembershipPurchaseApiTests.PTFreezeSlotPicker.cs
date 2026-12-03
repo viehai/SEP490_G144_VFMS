@@ -96,8 +96,12 @@ public sealed partial class MembershipPurchaseApiTests
         using var member = Client("member", "Member");
         var (id, contract) = await ActivatedPTContract(member);
         var request = PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel");
-        using var normal = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes", request);
-        Assert.True(normal.StatusCode == HttpStatusCode.Created, await normal.Content.ReadAsStringAsync());
+        var path = $"/api/pt/contracts/{id}/freezes";
+        using var normal = suffix == "/preview"
+            ? await member.PostAsJsonAsync(path + suffix, request)
+            : await member.SubmitFreezeAsync(path, request);
+        Assert.True(normal.StatusCode == (suffix == "/preview" ? HttpStatusCode.OK : HttpStatusCode.Created),
+            await normal.Content.ReadAsStringAsync());
     }
 
     [Fact]

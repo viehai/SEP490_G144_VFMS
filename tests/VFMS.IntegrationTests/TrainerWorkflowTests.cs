@@ -92,6 +92,7 @@ internal sealed class TrainerTestDatabase : IAsyncDisposable
     {
         Success(await Service.Submit(Request, null, default));
         var app = await Db.TrainerApplications.SingleAsync();
+        Success(await Service.Review(app.Id, new("Interview", null), "manager", default));
         Success(await Service.Review(app.Id, new("Interview", "Interview completed"), "manager", default));
         Success(await Service.Review(app.Id, new("Hire", "Verified", "Junior", null), "manager", default));
         Db.ChangeTracker.Clear();
@@ -328,6 +329,7 @@ public class TrainerWorkflowTests
         var passwordBefore = customer.PasswordHash;
         TrainerTestDatabase.Success(await service.Submit(request, null, default));
         var original = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(original.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(original.Id, new("Interview", "Identity checked"), "manager", default));
         var detail = TrainerTestDatabase.Success(await service.Application(original.Id, "manager", default));
         // UC 3.2 step 8.2: a phone-only match is never linked automatically; the Manager verifies and picks it.
@@ -388,6 +390,7 @@ public class TrainerWorkflowTests
         await db.SaveChangesAsync();
         TrainerTestDatabase.Success(await fixture.Service.Submit(TrainerTestDatabase.Request, null, default));
         var again = await db.TrainerApplications.OrderByDescending(x => x.Id).FirstAsync();
+        TrainerTestDatabase.Success(await fixture.Service.Review(again.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await fixture.Service.Review(again.Id, new("Interview", "Returning trainer"), "manager", default));
         var match = TrainerTestDatabase.Success(await fixture.Service.Application(again.Id, "manager", default)).AccountMatch;
         Assert.Equal(("Matched", profile.PTUserId), (match!.Status, match.UserId));
@@ -489,6 +492,7 @@ public class TrainerWorkflowTests
         Assert.Single(TrainerTestDatabase.Success(await service.Applications(new(TrainerRole: "Yoga"), "manager", default)).Items);
         Assert.Empty(TrainerTestDatabase.Success(await service.Applications(new(TrainerRole: "PT"), "manager", default)).Items);
 
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Hire", "Verified", "Junior", null), "manager", default));
         db.ChangeTracker.Clear();
@@ -577,6 +581,7 @@ public class TrainerWorkflowTests
         Assert.Equal(url, evidence.DownloadUrl);
         Assert.Equal(404, (await service.ApplicationDocument(application.Id, evidence.Id, null, default)).StatusCode);
         Assert.Empty(TrainerTestDatabase.Success(await service.Search(new(), default)).Items);
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Verified"), "manager", default));
 
         var gymId = await db.Gyms.Select(g => g.Id).SingleAsync();
@@ -694,6 +699,7 @@ public class TrainerWorkflowTests
         Assert.Equal(new[] { latest.Id, original.Id }, detail.SubmissionHistory!.Select(item => item.Id));
         Assert.Equal("gmail-existing", detail.AccountMatch!.UserId);
 
+        TrainerTestDatabase.Success(await service.Review(latest.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(latest.Id, new("Interview", "Verified"), "manager", default));
         TrainerTestDatabase.Success(await service.Review(latest.Id, new("Hire", "Verified", "Junior", detail.AccountMatch.UserId), "manager", default));
         Assert.Equal(2, await db.ApplicationUsers.CountAsync());
@@ -717,6 +723,7 @@ public class TrainerWorkflowTests
         Assert.Equal(404, (await service.ApplicationDocument(app.Id, file.Id, null, default)).StatusCode);
         Assert.Equal(TrainerTestDatabase.Request.Certificates[0].Content, TrainerTestDatabase.Success(await service.ApplicationDocument(app.Id, file.Id, "manager", default)).Content);
         Assert.Equal("TRAINER_INTERVIEW_REQUIRED", (await service.Review(app.Id, new("Hire", "Verified", "Junior", null), "manager", default)).ErrorCode);
+        TrainerTestDatabase.Success(await service.Review(app.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(app.Id, new("Interview", "Interview completed"), "manager", default));
         TrainerTestDatabase.Success(await service.Review(app.Id, new("Hire", "Verified", "Junior", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(app.Id, new("Hire", "Retry", "Junior", null), "manager", default));
@@ -871,6 +878,7 @@ public class TrainerWorkflowTests
         first.SubmittedAt = DateTime.UtcNow.AddMinutes(-10); await db.SaveChangesAsync();
         TrainerTestDatabase.Success(await service.Submit(request with { Email = "second@example.test" }, null, default));
         var second = await db.TrainerApplications.SingleAsync(x => x.Id != first.Id);
+        TrainerTestDatabase.Success(await service.Review(second.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(second.Id, new("Interview", "Interview completed"), "manager", default));
         TrainerTestDatabase.Success(await service.Review(second.Id, new("Hire", "Verified", "Junior", null), "manager", default));
 
@@ -896,6 +904,7 @@ public class TrainerWorkflowTests
         var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
         TrainerTestDatabase.Success(await service.Submit(request, null, default));
         var application = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
         await AddUser(db, "email-match", request.Email, "0900000020", "Customer");
         await AddUser(db, "phone-staff", "phone@example.test", request.PhoneNumber, "Staff");
@@ -921,6 +930,7 @@ public class TrainerWorkflowTests
         var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
         TrainerTestDatabase.Success(await service.Submit(request, null, default));
         var application = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
         var member = await AddUser(db, "member-pt", request.Email, "0900000030", "Member");
         // Only the contract row matters for the check; skip the membership/package graph.
@@ -939,7 +949,7 @@ public class TrainerWorkflowTests
         Assert.Equal(users, await db.ApplicationUsers.CountAsync());
         Assert.Empty(await db.TrainerProfiles.ToListAsync());
         Assert.Equal(["Member"], await db.ApplicationUserRoles.Where(x => x.UserId == member.UserId).Select(x => x.Role.RoleName).ToListAsync());
-        Assert.Equal(TrainerApplicationStatus.Interviewing, (await db.TrainerApplications.SingleAsync()).ApplicationStatus);
+        Assert.Equal(TrainerApplicationStatus.UnderReview, (await db.TrainerApplications.SingleAsync()).ApplicationStatus);
     }
 
     // UC 3.2 steps 3 and 5: date filter; the interview can be recorded only once.
@@ -950,6 +960,7 @@ public class TrainerWorkflowTests
         var db = fixture.Db; var service = fixture.Service;
         TrainerTestDatabase.Success(await service.Submit(TrainerTestDatabase.Request, null, default));
         var application = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "First round"), "manager", default));
         Assert.Equal("TRAINER_INTERVIEW_ALREADY_RECORDED", (await service.Review(application.Id,
             new("Interview", "Second round"), "manager", default)).ErrorCode);

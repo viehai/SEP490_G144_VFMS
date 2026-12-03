@@ -58,7 +58,7 @@ public sealed partial class MembershipPurchaseApiTests
 
         var last = free.Sessions[^1];
         var chosen = new PTEarlyResumeMove(free.Sessions[0].OriginalSessionId, last.Date.AddDays(7), last.StartTime);
-        using var requested = await member.PostAsJsonAsync(path, freeze with { Moves = [chosen] });
+        using var requested = await member.SubmitFreezeAsync(path, freeze with { Moves = [chosen] });
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
     }
 
@@ -210,7 +210,8 @@ public sealed partial class MembershipPurchaseApiTests
 
         using var requested = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes",
             PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel", null, ids));
-        Assert.Equal(HttpStatusCode.Conflict, requested.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, requested.StatusCode);
+        Assert.Contains("PT_VALIDATION", await requested.Content.ReadAsStringAsync());
         var after = await ContractOf(member, id);
         Assert.Equal("buyer", after.TrainerId);
         Assert.Equal(contract.TotalCredits, after.ReservedCredits);
@@ -218,7 +219,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.False(after.HasPendingOrApprovedFreeze);
     }
 
-    [Fact]
+    [SqlServerMigrationFact]
     public async Task ConcurrentManagerApprovalsOfOnePTFreezeAcceptExactlyOneDecision()
     {
         // Real SQL Server transactions (Serializable) are needed: the default test host does not run concurrent writes.
