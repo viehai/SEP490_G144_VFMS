@@ -17,9 +17,10 @@ public sealed class MembershipTransactionsController(
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResponse<MembershipTransactionSummaryResponse>), 200)]
-    public async Task<IActionResult> List(CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 10) =>
+    public async Task<IActionResult> List(CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 10,
+        [FromQuery] string? category = null, [FromQuery] DateOnly? from = null, [FromQuery] DateOnly? to = null) =>
         User.GetUserId() is { } userId
-            ? this.ToActionResult(await service.ListAsync(userId, page, pageSize, ct)) : Unauthorized();
+            ? this.ToActionResult(await service.ListAsync(userId, page, pageSize, ct, new(category, from, to))) : Unauthorized();
 
     [HttpGet("{orderId:int}")]
     [ProducesResponseType(typeof(MembershipTransactionDetailResponse), 200)]

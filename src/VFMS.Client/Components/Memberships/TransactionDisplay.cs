@@ -1,10 +1,36 @@
 using System.Globalization;
 using VFMS.Client.Services;
+using VFMS.Contracts.Memberships;
 
 namespace VFMS.Client.Components.Memberships;
 
 public static class TransactionDisplay
 {
+    public static readonly TransactionCategory[] Categories = [TransactionCategory.Locker, TransactionCategory.Yoga, TransactionCategory.PT, TransactionCategory.Membership];
+
+    public static string CategoryLabel(TransactionCategory category) => category switch
+    {
+        TransactionCategory.Locker => "Tủ",
+        TransactionCategory.Yoga => "Yoga",
+        TransactionCategory.PT => "PT",
+        TransactionCategory.Membership => "Membership",
+        _ => "Gói dịch vụ"
+    };
+
+    public static string PurchaseLabel(MembershipTransactionSummaryResponse transaction)
+    {
+        if (transaction.IsLocker) return "Thuê tủ đồ";
+        var name = transaction.Categories switch
+        {
+            TransactionCategory.PT => "gói PT",
+            TransactionCategory.Yoga => "gói Yoga",
+            TransactionCategory.Membership or TransactionCategory.None => "gói hội viên",
+            _ => "gói kết hợp"
+        };
+        return (transaction.IsRenewal ? "Gia hạn " : "Mua ") + name + " · " + transaction.PurchaseSummary +
+            (transaction.ItemCount > 1 ? $" (+{transaction.ItemCount - 1} gói khác)" : "");
+    }
+
     private static readonly CultureInfo VietnameseCulture = CultureInfo.GetCultureInfo("vi-VN");
 
     public static string Money(decimal amount) => Vnd.Format(amount);
