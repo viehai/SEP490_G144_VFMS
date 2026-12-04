@@ -247,9 +247,13 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(before, await CommerceSnapshotAsync());
     }
 
-    [Fact]
+    [SqlServerMigrationFact]
     public async Task InvoicePdfPreservesMaximumPersistedDecimalPrecisionWithLongHistoricalItemName()
     {
+        // SQLite NUMERIC affinity rounds this boundary through REAL; exercise SQL Server decimal(18,2).
+        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
+        await _app.DisposeAsync();
+        await StartApplicationAsync(database.ConnectionString);
         const decimal maximumPersistedAmount = 9_999_999_999_999_999.99m;
         const string namePart = "Gói thể hình Đặng Thùy Nguyễn Ánh với quyền lợi dài hạn ";
         var longName = string.Concat(Enumerable.Repeat(namePart, 6))[..256];
@@ -281,8 +285,11 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(maximumPersistedAmount, detail.Transaction.AmountDue);
         Assert.Equal(maximumPersistedAmount, detail.Transaction.AmountReceived);
         Assert.Equal(0m, detail.DiscountAmount);
-        AssertPdfTextContains(pdf.Text, longName, "9.999.999.999.999.999,99 VND");
-        Assert.Equal(4, Regex.Matches(pdf.Text, Regex.Escape("9.999.999.999.999.999,99 VND")).Count);
+        const string formattedMaximum = "9.999.999.999.999.999,99 VND";
+        AssertPdfTextContains(pdf.Text, formattedMaximum);
+        Assert.Equal(4, Regex.Matches(pdf.Text, Regex.Escape(formattedMaximum)).Count);
+        // Draw order interleaves the right-column amount after the first wrapped item-name line.
+        AssertPdfTextContains(pdf.Text.Replace(formattedMaximum, string.Empty, StringComparison.Ordinal), longName);
         Assert.Equal(before, await CommerceSnapshotAsync());
     }
 

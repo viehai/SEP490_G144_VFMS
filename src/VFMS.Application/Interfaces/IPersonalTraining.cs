@@ -37,6 +37,12 @@ public interface IPersonalTrainingRepository : IAuditedRepository
     Task<IReadOnlyList<TrainerProfile>> GetAcceptingProfilesWithAccruedDaysAsync(CancellationToken cancellationToken = default);
 
     // ── Schedule ─────────────────────────────────────────────────
+    /// <summary>The member's confirmed PT sessions with trainer and gym loaded.</summary>
+    Task<IReadOnlyList<PTSession>> GetMemberTrainingSessionsAsync(string memberUserId, DateOnly from, DateOnly through,
+        CancellationToken cancellationToken = default);
+    /// <summary>The member's confirmed Yoga sessions within the requested dates.</summary>
+    Task<IReadOnlyList<MemberTrainingSlot>> GetMemberYogaScheduleAsync(string memberUserId, DateOnly from, DateOnly through,
+        CancellationToken cancellationToken = default);
     /// <summary>The trainer's published weekly slots.</summary>
     Task<IReadOnlyList<PTAvailability>> GetPublishedSlotsAsync(string trainerUserId, CancellationToken cancellationToken = default);
     /// <summary>Sessions that occupy time between the dates for the trainer or the member (live checkout holds included).</summary>
@@ -151,6 +157,7 @@ public interface IPersonalTrainingService
     Task<Result<PTSessionResponse>> RequestReschedule(string actor, int id, PTRescheduleRequest request, CancellationToken ct);
     Task<Result<PTSessionResponse>> DecideReschedule(string actor, int id, PTRescheduleDecision request, CancellationToken ct);
     Task<Result<IReadOnlyList<PTTeachingSlot>>> TeachingSchedule(string actor, DateOnly from, CancellationToken ct);
+    Task<Result<IReadOnlyList<MemberTrainingSlot>>> MemberSchedule(string actor, DateOnly from, CancellationToken ct);
     Task<Result<IReadOnlyList<PTContractResponse>>> MyContracts(string actor, int? id, CancellationToken ct);
     Task<Result<PagedResponse<PTContractResponse>>> ContractPage(string actor, int page, string? trainerId, CancellationToken ct, bool? completed = null);
     Task<Result<PagedResponse<PTAssignedMember>>> AssignedPage(string actor, string? search, bool historical, int page, CancellationToken ct);

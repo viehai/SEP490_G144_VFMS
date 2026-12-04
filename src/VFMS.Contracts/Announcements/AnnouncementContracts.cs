@@ -11,7 +11,7 @@ public enum AnnouncementAudienceDto { Everyone, Customers, Members, Staff }
 /// <summary>Create/edit body (UC 6.2). Content is plain text; ExpiresAt is a UTC timestamp at most 60 days after publication (GBR-22).</summary>
 public sealed record AnnouncementRequest(
     string? Title, string? Content, AnnouncementCategoryDto? Category, AnnouncementAudienceDto? TargetAudience,
-    DateTime? ExpiresAt, string? ImageUrl);
+    DateTime? ExpiresAt, string? ImageUrl, DateTime? PublishAt = null);
 
 public sealed record AnnouncementResponse(
     int Id, string Title, string Content, string Category, string TargetAudience, string Status,

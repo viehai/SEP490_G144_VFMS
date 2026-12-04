@@ -1,0 +1,10 @@
+/* Keep long trainer names and status labels inside each calendar card. */
+section ::deep .pt-teaching-slot {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+section ::deep .pt-teaching-slot > * {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

@@ -13,7 +13,7 @@ public static class NotificationLinks
             "MembershipFreeze" => manager ? "/manager/membership-freeze-requests" : "/my-freeze-requests",
             "PTFreeze" => manager ? "/manager/pt-freeze-requests" : trainer ? "/pt/assigned-members" : "/my-pt-packages",
             "PTPurchase" => staff ? "/staff/pt-cash-receipt" : "/my-pt-packages",
-            "PTSession" => trainer ? "/pt/assigned-members" : "/my-pt-packages",
+            "PTSession" => manager ? "/manager/pt-attendance-disputes" : trainer ? "/pt/assigned-members" : "/my-pt-packages",
             "PaymentTransaction" or "Order" => "/my-transactions",
             "GymAnnouncement" => "/announcements",
             "SupplementOrder" => manager ? "/manager/supplement-orders" : staff ? "/staff/supplement-orders" : "/my-supplement-orders",

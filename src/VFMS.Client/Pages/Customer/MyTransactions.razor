@@ -18,6 +18,47 @@
         <p class="text-sm text-vfms-text-secondary">Giao dịch mới nhất hiển thị trước, tối đa @PageSize giao dịch mỗi trang.</p>
     </header>
 
+    <form class="rounded-xl border border-vfms-border bg-vfms-surface p-[20px]" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
+        <fieldset class="grid min-w-0 gap-4 sm:grid-cols-2" disabled="@_loading">
+            <legend class="sr-only">Lọc lịch sử giao dịch</legend>
+            <label class="@Ui.Label" for="transaction-category">Loại giao dịch
+                <select id="transaction-category" class="@Ui.Field" @bind="_category">
+                    <option value="">Tất cả loại giao dịch</option>
+                    @foreach (var category in TransactionDisplay.Categories)
+                    {
+                        <option value="@category.ToString().ToLowerInvariant()">@TransactionDisplay.CategoryLabel(category)</option>
+                    }
+                </select>
+            </label>
+            <label class="@Ui.Label" for="transaction-period">Thời gian
+                <select id="transaction-period" class="@Ui.Field" @bind="_period">
+                    <option value="all">Tất cả thời gian</option>
+                    <option value="3">3 tháng gần nhất</option>
+                    <option value="6">6 tháng gần nhất</option>
+                    <option value="custom">Chọn thời gian</option>
+                </select>
+            </label>
+            @if (_period == "custom")
+            {
+                <label class="@Ui.Label" for="transaction-from">Từ ngày
+                    <input id="transaction-from" class="@Ui.Field" type="date" @bind="_from" required />
+                </label>
+                <label class="@Ui.Label" for="transaction-to">Đến ngày
+                    <input id="transaction-to" class="@Ui.Field" type="date" @bind="_to" min="@_from?.ToString("yyyy-MM-dd")" required />
+                </label>
+            }
+            <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
+                <button type="submit" class="@Ui.PrimaryButton">Áp dụng</button>
+                <button type="button" class="@Ui.Button" @onclick="ResetFiltersAsync">Xóa bộ lọc</button>
+                @if (_history is not null && _loadError is null)
+                {
+                    <span role="status" class="text-sm text-vfms-text-secondary">@_history.TotalCount giao dịch</span>
+                }
+            </div>
+        </fieldset>
+        @if (_filterError is not null) { <p role="alert" class="mt-3 text-sm text-red-800">@_filterError</p> }
+    </form>
+
     @if (_loading)
     {
         <p role="status" class="py-8 text-sm text-vfms-text-secondary">Đang tải lịch sử giao dịch...</p>
@@ -50,7 +91,7 @@
             {
                 <Pager Page="@_history.Page" PageSize="@_history.PageSize" TotalCount="@_history.TotalCount" Noun="giao dịch" AriaLabel="Phân trang lịch sử giao dịch" OnPage="LoadAsync" />
             }
-            <ul class="m-0 list-none divide-y divide-vfms-border p-0" aria-label="Các giao dịch gói hội viên">
+            <ul class="m-0 list-none divide-y divide-vfms-border p-0" aria-label="Các giao dịch">
                 @foreach (var transaction in _history.Items)
                 {
                     <li @key="transaction.OrderId" class="min-w-0 space-y-4 p-[20px] sm:p-6">
@@ -61,7 +102,13 @@
                             </div>
                             <div class="flex flex-wrap items-center gap-2 text-xs text-vfms-text-secondary"><span>Đơn hàng</span><TransactionStatusBadge Status="@transaction.OrderStatus" /></div>
                         </div>
-                        <p class="break-words text-sm font-semibold text-vfms-text">@(transaction.IsLocker ? "Thuê tủ đồ" : (transaction.IsRenewal ? "Gia hạn gói hội viên" : "Mua gói hội viên") + " · " + transaction.PurchaseSummary + (transaction.ItemCount > 1 ? $" (+{transaction.ItemCount - 1} gói khác)" : ""))</p>
+                        <div class="flex flex-wrap items-center gap-2">
+                            @foreach (var category in TransactionDisplay.Categories.Where(c => transaction.Categories.HasFlag(c) || c == TransactionCategory.Locker && transaction.IsLocker))
+                            {
+                                <span class="inline-flex items-center rounded-full border border-green-200 bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-800">@TransactionDisplay.CategoryLabel(category)</span>
+                            }
+                            <p class="break-words text-sm font-semibold text-vfms-text">@TransactionDisplay.PurchaseLabel(transaction)</p>
+                        </div>
                         <dl class="grid min-w-0 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
                             <div class="min-w-0">
                                 <dt class="text-xs text-vfms-text-secondary">Tổng thanh toán</dt>
@@ -98,6 +145,33 @@
     private bool _sessionExpired;
     private string? _loadError;
     private int _page = 1;
+    private string _category = "", _period = "all";
+    private DateOnly? _from, _to;
+    private string? _filterError;
+    private MembershipTransactionFilter? _appliedFilter;
+
+    private Task ApplyFiltersAsync()
+    {
+        if (_loading) return Task.CompletedTask;
+        _filterError = null;
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var from = _period is "3" or "6" ? today.AddMonths(-int.Parse(_period)) : _period == "custom" ? _from : null;
+        var to = _period is "3" or "6" ? today : _period == "custom" ? _to : null;
+        if (_period == "custom" && (from is null || to is null || from > to))
+        {
+            _filterError = "Chọn đủ ngày bắt đầu và kết thúc; ngày kết thúc không được trước ngày bắt đầu.";
+            return Task.CompletedTask;
+        }
+        _appliedFilter = new(_category, from, to);
+        return LoadAsync(1);
+    }
+
+    private Task ResetFiltersAsync()
+    {
+        if (_loading) return Task.CompletedTask;
+        _category = ""; _period = "all"; _from = _to = null; _filterError = null; _appliedFilter = null;
+        return LoadAsync(1);
+    }
 
     protected override Task OnInitializedAsync() => LoadAsync(1);
 
@@ -112,7 +186,7 @@
         _page = page;
         try
         {
-            var history = await Plans.ListTransactionsAsync(page, PageSize, ct);
+            var history = await Plans.ListTransactionsAsync(page, PageSize, ct, _appliedFilter);
             if (!ct.IsCancellationRequested)
                 _history = history;
         }

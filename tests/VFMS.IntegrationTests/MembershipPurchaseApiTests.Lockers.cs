@@ -166,13 +166,7 @@ public sealed partial class MembershipPurchaseApiTests
         }
         var grid = await member.GetFromJsonAsync<JsonElement>("/api/lockers");
         Assert.Equal("Available", Assert.Single(grid.EnumerateArray()).GetProperty("status").GetString());
-        if (!latePayment)
-        {
-            // Key not collected: the system makes no refund and creates no refund queue entry; the front desk settles it.
-            Assert.Empty((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
-            Assert.Empty((await member.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/mine")).EnumerateArray());
-            return;
-        }
+        // Both an unfulfilled transfer and an uncollected key leave the full paid amount for front-desk review.
         var pending = Assert.Single((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
         Assert.Equal(amount, pending.GetProperty("amount").GetDecimal());
         var automatic = Assert.Single((await member.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/mine")).EnumerateArray());
@@ -576,12 +570,6 @@ public sealed partial class MembershipPurchaseApiTests
             new { termsAccepted = true, identityVerified = true, cashAmount = 350_000 });
         Assert.True(handover.IsSuccessStatusCode, await handover.Content.ReadAsStringAsync());
         var expiry = new DateTimeOffset((await handover.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("expiresAt").GetDateTime());
-
-        async Task RunJob()
-        {
-            await using var scope = _app.Services.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<ILockerService>().Expire(CancellationToken.None);
-        }
 
         // Daily notices run as their own job (LockerWorker runs it once per local day).
         async Task RunDailyJob()

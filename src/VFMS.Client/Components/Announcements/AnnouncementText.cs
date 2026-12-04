@@ -31,6 +31,7 @@ public static class AnnouncementText
     public static string Status(string name) => name switch
     {
         "Published" => "Đang hiển thị",
+        "Scheduled" => "Đã hẹn giờ",
         "Expired" => "Hết hạn",
         "Archived" => "Đã lưu trữ",
         _ => name

@@ -148,8 +148,8 @@ public sealed partial class LegacySchemaMigrationTests
 
         public static async Task<DisposableMigrationDatabase> CreateAsync()
         {
-            var configured = Environment.GetEnvironmentVariable(SqlServerMigrationFactAttribute.ConnectionVariable)
-                ?? throw new InvalidOperationException($"Set {SqlServerMigrationFactAttribute.ConnectionVariable} to run SQL Server migration tests.");
+            var configured = SqlServerMigrationFactAttribute.ConfiguredConnection
+                ?? throw new InvalidOperationException($"Set {SqlServerMigrationFactAttribute.ConnectionVariable} or VFMS_TEST_SQL to run disposable SQL Server tests.");
             var database = new DisposableMigrationDatabase(configured);
             await using var connection = new SqlConnection(database._masterConnection);
             await connection.OpenAsync();
@@ -205,9 +205,20 @@ public sealed class SqlServerMigrationFactAttribute : FactAttribute
 {
     public const string ConnectionVariable = "VFMS_TEST_SQLSERVER_CONNECTION";
 
+    internal static string? ConfiguredConnection
+    {
+        get
+        {
+            var configured = Environment.GetEnvironmentVariable(ConnectionVariable);
+            if (!string.IsNullOrWhiteSpace(configured)) return configured;
+            configured = Environment.GetEnvironmentVariable("VFMS_TEST_SQL");
+            return string.IsNullOrWhiteSpace(configured) ? null : configured;
+        }
+    }
+
     public SqlServerMigrationFactAttribute()
     {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectionVariable)))
-            Skip = $"Set {ConnectionVariable} to run disposable SQL Server migration regressions.";
+        if (ConfiguredConnection is null)
+            Skip = $"Set {ConnectionVariable} or VFMS_TEST_SQL to run disposable SQL Server regressions.";
     }
 }

@@ -6,9 +6,10 @@ namespace VFMS.Contracts.PersonalTraining;
 // Syntax rules shared by the API and the Blazor client; schedule and contract state rules stay in the Application layer.
 public sealed class PTPublishRequestValidator : AbstractValidator<PTPublishRequest>
 {
+    public const int MaxSlots = 168;
     public PTPublishRequestValidator()
     {
-        RuleFor(x => x.Slots).NotNull().WithMessage("Vui lòng cung cấp danh sách ca tập.").Must(slots => slots.Length <= 168)
+        RuleFor(x => x.Slots).NotNull().WithMessage("Vui lòng cung cấp danh sách ca tập.").Must(slots => slots.Length <= MaxSlots)
             .WithMessage("Mẫu lịch tối đa 168 ca mỗi tuần.");
         RuleForEach(x => x.Slots).NotNull().WithMessage("Vui lòng cung cấp danh sách ca tập.").Must(slot => Enum.IsDefined(slot.DayOfWeek))
             .WithMessage("Ca có ngày trong tuần không hợp lệ.");
@@ -47,8 +48,8 @@ public sealed class PTBookingRequestValidator : AbstractValidator<PTBookingReque
         RuleFor(x => x.TrainerId).NotEmpty().WithMessage("Mã huấn luyện viên không được để trống.").MaximumLength(450).WithMessage("Mã huấn luyện viên không được vượt quá {MaxLength} ký tự.");
         RuleFor(x => x.StartDate).NotEmpty().WithMessage("Vui lòng chọn ngày bắt đầu.");
         RuleFor(x => x.TemplateIds).NotNull().WithMessage("Vui lòng cung cấp danh sách ca tập.")
-            .Must(ids => ids.Length is >= 1 and <= 7 && ids.Distinct().Count() == ids.Length)
-            .WithMessage("Chọn từ 1 đến 7 ca khác nhau.");
+            .Must(ids => ids is { Length: >= 1 and <= PTPublishRequestValidator.MaxSlots } && ids.Distinct().Count() == ids.Length)
+            .WithMessage($"Chọn từ 1 đến {PTPublishRequestValidator.MaxSlots} ca khác nhau.");
     }
 }
 
@@ -57,7 +58,9 @@ public sealed class PTBookingSlotsRequestValidator : AbstractValidator<PTBooking
     public PTBookingSlotsRequestValidator()
     {
         RuleFor(x => x.TrainerId).NotEmpty().WithMessage("Mã huấn luyện viên không được để trống.").MaximumLength(450).WithMessage("Mã huấn luyện viên không được vượt quá {MaxLength} ký tự.");
-        RuleFor(x => x.TemplateIds).NotNull().WithMessage("Vui lòng cung cấp danh sách ca tập.").Must(ids => ids.Length <= 7).WithMessage("Danh sách ca tập không hợp lệ. Vui lòng kiểm tra lại.");
+        RuleFor(x => x.TemplateIds).NotNull().WithMessage("Vui lòng cung cấp danh sách ca tập.")
+            .Must(ids => ids is { Length: <= PTPublishRequestValidator.MaxSlots } && ids.Distinct().Count() == ids.Length)
+            .WithMessage("Danh sách ca tập không hợp lệ. Vui lòng kiểm tra lại.");
     }
 }
 

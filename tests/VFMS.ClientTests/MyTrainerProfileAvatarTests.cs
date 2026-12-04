@@ -130,7 +130,7 @@ public sealed class MyTrainerProfileAvatarTests
         var expected = failure switch
         {
             "validation" => "Giới thiệu hoặc ảnh đại diện không hợp lệ.",
-            "banned" => "Giới thiệu có từ ngữ không được phép. Sửa các từ được tô đỏ rồi lưu lại.",
+            "banned" => "Giới thiệu hoặc chuyên môn có từ ngữ không được phép. Sửa các từ được tô đỏ rồi lưu lại.",
             _ => "Không kết nối được máy chủ. Vui lòng kiểm tra kết nối và thử lại."
         };
         AssertGlobalError(await host.HtmlAsync(), expected);

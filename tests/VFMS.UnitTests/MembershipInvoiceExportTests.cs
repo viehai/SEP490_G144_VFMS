@@ -170,7 +170,7 @@ public sealed class MembershipInvoiceExportTests
         public OwnedMembershipTransactionDetail? Row { get; init; }
         public Task<OwnedMembershipTransactionDetail?> FindAsync(string purchaserId, int orderId, CancellationToken ct) => Task.FromResult(Row);
         public Task<(int TotalCount, IReadOnlyList<OwnedMembershipTransaction> Items)> ListAsync(
-            string purchaserId, int page, int pageSize, CancellationToken ct) => throw new NotSupportedException();
+            string purchaserId, int page, int pageSize, CancellationToken ct, MembershipTransactionFilter? filter = null) => throw new NotSupportedException();
     }
 
     private sealed class TransactionServiceStub : IMembershipTransactionService
@@ -185,7 +185,7 @@ public sealed class MembershipInvoiceExportTests
             return Task.FromResult(Detail);
         }
         public Task<Result<PagedResponse<MembershipTransactionSummaryResponse>>> ListAsync(
-            string purchaserId, int page, int pageSize, CancellationToken ct) => throw new NotSupportedException();
+            string purchaserId, int page, int pageSize, CancellationToken ct, MembershipTransactionFilter? filter = null) => throw new NotSupportedException();
     }
 
     private sealed class RendererStub : IMembershipInvoicePdfRenderer

@@ -551,7 +551,7 @@ public enum AnnouncementCategory { News, Holiday, Promotion, Event }
 /// <summary>Who sees an announcement. Everyone includes guests; the others need the matching login role.</summary>
 public enum AnnouncementAudience { Everyone, Customers, Members, Staff }
 
-public enum AnnouncementStatus { Published, Archived, Expired }
+public enum AnnouncementStatus { Published, Archived, Expired, Scheduled }
 
 // ─────────────────────────────────────────────────────────────
 //  Audit Log

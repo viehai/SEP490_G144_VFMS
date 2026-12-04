@@ -24,7 +24,7 @@ public class FeatureSchemaSimplificationTests
     [InlineData(typeof(LockerPricingPolicy), 10)]
     [InlineData(typeof(LockerRentalContract), 25)]
     [InlineData(typeof(LockerIncidentLog), 17)]
-    [InlineData(typeof(GymAnnouncement), 16)]
+    [InlineData(typeof(GymAnnouncement), 15)]
     [InlineData(typeof(Notification), 14)]
     [InlineData(typeof(PaymentTransaction), 29)]
     [InlineData(typeof(PackageComponent), 17)]
@@ -32,6 +32,13 @@ public class FeatureSchemaSimplificationTests
     {
         using var db = Context();
         Assert.Equal(expected, db.Model.FindEntityType(entity)!.GetProperties().Count());
+    }
+
+    [Fact]
+    public void Removed_announcement_pinning_does_not_return_to_the_persisted_shape()
+    {
+        using var db = Context();
+        Assert.Null(db.Model.FindEntityType(typeof(GymAnnouncement))!.FindProperty("IsPinned"));
     }
 
     [Theory]

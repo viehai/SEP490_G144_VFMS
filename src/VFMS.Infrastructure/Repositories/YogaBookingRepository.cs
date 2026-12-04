@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
 using VFMS.Application.Services;
@@ -10,6 +11,25 @@ namespace VFMS.Infrastructure.Repositories;
 public sealed class YogaBookingRepository : AuditedRepositoryBase, IYogaBookingRepository
 {
     public YogaBookingRepository(VfmsDbContext context) : base(context) { }
+
+    public override async Task ExecuteInTransactionAsync(Func<Task> work, CancellationToken cancellationToken = default)
+    {
+        if (Context.Database.CurrentTransaction is not null)
+        {
+            await work();
+            return;
+        }
+        // Match PT booking isolation so a concurrent PT checkout cannot invalidate this schedule check.
+        await using var transaction = await Context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await work();
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<PTSession>> GetMemberPtSessionsAsync(string userId, DateOnly from, DateOnly through,
+        DateTime now, CancellationToken cancellationToken = default) =>
+        await Context.PTSessions.AsNoTracking().Where(PersonalTrainingRules.OccupiesTime(now))
+            .Where(s => s.PTPurchase.MemberUserId == userId && s.SessionDate >= from && s.SessionDate <= through)
+            .ToListAsync(cancellationToken);
 
     public Task<bool> IsActiveInstructorAsync(string userId, CancellationToken cancellationToken = default) =>
         Context.ApplicationUsers.Where(YogaClassRules.ActiveInstructor).AnyAsync(u => u.UserId == userId, cancellationToken);

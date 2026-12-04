@@ -22,7 +22,7 @@ public sealed class AnnouncementRepository(VfmsDbContext context) : AuditedRepos
     public async Task<IReadOnlyList<GymAnnouncement>> ListActiveAsync(
         DateTime now, IReadOnlyCollection<AnnouncementAudience> audiences, CancellationToken ct) =>
         await Context.GymAnnouncements.AsNoTracking().Include(a => a.CreatedByUser)
-            .Where(a => a.Status == AnnouncementStatus.Published && a.ExpiresAt > now && audiences.Contains(a.TargetAudience))
+            .Where(a => a.Status == AnnouncementStatus.Published && a.PublishedAt <= now && a.ExpiresAt > now && audiences.Contains(a.TargetAudience))
             .OrderByDescending(a => a.PublishedAt).ThenByDescending(a => a.Id).ToListAsync(ct);
 
     public Task<int> ExpireAsync(DateTime now, CancellationToken ct) =>

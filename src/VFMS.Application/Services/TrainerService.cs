@@ -761,13 +761,15 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
     {
         if (!await IsTrainer(actor, ct)) return Error<bool>("TRAINER_FORBIDDEN", "Cần quyền huấn luyện viên để thực hiện thao tác này.", 403);
         if (!(await new TrainerProfileValidator().ValidateAsync(r, ct)).IsValid) return Error<bool>("TRAINER_VALIDATION", "Giới thiệu hoặc ảnh đại diện không hợp lệ.", 400);
-        if (r.Bio != null && await BannedWords(r.Bio, ct) is { Count: > 0 } banned) return ContentRejected<bool>(banned);
+        if (await BannedWords((r.Bio ?? "") + " " + (r.Specialty ?? ""), ct) is { Count: > 0 } banned) return ContentRejected<bool>(banned);
         var p = await repo.GetProfileByUserAsync(actor, activeOnly: true, ct);
         if (p == null)
             return Error<bool>("TRAINER_NOT_FOUND", "Không tìm thấy hồ sơ huấn luyện viên.", 404);
 
         if (r.Bio != null)
             p.Bio = r.Bio.Trim();
+        if (r.Specialty != null)
+            p.Specialty = r.Specialty.Trim();
         if (r.Avatar != null)
         {
             var d = await repo.SaveFileAsync(r.Avatar, ct);

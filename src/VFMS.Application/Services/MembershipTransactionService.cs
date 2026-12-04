@@ -9,7 +9,7 @@ namespace VFMS.Application.Services;
 public sealed class MembershipTransactionService(IMembershipTransactionRepository repository) : IMembershipTransactionService
 {
     public async Task<Result<PagedResponse<MembershipTransactionSummaryResponse>>> ListAsync(
-        string purchaserId, int page, int pageSize, CancellationToken ct)
+        string purchaserId, int page, int pageSize, CancellationToken ct, MembershipTransactionFilter? filter = null)
     {
         if (string.IsNullOrWhiteSpace(purchaserId))
             return Unauthorized<PagedResponse<MembershipTransactionSummaryResponse>>();
@@ -17,7 +17,14 @@ public sealed class MembershipTransactionService(IMembershipTransactionRepositor
             return Result<PagedResponse<MembershipTransactionSummaryResponse>>.Failure(
                 "Thông tin phân trang không hợp lệ.", "INVALID_PAGINATION");
 
-        var (total, rows) = await repository.ListAsync(purchaserId, page, pageSize, ct);
+        if (filter?.Category is { Length: > 0 } category &&
+            (!Enum.TryParse<TransactionCategory>(category, true, out var parsed) ||
+                parsed is not (TransactionCategory.Membership or TransactionCategory.Yoga or TransactionCategory.PT or TransactionCategory.Locker)) ||
+            filter?.From > filter?.To)
+            return Result<PagedResponse<MembershipTransactionSummaryResponse>>.Failure(
+                "Chọn loại giao dịch hợp lệ và ngày kết thúc không trước ngày bắt đầu.", "INVALID_TRANSACTION_FILTER");
+
+        var (total, rows) = await repository.ListAsync(purchaserId, page, pageSize, ct, filter);
         return Result<PagedResponse<MembershipTransactionSummaryResponse>>.Success(
             new(page, pageSize, total, rows.Select(ToSummary).ToArray()));
     }
@@ -54,7 +61,7 @@ public sealed class MembershipTransactionService(IMembershipTransactionRepositor
     private static MembershipTransactionSummaryResponse ToSummary(OwnedMembershipTransaction row) =>
         new(row.OrderId, row.OrderNumber, Utc(row.CreatedAt), Utc(row.CompletedAt), row.OrderStatus.ToString(),
             row.PaymentStatus.ToString(), row.PaymentMethod.ToString(), row.IsRenewal, row.PurchaseSummary,
-            row.ItemCount, row.AmountDue, row.AmountReceived, row.InvoiceNumber, row.IsLocker);
+            row.ItemCount, row.AmountDue, row.AmountReceived, row.InvoiceNumber, row.IsLocker, row.Categories);
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
     private static DateTimeOffset? Utc(DateTime? value) => value is { } date ? Utc(date) : null;

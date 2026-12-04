@@ -65,7 +65,9 @@ public sealed partial class MembershipPlanApiClientTests
         using var training = new PersonalTrainingApiClient(http, session);
         var activator = new StaffOrderPageActivator();
         await using var services = new ServiceCollection().AddLogging()
-            .AddSingleton(plans).AddSingleton(training).AddSingleton<IComponentActivator>(activator).BuildServiceProvider();
+            .AddSingleton(plans).AddSingleton(training)
+            .AddSingleton(new LockerApiClient(new VfmsApiClient(http, session)))
+            .AddSingleton<IComponentActivator>(activator).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
         {

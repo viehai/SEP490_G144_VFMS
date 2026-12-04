@@ -211,8 +211,16 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.DoesNotContain(moved.Sessions, s => s.Date == busy.Date);
         Assert.True(moved.ExpiresOn > plain.ExpiresOn);
 
-        // A slot busy in the start week is held by another schedule: it is blocked, not moved.
+        // GBR-12 applies in every week: two moved sessions fit within floor(12 * 20%).
         await AddOtherMemberSession(plain.Sessions[0]);
+        using var startWeekPreview = await member.PostAsJsonAsync("/api/pt/schedule/preview", request);
+        Assert.Equal(HttpStatusCode.OK, startWeekPreview.StatusCode);
+        var withStartWeek = (await startWeekPreview.Content.ReadFromJsonAsync<PTBookingPreview>())!;
+        Assert.Equal(2, withStartWeek.Skipped.Count);
+        Assert.Contains(withStartWeek.Skipped, s => s.Date == plain.Sessions[0].Date);
+
+        // A third moved session exceeds that limit and cannot be held.
+        await AddOtherMemberSession(plain.Sessions.First(s => s.Date != busy.Date && s.Date != plain.Sessions[0].Date));
         using var blocked = await member.PostAsJsonAsync("/api/pt/purchases", request);
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
         var options = (await (await member.PostAsJsonAsync("/api/pt/schedule/booking-slots",

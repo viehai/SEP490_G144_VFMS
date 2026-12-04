@@ -142,10 +142,15 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         var code = application.TrackingCode;
         Assert.Equal(("Pending", null), ((await service.Track(code, default)).Data!.Status, (await service.Track(code, default)).Data!.RejectionReason));
 
-        Success(await service.Review(application.Id, new("Interview", "Private interview note"), "manager", default));
+        Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         var interviewing = (await service.Track(code, default)).Data!;
         Assert.Equal("Interviewing", interviewing.Status);
         Assert.Null(interviewing.RejectionReason);
+
+        Success(await service.Review(application.Id, new("Interview", "Private interview note"), "manager", default));
+        var underReview = (await service.Track(code, default)).Data!;
+        Assert.Equal("UnderReview", underReview.Status);
+        Assert.Null(underReview.RejectionReason);
 
         Success(await service.Review(application.Id, new("Reject", "Thiếu chứng chỉ"), "manager", default));
         var rejected = (await service.Track(" " + code + " ", default)).Data!;
@@ -163,6 +168,7 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         Success(await service.Submit(Request("interview@example.test", "0900000042"), null, default));
         var application = await db.TrainerApplications.SingleAsync();
         var note = " " + new string('a', length - 2) + " ";
+        Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         var before = DateTime.UtcNow;
         var review = await service.Review(application.Id, new("Interview", note), "manager", default);
         Success(review);
@@ -183,6 +189,32 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         Assert.Equal(note, rejected.InterviewNote);
         Assert.Equal(timestamp, System.Text.Json.JsonSerializer.SerializeToElement(rejected).GetProperty("InterviewedAt").GetDateTime());
         Assert.False(System.Text.Json.JsonSerializer.SerializeToElement((await service.Track(application.TrackingCode, default)).Data).TryGetProperty("InterviewedAt", out _));
+    }
+
+    [Fact]
+    public async Task HiringRequiresStartingTheInterviewAndSubmittingItsNonblankNote()
+    {
+        Success(await service.Submit(Request("workflow@example.test", "0900000044"), null, default));
+        var id = (await db.TrainerApplications.SingleAsync()).Id;
+        Assert.Equal("TRAINER_INTERVIEW_REQUIRED", (await service.Review(id, new("Hire", null, "Junior"), "manager", default)).ErrorCode);
+        Assert.Equal(TrainerApplicationStatus.Pending, (await db.TrainerApplications.AsNoTracking().SingleAsync()).ApplicationStatus);
+
+        Success(await service.Review(id, new("Interview", null), "manager", default));
+        Assert.Equal("Interviewing", (await service.Track((await db.TrainerApplications.SingleAsync()).TrackingCode, default)).Data!.Status);
+        Assert.Equal("TRAINER_INTERVIEW_REQUIRED", (await service.Review(id, new("Hire", null, "Junior"), "manager", default)).ErrorCode);
+        Assert.Equal("TRAINER_VALIDATION", (await service.Review(id, new("Interview", " "), "manager", default)).ErrorCode);
+        Assert.Equal(TrainerApplicationStatus.Interviewing, (await db.TrainerApplications.AsNoTracking().SingleAsync()).ApplicationStatus);
+        Assert.Empty(await db.TrainerProfiles.ToListAsync());
+
+        var recorded = await service.Review(id, new("Interview", "Interview completed"), "manager", default);
+        Success(recorded);
+        Assert.Equal(("UnderReview", "Interview completed"), (recorded.Data!.Status, recorded.Data.InterviewNote));
+        Assert.NotNull(recorded.Data.InterviewedAt);
+        Assert.Equal("TRAINER_INTERVIEW_ALREADY_RECORDED", (await service.Review(id, new("Interview", "Second interview"), "manager", default)).ErrorCode);
+        Success(await service.Review(id, new("Hire", null, "Junior"), "manager", default));
+        var stored = await db.TrainerApplications.AsNoTracking().SingleAsync();
+        Assert.Equal((TrainerApplicationStatus.Hired, "Interview completed"), (stored.ApplicationStatus, stored.InterviewNote));
+        Assert.Single(await db.TrainerProfiles.ToListAsync());
     }
 
     [Fact]
@@ -240,6 +272,7 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         Success(detail);
         Assert.Equal("Ambiguous", detail.Data!.AccountMatch!.Status);
         Assert.Equal(expectedCandidates, detail.Data.AccountMatch.Matches!.Count);
+        Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         Success(await service.Review(application.Id, new("Interview", "Interview done"), "manager", default));
         Assert.Equal("TRAINER_IDENTITY_CONFLICT", (await service.Review(application.Id,
             new("Hire", null, "Junior"), "manager", default)).ErrorCode);
@@ -269,6 +302,7 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         var detail = await service.Application(application.Id, "manager", default);
         Success(detail);
         Assert.Equal(("Matched", "owner"), (detail.Data!.AccountMatch!.Status, detail.Data.AccountMatch.UserId));
+        Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         Success(await service.Review(application.Id, new("Interview", "Interview done"), "manager", default));
         Assert.Equal("TRAINER_IDENTITY_CONFLICT", (await service.Review(application.Id,
             new("Hire", null, "Junior", "other"), "manager", default)).ErrorCode);
@@ -287,6 +321,7 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         var detail = await service.Application(application.Id, "manager", default);
         Success(detail);
         Assert.Equal("Ineligible", detail.Data!.AccountMatch!.Status);
+        Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         Success(await service.Review(application.Id, new("Interview", "Interview done"), "manager", default));
         Assert.Equal("TRAINER_IDENTITY_CONFLICT", (await service.Review(application.Id,
             new("Hire", null, "Junior"), "manager", default)).ErrorCode);
@@ -304,6 +339,7 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         await db.SaveChangesAsync();
         Success(await service.Submit(Request("first@example.test", "0900000011"), "owner", default));
         var ownApplication = await db.TrainerApplications.SingleAsync(a => a.ApplicantUserId == "owner");
+        Success(await service.Review(ownApplication.Id, new("Interview", null), "manager", default));
         Success(await service.Review(ownApplication.Id, new("Interview", "Interview done"), "manager", default));
         Success(await service.Review(ownApplication.Id, new("Hire", null, "Junior", "owner"), "manager", default));
         Assert.Equal(TrainerApplicationStatus.Pending, (await db.TrainerApplications.AsNoTracking()
@@ -335,6 +371,7 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         user.Email = "different@example.test";
         user.PhoneNumber = "0900000011";
         await db.SaveChangesAsync();
+        Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         Success(await service.Review(application.Id, new("Interview", "Interview done"), "manager", default));
         Success(await service.Review(application.Id, new("Hire", null, "Junior", user.UserId), "manager", default));
         var reactivated = await db.TrainerProfiles.SingleAsync();
@@ -352,6 +389,7 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         Success(await service.Submit(Request("different@example.test", "0900000010"), null, default));
         var second = await db.TrainerApplications.OrderBy(a => a.Id).LastAsync();
         Assert.Equal(2, second.SubmissionAttempt);
+        Success(await service.Review(second.Id, new("Interview", null), "manager", default));
         Success(await service.Review(second.Id, new("Interview", "Interview done"), "manager", default));
         Success(await service.Review(second.Id, new("Hire", null, "Junior"), "manager", default));
         Assert.Equal(TrainerApplicationStatus.Rejected, (await db.TrainerApplications.AsNoTracking().SingleAsync(a => a.Id == first.Id)).ApplicationStatus);

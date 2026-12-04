@@ -141,9 +141,12 @@ public sealed class MembershipPlanApiClient(HttpClient http, AuthSession session
     }
 
     public Task<PagedResponse<MembershipTransactionSummaryResponse>> ListTransactionsAsync(
-        int page, int pageSize = 10, CancellationToken cancellationToken = default) =>
+        int page, int pageSize = 10, CancellationToken cancellationToken = default, MembershipTransactionFilter? filter = null) =>
         SendAsync<PagedResponse<MembershipTransactionSummaryResponse>>(HttpMethod.Get,
-            FormattableString.Invariant($"{TransactionsPath}?page={page}&pageSize={pageSize}"), cancellationToken);
+            FormattableString.Invariant($"{TransactionsPath}?page={page}&pageSize={pageSize}") +
+            (string.IsNullOrEmpty(filter?.Category) ? "" : "&category=" + Uri.EscapeDataString(filter.Category)) +
+            (filter?.From is { } from ? "&from=" + from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "") +
+            (filter?.To is { } to ? "&to=" + to.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : ""), cancellationToken);
 
     public Task<MembershipTransactionDetailResponse> GetTransactionAsync(int orderId, CancellationToken cancellationToken = default) =>
         SendAsync<MembershipTransactionDetailResponse>(HttpMethod.Get,

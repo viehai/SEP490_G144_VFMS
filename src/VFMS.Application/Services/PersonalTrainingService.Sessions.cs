@@ -208,7 +208,7 @@ public sealed partial class PersonalTrainingService
             : Result<T>.Failure("Huấn luyện viên đã có lịch hoặc không rảnh trong khung giờ này.", "PT_TRAINER_SLOT_UNAVAILABLE", 409);
     }
 
-    // GBR-14: requests are sent at least 12 hours ahead and answered no later than 4 hours before the start.
+    // Change/cancellation requests need 8 hours; make-up proposals need 12. Responses close 4 hours before the start.
     private static readonly TimeSpan RequestLeadTime = TimeSpan.FromHours(8);
     private static readonly TimeSpan MakeUpLeadTime = TimeSpan.FromHours(12);
     private static readonly TimeSpan ResponseCutoff = TimeSpan.FromHours(4);
@@ -573,7 +573,8 @@ public sealed partial class PersonalTrainingService
         session.TrainerAbsenceReportedAt = now;
         string trainerMessage;
         // GBR-103: a PT record (Present or Absent) disagrees with the report; a 'Present' set only by check-in is not one.
-        var trainerRecorded = session.SessionStatus is PTSessionStatus.Completed or PTSessionStatus.NoShow;
+        var trainerRecorded = session.SessionStatus is PTSessionStatus.Completed or PTSessionStatus.NoShow &&
+            (session.CheckInCompletedAt is null || session.AttendanceRecordedAt is not null);
         if (trainerRecorded)
         {
             var recorded = session.SessionStatus == PTSessionStatus.Completed ? "có mặt" : "vắng mặt";
