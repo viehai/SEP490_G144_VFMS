@@ -52,6 +52,23 @@ public sealed class OperationsApiClient(HttpClient http, AuthSession session) : 
             ("brand", request.Brand), ("sort", request.Sort),
             ("page", Number(request.Page)), ("pageSize", Number(request.PageSize))), ct);
 
+    /// <summary>
+    /// Every piece of equipment, page by page (the API returns at most 100 a page), for the equipment pickers, so a
+    /// gym with more than 100 machines can still pick any of them.
+    /// </summary>
+    public async Task<List<EquipmentResponse>> GetAllEquipmentAsync(CancellationToken ct = default)
+    {
+        const int pageSize = 100;
+        var all = new List<EquipmentResponse>();
+        for (var page = 1; ; page++)
+        {
+            var result = await GetEquipmentAsync(new(null, null, null, page, pageSize), ct);
+            all.AddRange(result.Items);
+            if (result.Items.Count < pageSize || all.Count >= result.TotalCount || page >= 50)
+                return all;
+        }
+    }
+
     /// <summary>UC-70: public, so it works signed out too.</summary>
     public async Task<GymDetailsResponse> GetGymDetailsAsync(CancellationToken ct = default)
     {
@@ -207,6 +224,11 @@ public sealed class OperationsApiClient(HttpClient http, AuthSession session) : 
     public Task<SupplementOrderResponse> OrderActionAsync(int id, string action, SupplementOutForDeliveryRequest? delivery = null, CancellationToken ct = default) =>
         SendAsync<SupplementOrderResponse>(HttpMethod.Post, $"{OrdersPath}/{id}/{action}", ct,
             delivery is null ? null : JsonContent.Create(delivery));
+
+    /// <summary>Staff/Manager: cancel an unfinished order with a reason; the stock is returned.</summary>
+    public Task<SupplementOrderResponse> StaffCancelOrderAsync(int id, string reason, CancellationToken ct = default) =>
+        SendAsync<SupplementOrderResponse>(HttpMethod.Post, $"{OrdersPath}/{id}/staff-cancel", ct,
+            JsonContent.Create(new SupplementOrderCancelRequest(reason)));
 
     // ── Plumbing ─────────────────────────────────────────────────
     private static string? Date(DateOnly? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

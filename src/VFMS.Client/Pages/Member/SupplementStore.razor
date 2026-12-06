@@ -27,7 +27,7 @@
         <a href="/my-supplement-orders" class="inline-flex items-center gap-1 rounded-lg border border-vfms-border-strong px-4 py-2 text-xs font-bold uppercase tracking-wide text-vfms-text hover:border-vfms-primary hover:text-vfms-primary">Đơn hàng của tôi <span aria-hidden="true">↗</span></a>
     </header>
 
-    <Alerts Notice="@_notice" Error="@_error" />
+    <PopupAlerts Notice="@_notice" Error="@_error" />
 
     @if (_placed is { } placed)
     {
@@ -377,7 +377,9 @@
         var messages = new List<string> { reason };
         if (result.Removed.Count > 0) messages.Add($"Đã bỏ khỏi giỏ: {string.Join(", ", result.Removed)}.");
         if (result.Reduced is { Count: > 0 } reduced) messages.Add($"Đã giảm số lượng: {string.Join(", ", reduced)}.");
-        if (result.Removed.Count == 0 && result.Reduced is not { Count: > 0 }) messages.Add("Vui lòng giảm số lượng rồi đặt lại.");
+        if (result.PriceChanged.Count > 0)
+            messages.Add($"Giá mới: {string.Join(", ", result.PriceChanged)}. Giỏ hàng đã cập nhật giá, vui lòng xem lại tổng tiền rồi đặt lại.");
+        else if (result.Removed.Count == 0 && result.Reduced is not { Count: > 0 }) messages.Add("Vui lòng giảm số lượng rồi đặt lại.");
         _error = string.Join(" ", messages);
         await SaveCartAsync();
     }
@@ -402,7 +404,8 @@
         var delivery = _checkout.FulfillmentType == "HomeDelivery";
         return new(_cart.Select(line => new SupplementOrderLineRequest(line.Product.Id, line.Quantity)).ToList(), _checkout.FulfillmentType,
             delivery ? _checkout.RecipientName?.Trim() : null, delivery ? _checkout.DeliveryAddress?.Trim() : null,
-            delivery && !string.IsNullOrWhiteSpace(_checkout.DeliveryNote) ? _checkout.DeliveryNote.Trim() : null);
+            delivery && !string.IsNullOrWhiteSpace(_checkout.DeliveryNote) ? _checkout.DeliveryNote.Trim() : null,
+            ExpectedTotal: CartTotal); // the server refuses the order if a price changed since the cart was filled
     }
 
     // Filters apply as they change: dropdowns at once, the search box after a short pause in typing.
@@ -497,7 +500,7 @@
         {
             _error = error.Message;
             _validation?.ShowErrors(error.Errors);
-            if (error.ErrorCode is "SUPPLEMENT_PRODUCT_UNAVAILABLE" or "SUPPLEMENT_PRODUCT_INSUFFICIENT_STOCK")
+            if (error.ErrorCode is "SUPPLEMENT_PRODUCT_UNAVAILABLE" or "SUPPLEMENT_PRODUCT_INSUFFICIENT_STOCK" or "SUPPLEMENT_ORDER_PRICE_CHANGED")
             {
                 // Stock or status changed since the cart was filled: refresh the cart against the store as it is now.
                 await RefreshCartAsync(error.Message);
