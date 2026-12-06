@@ -113,7 +113,9 @@ public sealed class TrainerProfileValidator : AbstractValidator<UpdateTrainerPro
 {
     public TrainerProfileValidator()
     {
-        RuleFor(x => x).Must(x => x.Bio != null || x.Avatar != null).WithMessage("Vui lòng cập nhật giới thiệu hoặc ảnh đại diện.");
+        RuleFor(x => x).Must(x => x.Bio != null || x.Avatar != null || x.Specialty != null).WithMessage("Vui lòng cập nhật giới thiệu, chuyên môn hoặc ảnh đại diện.");
+        RuleFor(x => x.Specialty).NotEmpty().WithMessage("Chuyên môn không được để trống.")
+            .MaximumLength(200).WithMessage("Chuyên môn tối đa 200 ký tự.").When(x => x.Specialty != null);
         RuleFor(x => x.Bio).NotEmpty().WithMessage("Giới thiệu không được để trống.").MaximumLength(4000).WithMessage("Giới thiệu không được vượt quá {MaxLength} ký tự.").When(x => x.Bio != null);
         RuleFor(x => x.Avatar).Must(x => x == null || TrainerFileRules.ContentType(x, true) != null).WithMessage("Ảnh đại diện không hợp lệ. Vui lòng kiểm tra lại.");
     }

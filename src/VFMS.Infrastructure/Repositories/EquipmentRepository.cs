@@ -22,7 +22,7 @@ public abstract class AuditedRepositoryBase : IAuditedRepository
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Context.SaveChangesAsync(cancellationToken);
 
-    public async Task ExecuteInTransactionAsync(Func<Task> work, CancellationToken cancellationToken = default)
+    public virtual async Task ExecuteInTransactionAsync(Func<Task> work, CancellationToken cancellationToken = default)
     {
         if (Context.Database.CurrentTransaction is not null)
         {

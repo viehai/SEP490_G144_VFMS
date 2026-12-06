@@ -44,8 +44,8 @@ public sealed partial class LockerService
             var manager = await Actor(actor, UserRole.Manager, ct);
             if (manager is null)
                 return Forbidden<LockerCatalogZone>();
-            if (input.Floor is < -5 or > 50 || input.LockerCount is < 1 or > 100)
-                return Invalid<LockerCatalogZone>("Tầng phải từ -5 đến 50 và số tủ trong khu từ 1 đến 100.");
+            if (input.Floor is < -5 or > 50 || input.LockerCount is < 1 or > 20)
+                return Invalid<LockerCatalogZone>("Tầng phải từ -5 đến 50 và số tủ trong khu từ 1 đến 20.");
             var used = (await repo.GetZoneNamesAsync(manager.GymId, ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var index = 1;
             string name;
@@ -111,6 +111,8 @@ public sealed partial class LockerService
             var zone = await repo.GetZoneAsync(input.ZoneId, manager.GymId, ct);
             if (zone is null)
                 return Missing<LockerSlot>();
+            if (zone.Lockers.Count >= 20)
+                return Invalid<LockerSlot>("Mỗi khu tối đa 20 tủ.");
             // The next number follows the zone's existing count; MSG-48: skip any number that is already used in the gym.
             var next = zone.Lockers.Count + 1;
             string number;

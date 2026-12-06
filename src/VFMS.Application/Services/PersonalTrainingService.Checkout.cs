@@ -21,6 +21,10 @@ public sealed partial class PersonalTrainingService
     private sealed record Booking(PTBookingPreview Preview, Package Package, TrainerProfile Trainer,
         ApplicationUser TrainerUser, PTAvailability[] Pattern);
 
+    private static bool OverlapsPattern(PTAvailability slot, IEnumerable<PTAvailability> pattern) =>
+        pattern.Any(other => other.Id != slot.Id && other.DayOfWeek == slot.DayOfWeek &&
+            PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, other.StartTime, other.EndTime));
+
     private async Task<Result<Booking>> BuildBooking(string actor, PTBookingRequest request, CancellationToken ct)
     {
         var now = Now;
@@ -47,9 +51,11 @@ public sealed partial class PersonalTrainingService
             return Conflict<Booking>("Huấn luyện viên hiện không nhận học viên mới.");
         var terms = package.Components.Single();
         var pattern = (await Templates(request.TrainerId, ct)).Where(x => request.TemplateIds.Contains(x.Id))
-            .OrderBy(x => x.DayOfWeek).ToArray();
-        if (pattern.Length != request.TemplateIds.Length || pattern.Select(x => x.DayOfWeek).Distinct().Count() != pattern.Length)
-            return Invalid<Booking>("Chọn một ca đã công bố cho mỗi ngày tập.");
+            .OrderBy(x => x.DayOfWeek).ThenBy(x => x.StartTime).ToArray();
+        if (pattern.Length != request.TemplateIds.Length)
+            return Invalid<Booking>("Chọn các ca đã công bố của huấn luyện viên.");
+        if (pattern.Any(slot => OverlapsPattern(slot, pattern)))
+            return Invalid<Booking>("Các ca đã chọn không được trùng giờ nhau.");
         var count = terms.SessionCount.GetValueOrDefault();
         var candidates = Candidates(request.StartDate, pattern, count, now);
         var (dates, skipped) = Schedule(request.StartDate, candidates,
@@ -86,7 +92,8 @@ public sealed partial class PersonalTrainingService
         var dates = candidates.Where(slot => !busy.Contains(slot)).Take(count).ToArray();
         if (count <= 0 || dates.Length < count)
             return ([], []);
-        return (dates, candidates.Where(slot => busy.Contains(slot) && slot.Date <= dates[^1].Date).ToArray());
+        // Only missed occurrences from the original pattern need a replacement shown to the customer.
+        return (dates, candidates.Take(count).Where(busy.Contains).ToArray());
     }
 
     private static PTCalendarSlot[] ProposedDates(DateOnly start, PTAvailability[] pattern, int count)
@@ -171,12 +178,11 @@ public sealed partial class PersonalTrainingService
         var templates = (await Templates(request.TrainerId, ct)).OrderBy(s => s.StartTime).ToArray();
         if (templates.Length == 0)
             return Result<PTWeeklySlot[]>.Success([]);
-        var selected = templates.Where(s => request.TemplateIds.Contains(s.Id))
-            .DistinctBy(s => s.DayOfWeek).ToArray();
+        var selected = templates.Where(s => request.TemplateIds.Contains(s.Id)).ToArray();
         var count = component.SessionCount.GetValueOrDefault();
         var now = Now;
         var candidates = templates.ToDictionary(s => s.Id, s => Candidates(request.StartDate,
-            selected.Where(item => item.DayOfWeek != s.DayOfWeek).Append(s).ToArray(), count, now));
+            selected.Where(item => item.Id != s.Id).Append(s).ToArray(), count, now));
         var dates = candidates.Values.SelectMany(slots => slots).Distinct().ToArray();
         var conflicts = await ConflictingSlots(request.TrainerId, actor, dates, now, ct);
         // GBR-12: busy dates move to the end, so a slot is blocked only when the schedule cannot be completed.
@@ -188,6 +194,8 @@ public sealed partial class PersonalTrainingService
 
         return Result<PTWeeklySlot[]>.Success(templates.Select(slot =>
         {
+            if (OverlapsPattern(slot, selected))
+                return new PTWeeklySlot(slot.Id, slot.DayOfWeek!.Value, slot.StartTime, slot.EndTime, "Trùng giờ với ca đã chọn");
             var pattern = patterns[slot.Id];
             var proposed = pattern.Where(s => s.TemplateId == slot.Id).ToArray();
             // A slot that can still complete the schedule is available; its busy dates are moved to the end.

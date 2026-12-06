@@ -34,7 +34,7 @@
     {
         <section class="@Ui.Card" aria-labelledby="announcement-form-title">
             <h2 id="announcement-form-title" tabindex="-1" @ref="_formTitle" class="text-lg font-bold text-vfms-text">@(_editingId is null ? "Tạo thông báo" : "Sửa thông báo")</h2>
-            <p class="mt-1 text-xs text-vfms-text-secondary">Nội dung là văn bản thuần. Ngày hết hạn tính đến hết ngày theo giờ Việt Nam.</p>
+            <p class="mt-1 text-xs text-vfms-text-secondary">Nội dung là văn bản thuần. Giờ đăng và ngày hết hạn theo giờ Việt Nam. Tin chỉ hiển thị từ thời điểm đăng.</p>
             @if (_formError is not null)
             {
                 <p role="alert" class="@Ui.Error mt-4">@_formError</p>
@@ -64,14 +64,29 @@
                             }
                         </InputSelect>
                     </label>
+                    @if (_form.CanSchedule)
+                    {
+                        <label class="@Ui.Label" for="ann-publication">Thời điểm đăng
+                            <select id="ann-publication" class="@Ui.Field" @bind="_form.SchedulePublication">
+                                <option value="false">Đăng ngay</option>
+                                <option value="true">Hẹn giờ đăng</option>
+                            </select>
+                        </label>
+                        @if (_form.SchedulePublication)
+                        {
+                            <label class="@Ui.Label" for="ann-publish-at">Ngày giờ đăng (giờ Việt Nam)
+                                <input id="ann-publish-at" type="datetime-local" class="@Ui.Field" @bind="_form.PublishAtLocal" @bind:format="yyyy-MM-ddTHH:mm" required />
+                            </label>
+                        }
+                    }
                     <label class="@Ui.Label" for="ann-expiry">Ngày hết hạn <span aria-hidden="true" class="text-vfms-primary">*</span>
-                        <input id="ann-expiry" type="date" class="@Ui.Field" @bind="_form.ExpiryDate" min="@AnnouncementText.Today().ToString("yyyy-MM-dd")" max="@AnnouncementText.Today().AddDays(AnnouncementText.MaxLifetimeDays).ToString("yyyy-MM-dd")" required />
+                        <input id="ann-expiry" type="date" class="@Ui.Field" @bind="_form.ExpiryDate" min="@AnnouncementText.Today().ToString("yyyy-MM-dd")" max="@_form.MaxExpiryDate.ToString("yyyy-MM-dd")" required />
                     </label>
                     <label class="@Ui.Label" for="ann-image">Liên kết ảnh (HTTPS, không bắt buộc)
                         <InputText id="ann-image" class="@Ui.Field" @bind-Value="_form.ImageUrl" maxlength="512" inputmode="url" autocomplete="off" />
                     </label>
                     <div class="flex flex-wrap gap-3 sm:col-span-2">
-                        <button type="submit" class="@Ui.PrimaryButton">@(_editingId is null ? "Đăng thông báo" : "Lưu thay đổi")</button>
+                        <button type="submit" class="@Ui.PrimaryButton">@(_editingId is not null ? "Lưu thay đổi" : _form.SchedulePublication ? "Hẹn giờ đăng" : "Đăng thông báo")</button>
                         <button type="button" class="@Ui.Button" @onclick="CancelForm">Hủy</button>
                     </div>
                 </fieldset>
@@ -86,6 +101,7 @@
                 <select id="ann-status-filter" class="@Ui.Field" @bind="_statusFilter">
                     <option value="">Tất cả</option>
                     <option value="Published">Đang hiển thị</option>
+                    <option value="Scheduled">Đã hẹn giờ</option>
                     <option value="Expired">Hết hạn</option>
                     <option value="Archived">Đã lưu trữ</option>
                 </select>
@@ -109,6 +125,7 @@
                             <th scope="col" class="px-5 py-3">Tiêu đề</th>
                             <th scope="col" class="px-3 py-3">Đối tượng</th>
                             <th scope="col" class="px-3 py-3">Trạng thái</th>
+                            <th scope="col" class="px-3 py-3">Thời điểm đăng</th>
                             <th scope="col" class="px-3 py-3">Hết hạn</th>
                             <th scope="col" class="px-5 py-3 text-right">Thao tác</th>
                         </tr>
@@ -120,10 +137,11 @@
                                 <td class="px-5 py-3"><span class="font-semibold text-vfms-text">@row.Title</span><span class="block text-xs text-vfms-text-secondary">@AnnouncementText.Category(row.Category)</span></td>
                                 <td class="px-3 py-3">@AnnouncementText.Audience(row.TargetAudience)</td>
                                 <td class="px-3 py-3">@AnnouncementText.Status(row.Status)</td>
+                                <td class="px-3 py-3">@row.PublishedAt.AddHours(7).ToString("dd/MM/yyyy HH:mm")</td>
                                 <td class="px-3 py-3">@AnnouncementText.Date(row.ExpiresAt)</td>
                                 <td class="px-5 py-3">
                                     <div class="flex flex-wrap justify-end gap-2">
-                                        <button type="button" class="@Ui.Button min-h-[44px]" disabled="@(Busy || row.Status != "Published")" @onclick="() => StartEdit(row)" aria-label="@($"Sửa thông báo {row.Title}")">Sửa</button>
+                                        <button type="button" class="@Ui.Button min-h-[44px]" disabled="@(Busy || row.Status is not ("Published" or "Scheduled"))" @onclick="() => StartEdit(row)" aria-label="@($"Sửa thông báo {row.Title}")">Sửa</button>
                                         <button type="button" class="@Ui.DangerButton min-h-[44px]" disabled="@(Busy || row.Status == "Archived")" @onclick="() => ArchiveAsync(row)" aria-label="@($"Lưu trữ thông báo {row.Title}")">Lưu trữ</button>
                                     </div>
                                 </td>
@@ -201,7 +219,7 @@
             var body = _form.ToRequest();
             if (_editingId is { } id) await Api.PutAsync<AnnouncementResponse>($"api/manager/announcements/{id}", body, _lifetime.Token);
             else await Api.PostAsync<AnnouncementResponse>("api/manager/announcements", body, _lifetime.Token);
-            Toast.Show(_editingId is null ? "Đã đăng thông báo và gửi đến đối tượng nhận." : "Đã cập nhật thông báo.");
+            Toast.Show(_editingId is not null ? "Đã cập nhật thông báo." : _form.SchedulePublication ? "Đã hẹn giờ đăng thông báo." : "Đã đăng thông báo.");
             CancelForm();
             _loading = false;
             await LoadAsync();

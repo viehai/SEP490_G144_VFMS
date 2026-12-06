@@ -261,9 +261,9 @@ public static class OperationsText
             : value;
 
     private static readonly System.Text.RegularExpressions.Regex AtLeastZero =
-        new(@"^'(?<field>[^']+)' must be greater than or equal to '0'\.");
+        new(@"^'(?<field>[^']+)' (?:must be greater than or equal to|phải lớn hơn hoặc bằng với) '0'\.");
     private static readonly System.Text.RegularExpressions.Regex AboveZero =
-        new(@"^'(?<field>[^']+)' must be greater than '0'\.");
+        new(@"^'(?<field>[^']+)' (?:must be greater than|phải lớn hơn) '0'\.");
     private static readonly System.Text.RegularExpressions.Regex Between =
         new(@"^'?(?<field>[^']+?)'? must be between (?<from>[\d,.]+) and (?<to>[\d,.]+)\.");
 
@@ -277,6 +277,8 @@ public static class OperationsText
         if (Between.Match(message) is { Success: true } range)
             return $"{FieldName(range.Groups["field"].Value)} phải từ {Number(range.Groups["from"].Value)} đến {Number(range.Groups["to"].Value)}.";
         if (message.Contains("must be") && message.Contains("characters")) return "Nội dung vượt quá độ dài cho phép.";
+        if (message.StartsWith("Độ dài tối đa của '", StringComparison.Ordinal) && message.Contains(" kí tự"))
+            return "Nội dung vượt quá độ dài cho phép.";
         return message;
     }
 

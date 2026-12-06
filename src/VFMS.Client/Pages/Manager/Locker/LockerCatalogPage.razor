@@ -32,7 +32,7 @@
                     <p class="text-sm text-vfms-text-secondary">Hệ thống tự đặt tên Khu A, B, C… Sau Z là AA, AB…; tủ trong khu tự đặt số A01, A02…</p>
                     <div class="locker-form-fields">
                         <label class="@Ui.Label">Tầng<input type="number" class="@Ui.Field" min="-5" max="50" step="1" @bind="_floor" disabled="@_busy" /></label>
-                        <label class="@Ui.Label">Số tủ trong khu<input type="number" class="@Ui.Field" min="1" max="100" step="1" @bind="_lockerCount" disabled="@_busy" /></label>
+                        <label class="@Ui.Label">Số tủ trong khu<input type="number" class="@Ui.Field" min="1" max="20" step="1" @bind="_lockerCount" disabled="@_busy" /></label>
                     </div>
                     <button type="submit" class="@Ui.PrimaryButton" disabled="@_busy">Thêm khu</button>
                 </form>

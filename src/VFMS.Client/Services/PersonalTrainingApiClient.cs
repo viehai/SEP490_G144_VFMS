@@ -51,6 +51,8 @@ public sealed class PersonalTrainingApiClient(HttpClient http, AuthSession sessi
             (completed is { } done ? $"&completed={(done ? "true" : "false")}" : ""));
     public Task<PTTeachingSlot[]> TeachingScheduleAsync(DateOnly monday, CancellationToken ct = default) =>
         Send<PTTeachingSlot[]>(HttpMethod.Get, $"teaching-schedule?from={monday:yyyy-MM-dd}", ct: ct);
+    public Task<MemberTrainingSlot[]> MemberScheduleAsync(DateOnly monday, CancellationToken ct = default) =>
+        Send<MemberTrainingSlot[]>(HttpMethod.Get, $"member-schedule?from={monday:yyyy-MM-dd}", ct: ct);
     public Task<PTRescheduleSlot[]> RescheduleOptionsAsync(int id, DateOnly from) =>
         Send<PTRescheduleSlot[]>(HttpMethod.Get, $"sessions/{id}/reschedule-options?from={from:yyyy-MM-dd}");
     public Task<PTSessionResponse> RequestRescheduleAsync(int id, PTRescheduleRequest request) =>

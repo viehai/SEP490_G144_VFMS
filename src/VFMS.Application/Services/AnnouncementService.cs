@@ -35,12 +35,14 @@ public sealed class AnnouncementService(
         var invalid = await ValidateAsync(request, ct);
         if (invalid is not null) return invalid;
         var now = Now();
-        if (ExpiryError(request.ExpiresAt!.Value, now, now) is { } expiry) return expiry;
+        if (PublicationError(request.PublishAt, now) is { } publication) return publication;
+        var publishAt = request.PublishAt ?? now;
+        if (ExpiryError(request.ExpiresAt!.Value, now, publishAt) is { } expiry) return expiry;
         var gymId = await repository.GetGymIdAsync(actorUserId, ct);
         if (gymId is null)
             return Result<AnnouncementResponse>.Failure("Không xác định được phòng tập của người đăng.", "ANNOUNCEMENT_GYM_NOT_FOUND", 409);
 
-        var row = new GymAnnouncement { GymId = gymId.Value, CreatedByUserId = actorUserId, PublishedAt = now };
+        var row = new GymAnnouncement { GymId = gymId.Value, CreatedByUserId = actorUserId, PublishedAt = publishAt };
         Apply(row, request);
 
         var result = NotFound();
@@ -65,14 +67,23 @@ public sealed class AnnouncementService(
         {
             var row = await repository.GetAsync(id, ct);
             if (row is null) return;
-            if (EffectiveStatus(row, now) != AnnouncementStatus.Published)
+            var status = EffectiveStatus(row, now);
+            if (status is not (AnnouncementStatus.Published or AnnouncementStatus.Scheduled))
             {
                 result = Result<AnnouncementResponse>.Failure(
-                    "Chỉ sửa được thông báo đang hiển thị.", "ANNOUNCEMENT_NOT_EDITABLE", 409);
+                    "Chỉ sửa được thông báo đang hiển thị hoặc đang hẹn giờ.", "ANNOUNCEMENT_NOT_EDITABLE", 409);
                 return;
             }
-            if (ExpiryError(request.ExpiresAt!.Value, now, row.PublishedAt) is { } expiry) { result = expiry; return; }
+            if (request.PublishAt is not null && status == AnnouncementStatus.Published)
+            {
+                result = Result<AnnouncementResponse>.Failure("Thông báo đã đăng không thể hẹn giờ lại.", "ANNOUNCEMENT_PUBLISH_INVALID", 409);
+                return;
+            }
+            if (PublicationError(request.PublishAt, now) is { } publication) { result = publication; return; }
+            var publishAt = status == AnnouncementStatus.Scheduled ? request.PublishAt ?? now : row.PublishedAt;
+            if (ExpiryError(request.ExpiresAt!.Value, now, publishAt) is { } expiry) { result = expiry; return; }
             var before = Snapshot(row);
+            row.PublishedAt = publishAt;
             Apply(row, request);
             var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, Entity, ipAddress, before, Snapshot(row));
             await AuditedWriter.SaveChangedAsync(repository, row, audit, notifications: null, ct);
@@ -131,12 +142,17 @@ public sealed class AnnouncementService(
 
     /// <summary>GBR-22: the expiry lies in the future and at most 60 days after publication.</summary>
     private static Result<AnnouncementResponse>? ExpiryError(DateTime expiresAt, DateTime now, DateTime publishedAt) =>
-        expiresAt <= now
-            ? Result<AnnouncementResponse>.Failure("Ngày hết hạn phải sau thời điểm hiện tại.", "ANNOUNCEMENT_EXPIRY_INVALID")
+        expiresAt <= now || expiresAt <= publishedAt
+            ? Result<AnnouncementResponse>.Failure("Ngày hết hạn phải sau thời điểm hiện tại và thời điểm đăng.", "ANNOUNCEMENT_EXPIRY_INVALID")
             : expiresAt > publishedAt.AddDays(MaxLifetimeDays)
                 ? Result<AnnouncementResponse>.Failure(
                     $"Ngày hết hạn không được quá {MaxLifetimeDays} ngày kể từ ngày đăng.", "ANNOUNCEMENT_EXPIRY_INVALID")
                 : null;
+
+    private static Result<AnnouncementResponse>? PublicationError(DateTime? publishAt, DateTime now) =>
+        publishAt is { } date && (date <= now || date > DateTime.MaxValue.AddDays(-MaxLifetimeDays))
+            ? Result<AnnouncementResponse>.Failure("Thời điểm hẹn đăng phải ở tương lai.", "ANNOUNCEMENT_PUBLISH_INVALID")
+            : null;
 
     private static void Apply(GymAnnouncement row, AnnouncementRequest request)
     {
@@ -153,10 +169,11 @@ public sealed class AnnouncementService(
     /// <summary>GBR-23: a published announcement past its expiry reads as Expired before the hourly job has run.</summary>
     private static AnnouncementStatus EffectiveStatus(GymAnnouncement row, DateTime now) =>
         row.Status == AnnouncementStatus.Published && row.ExpiresAt is { } end && end <= now
-            ? AnnouncementStatus.Expired : row.Status;
+            ? AnnouncementStatus.Expired
+            : row.Status == AnnouncementStatus.Published && row.PublishedAt > now ? AnnouncementStatus.Scheduled : row.Status;
 
     private static string Snapshot(GymAnnouncement a) =>
-        $"Title={a.Title}; Category={a.Category}; Audience={a.TargetAudience}; Status={a.Status}; Expires={a.ExpiresAt:yyyy-MM-dd HH:mm}";
+        $"Title={a.Title}; Category={a.Category}; Audience={a.TargetAudience}; Status={a.Status}; PublishAt={a.PublishedAt:yyyy-MM-dd HH:mm}; Expires={a.ExpiresAt:yyyy-MM-dd HH:mm}";
 
     private static AnnouncementResponse ToResponse(GymAnnouncement a, DateTime now) =>
         new(a.Id, a.Title, a.Content, a.Category.ToString(), a.TargetAudience.ToString(), EffectiveStatus(a, now).ToString(),

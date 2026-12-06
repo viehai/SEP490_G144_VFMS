@@ -9,6 +9,37 @@ namespace VFMS.ClientTests;
 public sealed class AnnouncementClientTests
 {
     [Fact]
+    public void ExpiryPickerNeverOffersAnEndOfDayBeyondSixtyDaysFromPublication()
+    {
+        var form = new AnnouncementForm { SchedulePublication = true, PublishAtLocal = new(2026, 12, 5, 10, 30, 0) };
+        Assert.Equal(new DateTime(2027, 2, 2), form.MaxExpiryDate);
+        var live = AnnouncementForm.From(new(1, "t", "c", "News", "Everyone", "Published",
+            new DateTime(2026, 12, 1, 3, 30, 0, DateTimeKind.Utc), new DateTime(2026, 12, 20), null, null));
+        Assert.Equal(new DateTime(2027, 1, 29), live.MaxExpiryDate);
+    }
+
+    [Fact]
+    public void ScheduledFormRoundTripsVietnamPublicationTimeAndCanSwitchToImmediate()
+    {
+        var publishAt = new DateTime(2026, 12, 5, 3, 30, 0, DateTimeKind.Utc);
+        var form = AnnouncementForm.From(new(1, "t", "c", "News", "Everyone", "Scheduled",
+            publishAt, publishAt.AddDays(10), null, null));
+        Assert.True(form.CanSchedule);
+        Assert.True(form.SchedulePublication);
+        Assert.Equal(new DateTime(2026, 12, 5, 10, 30, 0), form.PublishAtLocal);
+        Assert.Equal(publishAt, form.ToRequest().PublishAt);
+        form.SchedulePublication = false;
+        Assert.Null(form.ToRequest().PublishAt);
+    }
+
+    [Fact]
+    public void ManagerOpensTheAttendanceDisputesFromAPtSessionNotification()
+    {
+        var notice = new DashboardNotice("Tranh chấp điểm danh PT", "m", DateTime.UtcNow, false, 1, "PTSession", 7);
+        Assert.Equal("/manager/pt-attendance-disputes", NotificationLinks.For(notice, role => role == "Manager"));
+    }
+
+    [Fact]
     public void FormSendsTheEndOfTheChosenGymDayAsUtc()
     {
         var form = new AnnouncementForm { Title = "t", Content = "c", ExpiryDate = new DateTime(2026, 12, 13) };

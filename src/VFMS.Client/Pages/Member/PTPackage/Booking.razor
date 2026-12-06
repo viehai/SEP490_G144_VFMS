@@ -8,7 +8,7 @@
 
 <section class="trainer-page trainer-public trainer-stack">
     <a class="trainer-back" href="@DirectoryUrl">← Danh sách huấn luyện viên</a>
-    <header><h1>Chọn lịch và gói PT</h1><p class="trainer-muted">Chọn một ca cho mỗi ngày lặp. Lịch dự kiến chỉ được giữ khi bạn tiếp tục thanh toán.</p></header>
+    <header><h1>Chọn lịch và gói PT</h1><p class="trainer-muted">Bạn có thể chọn nhiều ca trong cùng ngày. Các ca đã chọn lặp lại hằng tuần đến khi đủ số buổi của gói. Lịch dự kiến chỉ được giữ khi bạn tiếp tục thanh toán.</p></header>
     <TrainerFeedback Error="@_error" />
     @if (_loading) { <p role="status">Đang tải gói và lịch…</p> }
     else if (_trainer is { } trainer)
@@ -36,10 +36,10 @@
                         }
                     </label>
                 </fieldset>
-                <p class="trainer-muted">Chọn ngày bắt đầu bất kỳ. Cần đăng ký chậm nhất vào ngày trước buổi tập đầu tiên theo giờ Việt Nam, không cần cách đủ 24 giờ. Ca bận trong 7 ngày đầu không chọn được; ngày bận ở các tuần sau được dời ra sau buổi cuối. Mua và tập PT không yêu cầu gói Gym.</p>
-                <PTWeeklyGrid Slots="_slots" SelectedIds="_selected.Values" SlotSelected="SelectSlot" Disabled="@(_busy || !ValidStart)" />
+                <p class="trainer-muted">Chọn ngày bắt đầu bất kỳ. Cần đăng ký chậm nhất vào ngày trước buổi tập đầu tiên theo giờ Việt Nam, không cần cách đủ 24 giờ. Ca trùng lịch được xếp bù nếu trong giới hạn cho phép; lịch dự kiến hiển thị buổi bị trùng và buổi thay thế. Mua và tập PT không yêu cầu gói Gym.</p>
+                <PTWeeklyGrid Slots="_slots" SelectedIds="_selected" SlotSelected="SelectSlot" Disabled="@(_busy || !ValidStart)" />
                 <div class="trainer-row">
-                    <span>@_selected.Count ngày lặp đã chọn</span>
+                    <span>@_selected.Count ca lặp mỗi tuần đã chọn</span>
                     <button class="trainer-button trainer-primary" disabled="@(_busy || !CanPreview)" @onclick="PreviewAsync">Xem lịch dự kiến</button>
                 </div>
             }
@@ -56,11 +56,30 @@
                 }
                 @if (preview.Skipped.Count > 0)
                 {
-                    <p class="trainer-feedback" role="status">Huấn luyện viên hoặc bạn đã có lịch vào @string.Join(", ", preview.Skipped.Select(s => $"{Date(s.Date)} {s.StartTime:HH:mm}")); các buổi này được dời ra sau buổi cuối.</p>
+                    var replacements = preview.Sessions.TakeLast(preview.Skipped.Count).ToArray();
+                    <div class="trainer-feedback" role="alert" tabindex="-1" @ref="_adjustmentAlert">
+                        <strong>Lịch đã tự động điều chỉnh: @preview.Skipped.Count buổi bị trùng.</strong>
+                        <p>Bạn hoặc huấn luyện viên đã có lịch khác vào các ca bên dưới. Hệ thống đã xếp bù để vẫn đủ @preview.Sessions.Count buổi; buổi cuối là @Date(preview.ExpiresOn). Vui lòng xem các thay đổi trước khi giữ lịch.</p>
+                    </div>
+                    <div class="trainer-scroll" role="region" aria-label="Các buổi bị trùng và lịch xếp bù" tabindex="0">
+                        <table class="trainer-table">
+                            <thead><tr><th scope="col">Buổi theo lịch đã chọn</th><th scope="col">Lý do</th><th scope="col">Buổi xếp bù</th></tr></thead>
+                            <tbody>
+                                @for (var index = 0; index < replacements.Length; index++)
+                                {
+                                    var original = preview.Skipped[index];
+                                    var replacement = replacements[index];
+                                    <tr><td>@Date(original.Date) · @Time(original.StartTime)–@Time(original.EndTime)</td>
+                                        <td>Trùng lịch của bạn hoặc huấn luyện viên</td>
+                                        <td>@Date(replacement.Date) · @Time(replacement.StartTime)–@Time(replacement.EndTime)</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
                 }
                 @* GBR-12: each busy date adds one session after the original end, so the last Skipped.Count sessions are the moved ones. *@
                 <PTPreviewCalendar @key="preview" Slots="preview.Sessions" StartDate="booking.StartDate"
-                                   Moved="preview.Sessions.TakeLast(preview.Skipped.Count).ToArray()" />
+                                   Moved="preview.Sessions.TakeLast(preview.Skipped.Count).ToArray()" Skipped="preview.Skipped" />
                 <button class="trainer-button trainer-primary" disabled="@(_busy || !CanPreview || preview.Sessions.Count == 0)"
                         @onclick="() => HoldAsync(booking)">Giữ lịch và tiếp tục</button>
                 @if (_holdError is not null)
@@ -78,18 +97,20 @@
     private TrainerPublicDetail? _trainer;
     private PTPackageResponse[] _packages = [];
     private PTWeeklySlot[] _slots = [];
-    private readonly Dictionary<DayOfWeek, int> _selected = [];
+    private readonly HashSet<int> _selected = [];
     private PTBookingPreview? _preview;
     private PTBookingRequest? _booking;
     private static DateOnly EarliestDate => Today.AddDays(1);
     private DateOnly _start = EarliestDate;
     private int _packageId;
     private bool _loading, _busy;
+    private bool _focusAdjustments;
+    private ElementReference _adjustmentAlert;
     private string? _error, _holdError;
     private bool ValidStart => _start >= EarliestDate;
     private string DirectoryUrl => PackageId is { } packageId ? PackageCatalogLinks.Trainers(packageId) : "/trainers";
 
-    private bool CanPreview => ValidStart && _selected.Count > 0 && _selected.Values.All(id =>
+    private bool CanPreview => ValidStart && _selected.Count > 0 && _selected.All(id =>
         _slots.Any(slot => slot.TemplateId == id && slot.BlockedReason is null));
 
     protected override async Task OnParametersSetAsync()
@@ -127,7 +148,14 @@
         finally { _loading = false; }
     }
 
-    private void ClearPreview() { _preview = null; _booking = null; _error = _holdError = null; }
+    private void ClearPreview() { _preview = null; _booking = null; _error = _holdError = null; _focusAdjustments = false; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusAdjustments) return;
+        _focusAdjustments = false;
+        await _adjustmentAlert.FocusAsync();
+    }
 
     private async Task RefreshSlotsAsync()
     {
@@ -139,7 +167,7 @@
         _busy = true;
         try
         {
-            _slots = await Api.BookingSlotsAsync(new(_trainer.Profile.UserId, _packageId, _start, _selected.Values.ToArray()));
+            _slots = await Api.BookingSlotsAsync(new(_trainer.Profile.UserId, _packageId, _start, _selected.Order().ToArray()));
         }
         catch (AuthApiException ex) { _slots = []; _error = ex.Message; }
         finally { _busy = false; }
@@ -154,15 +182,13 @@
 
     private async Task SelectSlot(PTWeeklySlot slot)
     {
-        if (_busy || slot.BlockedReason is not null && !_selected.ContainsValue(slot.TemplateId)) return;
+        if (_busy || slot.BlockedReason is not null && !_selected.Contains(slot.TemplateId)) return;
         ClearPreview();
-        var day = slot.DayOfWeek;
-        if (_selected.GetValueOrDefault(day) == slot.TemplateId) _selected.Remove(day);
-        else _selected[day] = slot.TemplateId;
+        if (!_selected.Remove(slot.TemplateId)) _selected.Add(slot.TemplateId);
         await RefreshSlotsAsync();
     }
     private Task PreviewAsync() => _trainer is null || !ValidStart ? Task.CompletedTask :
-        PreviewAsync(new PTBookingRequest(_trainer.Profile.UserId, _packageId, _start, _selected.Values.ToArray()));
+        PreviewAsync(new PTBookingRequest(_trainer.Profile.UserId, _packageId, _start, _selected.Order().ToArray()));
 
     private async Task PreviewAsync(PTBookingRequest request)
     {
@@ -173,6 +199,7 @@
         {
             _preview = await Api.PreviewAsync(request);
             _booking = request;
+            _focusAdjustments = _preview.Skipped.Count > 0;
         }
         catch (AuthApiException ex) { _error = ex.Message; }
         finally { _busy = false; }

@@ -85,7 +85,7 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
         builder.Services.AddPasswordRecovery(builder.Configuration);
 
         var dbOptions = new DbContextOptionsBuilder<VfmsDbContext>();
-        var sqlConnection = Environment.GetEnvironmentVariable("VFMS_TEST_SQL");
+        var sqlConnection = SqlServerMigrationFactAttribute.ConfiguredConnection;
         if (string.IsNullOrWhiteSpace(sqlConnection))
         {
             await _connection.OpenAsync();
@@ -270,9 +270,10 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, missingEmail.StatusCode);
     }
 
-    [Fact]
+    [SqlServerMigrationFact]
     public async Task ConcurrentRequestsWithSamePhoneAllowOnlyOneCreation()
     {
+        // Concurrent requests need independent SQL Server connections, not the shared in-memory SQLite connection.
         using var client1 = CreateClient("staff-actor-1", "Staff");
         using var client2 = CreateClient("manager-actor-1", "Manager");
 
@@ -546,7 +547,7 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, rightEndpoint.StatusCode);
     }
 
-    [Fact]
+    [SqlServerMigrationFact]
     public async Task SimultaneousCustomerSetupHasExactlyOneWinner()
     {
         using var staff = CreateClient("staff-actor-1", "Staff");

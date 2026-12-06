@@ -42,6 +42,10 @@
             else
             {
                 <div class="trainer-row">
+                    @if (!IsPT && detail.Profile.TrainerRole == "Yoga")
+                    {
+                        <a class="trainer-button trainer-primary" href="/membership-plans?type=yoga">Khám phá gói Yoga</a>
+                    }
                     @if (PackageId is not null)
                     {
                         @if (_package is { } package && IsPT && detail.Profile.IsAcceptingNewMembers && detail.Profile.Level == package.TrainerLevel && detail.OtherActivePTName is null)
@@ -134,7 +138,7 @@
     private TrainerPublicDetail? _detail;
     private PTPackageResponse? _package;
     private string DirectoryUrl => PackageId is { } packageId ? PackageCatalogLinks.Trainers(packageId) : "/trainers";
-    // UC 3.4: only a PT sells packages and publishes a weekly timetable.
+    // PT profiles have a recurring timetable; Yoga profiles link to the Yoga plans.
     private bool IsPT => _detail?.Profile.TrainerRole == "PT";
     private bool _loading;
     private bool _loadingReviews;

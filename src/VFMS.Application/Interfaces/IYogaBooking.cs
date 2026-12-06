@@ -14,6 +14,9 @@ public interface IYogaBookingRepository : IAuditedRepository
     Task<bool> IsActiveInstructorAsync(string userId, CancellationToken cancellationToken = default);
     /// <summary>The member's memberships with their package component (no tracking).</summary>
     Task<IReadOnlyList<MemberMembership>> GetMembershipsAsync(string userId, CancellationToken cancellationToken = default);
+    /// <summary>The member's PT sessions that still reserve time, including unexpired checkout holds.</summary>
+    Task<IReadOnlyList<PTSession>> GetMemberPtSessionsAsync(string userId, DateOnly from, DateOnly through,
+        DateTime now, CancellationToken cancellationToken = default);
     /// <summary>When the member's no-shows (incl. late cancellations) were recorded, since the given time (GBR-84).</summary>
     Task<IReadOnlyList<DateTime>> GetNoShowTimesAsync(string userId, DateTime sinceUtc, CancellationToken cancellationToken = default);
     /// <summary>Waiting members of a class in queue order (tracked).</summary>

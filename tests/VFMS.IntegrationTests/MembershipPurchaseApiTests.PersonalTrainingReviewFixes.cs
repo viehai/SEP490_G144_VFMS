@@ -107,14 +107,20 @@ public sealed partial class MembershipPurchaseApiTests
         using var withdrawn = await member.PostAsync($"/api/pt/freezes/{freeze.Id}/withdraw", null);
         Assert.True(withdrawn.StatusCode == HttpStatusCode.OK, await withdrawn.Content.ReadAsStringAsync());
         // Still frozen until the Manager approves the withdrawal.
-        Assert.Equal("Cancelled", (await ContractOf(member, id)).Sessions.Single(s => s.Id == first.Id).Status);
+        Assert.DoesNotContain((await ContractOf(member, id)).Sessions, s => s.Id == first.Id);
+        await using (var scope = _app.Services.CreateAsyncScope())
+            Assert.Equal(PTSessionStatus.Cancelled, (await scope.ServiceProvider.GetRequiredService<VfmsDbContext>()
+                .PTSessions.SingleAsync(s => s.Id == first.Id)).SessionStatus);
         using var approvedWithdraw = await manager.PostAsJsonAsync($"/api/pt/manager/freezes/{freeze.Id}/change-decision",
             new PTFreezeDecision(true, null));
         Assert.True(approvedWithdraw.IsSuccessStatusCode, await approvedWithdraw.Content.ReadAsStringAsync());
         Assert.Contains("khôi phục", (await approvedWithdraw.Content.ReadFromJsonAsync<PTFreezeResponse>())!.ChangeOutcome);
         var after = await ContractOf(member, id);
         Assert.Equal("Scheduled", after.Sessions.Single(s => s.Id == makeUp.Id).Status);
-        Assert.Equal("Cancelled", after.Sessions.Single(s => s.Id == first.Id).Status);
+        Assert.DoesNotContain(after.Sessions, s => s.Id == first.Id);
+        await using (var scope = _app.Services.CreateAsyncScope())
+            Assert.Equal(PTSessionStatus.Cancelled, (await scope.ServiceProvider.GetRequiredService<VfmsDbContext>()
+                .PTSessions.SingleAsync(s => s.Id == first.Id)).SessionStatus);
         Assert.All(contract.Sessions.Skip(1).Where(s => s.Date < first.Date.AddDays(7)),
             original => Assert.Equal("Scheduled", after.Sessions.Single(s => s.Id == original.Id).Status));
     }
@@ -134,8 +140,9 @@ public sealed partial class MembershipPurchaseApiTests
             firstHold = await scope.ServiceProvider.GetRequiredService<VfmsDbContext>().PTSessions.AsNoTracking()
                 .Where(s => s.PTFreezeId == freeze.Id).OrderBy(s => s.SessionDate).FirstAsync();
 
-        // The Manager decides only after the first held slot has started.
-        _clock.Now = LocalTime(firstHold.SessionDate, firstHold.StartTime).AddMinutes(1);
+        // Before the resume date, another booking taking a held slot must block approval.
+        // Approval after the resume date instead creates make-up units (UC 4.9).
+        await AddOtherMemberSession(new(0, firstHold.SessionDate, firstHold.StartTime, firstHold.EndTime, "Scheduled"));
         using var approve = await manager.PostAsJsonAsync($"/api/pt/manager/freezes/{freeze.Id}/decision",
             new PTFreezeDecision(true, null));
         Assert.Equal(HttpStatusCode.Conflict, approve.StatusCode);
@@ -186,6 +193,8 @@ public sealed partial class MembershipPurchaseApiTests
         {
             var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
             (await db.TrainerProfiles.SingleAsync(p => p.PTUserId == "buyer")).TrainerRoleId = _yogaTrainerRole;
+            // Isolate trainer-role validation from the separate one-running-contract guard.
+            (await db.PTPurchases.SingleAsync(p => p.Id == id)).Status = PTPurchaseStatus.Completed;
             await db.SaveChangesAsync();
         }
         using var slots = await member.PostAsJsonAsync("/api/pt/schedule/booking-slots",

@@ -413,6 +413,7 @@ public sealed partial class YogaBookingTests
         public List<MemberMembership> Memberships { get; } = [];
         public List<DateTime> NoShows { get; } = [];
         public List<YogaWaitlist> Waitlist { get; } = [];
+        public List<PTSession> PtSessions { get; } = [];
         public int LockCount { get; private set; }
 
         public void Add<TEntity>(TEntity entity) where TEntity : BaseEntity
@@ -424,6 +425,10 @@ public sealed partial class YogaBookingTests
         }
 
         public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<PTSession>> GetMemberPtSessionsAsync(string userId, DateOnly from, DateOnly through,
+            DateTime now, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<PTSession>>(PtSessions.Where(PersonalTrainingRules.OccupiesTime(now).Compile())
+                .Where(s => s.PTPurchase.MemberUserId == userId && s.SessionDate >= from && s.SessionDate <= through).ToList());
         public Task ExecuteInTransactionAsync(Func<Task> work, CancellationToken cancellationToken = default) => work();
         public Task<IReadOnlyList<string>> GetActiveUserIdsInRoleAsync(string roleName, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);

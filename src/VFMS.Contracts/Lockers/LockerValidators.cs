@@ -55,7 +55,7 @@ public sealed class LockerZoneRequestValidator : AbstractValidator<LockerZoneReq
     public LockerZoneRequestValidator()
     {
         RuleFor(x => x.Floor).InclusiveBetween(-5, 50).WithMessage("Tầng phải từ {From} đến {To}.");
-        RuleFor(x => x.LockerCount).InclusiveBetween(1, 100).WithMessage("Số tủ trong khu phải từ {From} đến {To}.");
+        RuleFor(x => x.LockerCount).InclusiveBetween(1, 20).WithMessage("Số tủ trong khu phải từ {From} đến {To}.");
     }
 }
 

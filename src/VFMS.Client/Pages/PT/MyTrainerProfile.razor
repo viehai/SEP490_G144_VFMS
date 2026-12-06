@@ -44,6 +44,8 @@
                 }
                 <form class="trainer-stack" @onsubmit="SaveAsync" @onsubmit:preventDefault>
                     <fieldset class="trainer-stack" disabled="@_saving">
+                        <label>Chuyên môn<input class="trainer-input" maxlength="200" @bind="_specialty" required /></label>
+                        <BannedWordPreview Text="@_specialty" Words="_bannedWords" />
                         <label>Giới thiệu<textarea class="trainer-input" rows="5" maxlength="4000" @bind="_bio"></textarea></label>
                         <BannedWordPreview Text="@_bio" Words="_bannedWords" />
                         <label>Đổi ảnh đại diện (JPG hoặc PNG, tối đa 5 MB)
@@ -132,6 +134,7 @@
     private bool _editingCredentials;
     private int _credentialFormVersion;
     private string _bio = "";
+    private string _specialty = "";
     private IReadOnlyList<string> _bannedWords = [];
     private int _avatarVersion;
     private int _avatarRevision;
@@ -155,6 +158,7 @@
     {
         _profile = await Api.MineAsync();
         _bio = _profile.Profile.Bio ?? "";
+        _specialty = _profile.Profile.Specialty;
         _avatarRevision++;
     }
 
@@ -209,7 +213,9 @@
         if (_saving || _avatarError is not null || _profile is not { } profile) return;
         _error = null;
         var bio = _bio.Trim();
-        var request = new UpdateTrainerProfileRequest(bio == (profile.Profile.Bio ?? "") ? null : bio, _avatar);
+        var specialty = _specialty.Trim();
+        var request = new UpdateTrainerProfileRequest(bio == (profile.Profile.Bio ?? "") ? null : bio, _avatar,
+            specialty == profile.Profile.Specialty ? null : specialty);
         var validation = new TrainerProfileValidator().Validate(request);
         if (!validation.IsValid)
         {
@@ -233,7 +239,7 @@
         {
             _bannedWords = TrainerContentRules.ProhibitedWords(ex.ErrorCode, ex.Message);
             if (_bannedWords.Count > 0)
-                _error = "Giới thiệu có từ ngữ không được phép. Sửa các từ được tô đỏ rồi lưu lại.";
+                _error = "Giới thiệu hoặc chuyên môn có từ ngữ không được phép. Sửa các từ được tô đỏ rồi lưu lại.";
             else
             {
                 var avatarErrors = ex.Errors.Where(error => IsAvatarField(error.Key))

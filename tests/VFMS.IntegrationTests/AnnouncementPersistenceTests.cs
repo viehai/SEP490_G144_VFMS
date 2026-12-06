@@ -14,6 +14,43 @@ namespace VFMS.IntegrationTests;
 /// <summary>UC 6.2 / 6.3 with GBR-22 and GBR-23 against the real EF model.</summary>
 public sealed class AnnouncementPersistenceTests : IAsyncLifetime
 {
+    [Fact]
+    public async Task ScheduledPostAppearsAtPublicationTimeWithoutWaitingForTheWorker()
+    {
+        await using var db = new SqliteTestContext(_options);
+        var service = Service(db);
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var request = System.Text.Json.JsonSerializer.Deserialize<AnnouncementRequest>(
+            System.Text.Json.JsonSerializer.Serialize(new {
+                Title = "Scheduled", Content = "Later", Category = 0, TargetAudience = 0,
+                PublishAt = now.AddDays(2), ExpiresAt = now.AddDays(62), ImageUrl = (string?)null
+            }))!;
+        var created = await service.CreateAsync(request, "manager", null);
+        Assert.True(created.IsSuccess, created.ErrorMessage);
+        Assert.Equal("Scheduled", created.Data!.Status);
+        var audiences = new HashSet<AnnouncementAudience> { AnnouncementAudience.Everyone };
+        Assert.Empty((await service.GetFeedAsync(audiences)).Data!.Items);
+        Assert.Equal(404, (await service.GetPublicAsync(created.Data.Id, audiences)).StatusCode);
+
+        _clock.Advance(TimeSpan.FromDays(2));
+        Assert.Equal("Published", (await service.GetPublicAsync(created.Data.Id, audiences)).Data!.Status);
+        Assert.Single((await service.GetFeedAsync(audiences)).Data!.Items);
+    }
+
+    [Fact]
+    public async Task ExpiryBeforeScheduledPublicationIsRejected()
+    {
+        await using var db = new SqliteTestContext(_options);
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var request = System.Text.Json.JsonSerializer.Deserialize<AnnouncementRequest>(
+            System.Text.Json.JsonSerializer.Serialize(new {
+                Title = "Scheduled", Content = "Later", Category = 0, TargetAudience = 0,
+                PublishAt = now.AddDays(2), ExpiresAt = now.AddDays(1), ImageUrl = (string?)null
+            }))!;
+        Assert.Equal("ANNOUNCEMENT_EXPIRY_INVALID", (await Service(db).CreateAsync(request, "manager", null)).ErrorCode);
+        Assert.Empty(await db.GymAnnouncements.ToListAsync());
+    }
+
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly SettableClock _clock = new(new DateTimeOffset(2026, 11, 29, 3, 0, 0, TimeSpan.Zero));
     private DbContextOptions<VfmsDbContext> _options = null!;
@@ -50,6 +87,40 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
         AnnouncementAudienceDto audience = AnnouncementAudienceDto.Everyone) =>
         new(title, "Phòng tập nghỉ ngày 2/9.", AnnouncementCategoryDto.Holiday, audience,
             _clock.GetUtcNow().UtcDateTime.AddDays(days), null);
+
+    [Fact]
+    public async Task ScheduledPostCanBeRescheduledPublishedImmediatelyOrArchived()
+    {
+        await using var db = new SqliteTestContext(_options);
+        var service = Service(db);
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var request = Request() with { PublishAt = now.AddDays(2) };
+        var created = (await service.CreateAsync(request, "manager", null)).Data!;
+        var changed = await service.UpdateAsync(created.Id, request with { PublishAt = now.AddDays(3) }, "manager", null);
+        Assert.Equal("Scheduled", changed.Data!.Status);
+        Assert.Equal(now.AddDays(3), changed.Data.PublishedAt);
+        var live = await service.UpdateAsync(created.Id, request with { PublishAt = null }, "manager", null);
+        Assert.Equal("Published", live.Data!.Status);
+        Assert.Equal(now, live.Data.PublishedAt);
+        Assert.Equal("ANNOUNCEMENT_PUBLISH_INVALID", (await service.UpdateAsync(created.Id, request, "manager", null)).ErrorCode);
+
+        var archived = (await service.CreateAsync(request, "manager", null)).Data!;
+        await service.ArchiveAsync(archived.Id, "manager", null);
+        _clock.Advance(TimeSpan.FromDays(3));
+        Assert.Equal("Archived", (await service.GetAsync(archived.Id)).Data!.Status);
+        Assert.Equal(404, (await service.GetPublicAsync(archived.Id, new HashSet<AnnouncementAudience> { AnnouncementAudience.Everyone })).StatusCode);
+    }
+
+    [Fact]
+    public async Task PublicationInThePastOrWithTooLongALifetimeCreatesNoRecord()
+    {
+        await using var db = new SqliteTestContext(_options);
+        var service = Service(db);
+        var now = _clock.GetUtcNow().UtcDateTime;
+        Assert.Equal("ANNOUNCEMENT_PUBLISH_INVALID", (await service.CreateAsync(Request() with { PublishAt = now.AddMinutes(-1) }, "manager", null)).ErrorCode);
+        Assert.Equal("ANNOUNCEMENT_EXPIRY_INVALID", (await service.CreateAsync(Request() with { PublishAt = now.AddDays(1), ExpiresAt = now.AddDays(61).AddSeconds(1) }, "manager", null)).ErrorCode);
+        Assert.Empty(await db.GymAnnouncements.ToListAsync());
+    }
 
     [Fact]
     public async Task ExpiryMustBeInTheFutureAndWithinSixtyDays()   // GBR-22

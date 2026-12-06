@@ -220,7 +220,7 @@ public sealed class MembershipTransactionTests
         public (string Owner, int OrderId, CancellationToken Token) LastDetail { get; private set; }
 
         public Task<(int TotalCount, IReadOnlyList<OwnedMembershipTransaction> Items)> ListAsync(
-            string purchaserId, int page, int pageSize, CancellationToken ct)
+            string purchaserId, int page, int pageSize, CancellationToken ct, MembershipTransactionFilter? filter = null)
         {
             Calls++;
             LastList = (purchaserId, page, pageSize, ct);

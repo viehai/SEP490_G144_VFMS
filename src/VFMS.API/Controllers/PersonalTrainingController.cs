@@ -119,6 +119,11 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
     public Task<IActionResult> TeachingSchedule([FromQuery, BindRequired] DateOnly from, CancellationToken ct) =>
         AsUser(actor => service.TeachingSchedule(actor, from, ct));
 
+    [HttpGet("member-schedule")]
+    [Authorize(Roles = "Customer,Member")]
+    public Task<IActionResult> MemberSchedule([FromQuery, BindRequired] DateOnly from, CancellationToken ct) =>
+        AsUser(actor => service.MemberSchedule(actor, from, ct));
+
     [HttpPost("sessions/{id:int}/proposal")]
     [Authorize(Roles = "PT")]
     public Task<IActionResult> Propose(int id, PTProposalRequest request, CancellationToken ct) =>
