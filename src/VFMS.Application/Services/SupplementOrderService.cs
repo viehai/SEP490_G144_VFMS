@@ -58,6 +58,10 @@ public sealed class SupplementOrderService : ISupplementOrderService
         if (lines.Any(l => l.Quantity > 999))
             return Result<SupplementOrderResponse>.Failure(
                 "Quantity must be between 1 and 999 per product.", "SUPPLEMENT_ORDER_QUANTITY_INVALID");
+        if (await _repository.CountOpenOrdersAsync(customerUserId, cancellationToken) >= SupplementStock.MaxOpenOrdersPerCustomer)
+            return Result<SupplementOrderResponse>.Failure(
+                $"You already have {SupplementStock.MaxOpenOrdersPerCustomer} orders that are not completed. " +
+                "Collect or cancel one before placing another.", "SUPPLEMENT_ORDER_LIMIT", 409);
 
         var products = (await _repository.GetProductsAsync(lines.Select(l => l.ProductId).ToArray(), cancellationToken))
             .ToDictionary(p => p.Id);
@@ -87,6 +91,10 @@ public sealed class SupplementOrderService : ISupplementOrderService
             }).ToList()
         };
         order.TotalAmount = order.Items.Sum(i => i.Quantity * i.UnitPriceAtPurchase);
+        if (request.ExpectedTotal is { } expected && expected != order.TotalAmount)
+            return Result<SupplementOrderResponse>.Failure(
+                $"Prices changed while you were shopping: the cart now costs {order.TotalAmount:N0} VND instead of {expected:N0} VND. " +
+                "Check the cart and place the order again.", "SUPPLEMENT_ORDER_PRICE_CHANGED", 409);
 
         var audit = AuditedWriter.Audit(customerUserId, AuditActionType.Create, Entity, ipAddress,
             newValue: $"Number={order.OrderNumber}; Fulfillment={deliveryType}; Items={order.Items.Count}; Total={order.TotalAmount}");
@@ -139,16 +147,8 @@ public sealed class SupplementOrderService : ISupplementOrderService
         if (order.OrderStatus != SupplementOrderStatus.Pending)
             return InvalidState(order, "This order can no longer be cancelled.");
 
-        order.OrderStatus = SupplementOrderStatus.Cancelled;
-        order.CancelledAt = DateTime.UtcNow;
-        var audit = AuditedWriter.Audit(customerUserId, AuditActionType.Update, Entity, ipAddress,
-            $"Status={SupplementOrderStatus.Pending}", $"Status={order.OrderStatus}");
-        var returned = order.Items.Select(i => (i.SupplementProductId, i.Quantity)).ToArray();
-        await _repository.ExecuteInTransactionAsync(async () =>
-        {
-            await AuditedWriter.SaveChangedAsync(_repository, order, audit, null, cancellationToken);
-            await _repository.ReleaseStockAsync(returned, cancellationToken); // the cancelled items are back on the shelf
-        }, cancellationToken);
+        if (!await CancelOrderAsync(order, null, customerUserId, ipAddress, cancellationToken))
+            return Conflict(order);
         return await Reload(order.Id, 200, cancellationToken);
     }
 
@@ -178,7 +178,12 @@ public sealed class SupplementOrderService : ISupplementOrderService
     public Task<Result<SupplementOrderResponse>> ReadyForPickupAsync(
         int id, string handlerUserId, string? ipAddress, CancellationToken cancellationToken = default) =>
         TransitionAsync(id, SupplementOrderStatus.Processing, SupplementOrderStatus.ReadyForPickup, SupplementDeliveryType.GymPickup,
-            "Your supplement order is ready for pickup", handlerUserId, ipAddress, cancellationToken);
+            "Your supplement order is ready for pickup", handlerUserId, ipAddress, cancellationToken,
+            order =>
+            {
+                order.ReadyForPickupAt = DateTime.UtcNow; // the pickup hold counts from here
+                return string.Empty;
+            });
 
     public Task<Result<SupplementOrderResponse>> OutForDeliveryAsync(
         int id, SupplementOutForDeliveryRequest request, string handlerUserId, string? ipAddress, CancellationToken cancellationToken = default)
@@ -224,7 +229,79 @@ public sealed class SupplementOrderService : ISupplementOrderService
             });
     }
 
-    // ── Helpers ──────────────────────────────────────────────────
+    /// <summary>
+    /// Staff or a Manager cancels an unfinished order with a reason, for example a customer who never collects it
+    /// or a delivery that failed. The stock comes back and the customer is told why.
+    /// </summary>
+    public async Task<Result<SupplementOrderResponse>> StaffCancelAsync(
+        int id, string reason, string handlerUserId, string? ipAddress, CancellationToken cancellationToken = default)
+    {
+        var cleanReason = EquipmentService.Clean(reason);
+        if (cleanReason is null)
+            return Result<SupplementOrderResponse>.Failure("A cancellation reason is required.", "SUPPLEMENT_ORDER_REASON_REQUIRED");
+        var order = await _repository.GetOrderAsync(id, cancellationToken);
+        if (order is null)
+            return NotFound();
+        if (!OngoingStatuses.Contains(order.OrderStatus))
+            return InvalidState(order, "Only orders that are not completed or cancelled can be cancelled.");
+
+        if (!await CancelOrderAsync(order, cleanReason, handlerUserId, ipAddress, cancellationToken))
+            return Conflict(order);
+        return await Reload(order.Id, 200, cancellationToken);
+    }
+
+    /// <summary>
+    /// Cancels Gym Pickup orders that have waited at the counter longer than the gym's pickup hold, so their
+    /// stock goes back on sale. Run by a background worker; returns how many orders were cancelled.
+    /// </summary>
+    public async Task<int> ExpireUncollectedAsync(DateTime nowUtc, CancellationToken cancellationToken = default)
+    {
+        var holdHours = await _repository.GetPickupHoldHoursAsync(cancellationToken);
+        var expired = await _repository.GetUncollectedOrdersAsync(nowUtc.AddHours(-holdHours), cancellationToken);
+        var cancelled = 0;
+        foreach (var order in expired)
+            // An order Staff complete at the counter at this very moment is skipped, not cancelled.
+            if (await CancelOrderAsync(order, $"Quá hạn nhận hàng ({holdHours} giờ kể từ khi đơn sẵn sàng).", null, null, cancellationToken))
+                cancelled++;
+        return cancelled;
+    }
+
+    // ── Helpers ──────────────────────────────────
+
+    /// <summary>
+    /// Cancels the order and returns its items to stock in one transaction. With a reason (Staff, Manager or the
+    /// system), the customer is notified; a customer cancelling their own order gets no notification.
+    /// Returns false, changing nothing, when someone else changed the order first, so stock is never returned twice.
+    /// </summary>
+    private async Task<bool> CancelOrderAsync(
+        SupplementOrder order, string? reason, string? actorUserId, string? ipAddress, CancellationToken cancellationToken)
+    {
+        var before = order.OrderStatus;
+        var cancelled = false;
+        await _repository.ExecuteInTransactionAsync(async () =>
+        {
+            if (!await _repository.LockOrderAsync(order.Id, before, cancellationToken))
+                return;
+            order.OrderStatus = SupplementOrderStatus.Cancelled;
+            order.CancelledAt = DateTime.UtcNow;
+            order.CancellationReason = reason;
+            order.CancelledByUserId = actorUserId;
+            var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, Entity, ipAddress,
+                $"Status={before}", $"Status={order.OrderStatus}" + (reason is null ? "" : $"; Reason={reason}"));
+            var notifications = reason is null || order.CustomerUserId == actorUserId
+                ? null
+                : new[]
+                {
+                    AuditedWriter.Notify(order.CustomerUserId, actorUserId, "Your supplement order was cancelled",
+                        $"{order.OrderNumber} was cancelled: {reason}", Entity, NotificationType.SystemAlert)
+                };
+            var returned = order.Items.Select(i => (i.SupplementProductId, i.Quantity)).ToArray();
+            await AuditedWriter.SaveChangedAsync(_repository, order, audit, notifications, cancellationToken);
+            await _repository.ReleaseStockAsync(returned, cancellationToken); // the cancelled items are back on the shelf
+            cancelled = true;
+        }, cancellationToken);
+        return cancelled;
+    }
 
     private async Task<Result<SupplementOrderResponse>> TransitionAsync(
         int id, SupplementOrderStatus from, SupplementOrderStatus to, SupplementDeliveryType? requiredType,
@@ -245,7 +322,7 @@ public sealed class SupplementOrderService : ISupplementOrderService
         // UC-82 AF3: an order cancelled by the customer (even while being processed) allows no action.
         if (order.OrderStatus == SupplementOrderStatus.Cancelled)
             return Result<SupplementOrderResponse>.Failure(
-                $"Order {order.OrderNumber} was cancelled by the customer. No action is available.", "SUPPLEMENT_ORDER_CANCELLED", 409);
+                $"Order {order.OrderNumber} was cancelled. No action is available.", "SUPPLEMENT_ORDER_CANCELLED", 409);
         if (requiredType is { } type && order.DeliveryType != type)
             return Result<SupplementOrderResponse>.Failure(
                 $"This action is only for {Describe(type)} orders. Order {order.OrderNumber} is {Describe(order.DeliveryType)}.",
@@ -254,6 +331,22 @@ public sealed class SupplementOrderService : ISupplementOrderService
         if (order.OrderStatus != from)
             return InvalidState(order, $"Only {from} orders can be moved to {to}.");
 
+        var saved = false;
+        await _repository.ExecuteInTransactionAsync(async () =>
+        {
+            // Someone else (the customer cancelling, another Staff, the pickup worker) may have changed it meanwhile.
+            if (!await _repository.LockOrderAsync(order.Id, from, cancellationToken))
+                return;
+            await SaveTransitionAsync(order, from, to, customerTitle, handlerUserId, ipAddress, cancellationToken, apply);
+            saved = true;
+        }, cancellationToken);
+        return saved ? await Reload(order.Id, 200, cancellationToken) : Conflict(order);
+    }
+
+    private async Task SaveTransitionAsync(
+        SupplementOrder order, SupplementOrderStatus from, SupplementOrderStatus to, string customerTitle,
+        string handlerUserId, string? ipAddress, CancellationToken cancellationToken, Func<SupplementOrder, string>? apply)
+    {
         var extra = apply?.Invoke(order) ?? string.Empty;
         order.OrderStatus = to;
         var audit = AuditedWriter.Audit(handlerUserId, AuditActionType.Update, Entity, ipAddress,
@@ -276,7 +369,6 @@ public sealed class SupplementOrderService : ISupplementOrderService
                     to == SupplementOrderStatus.Completed ? NotificationType.PaymentConfirmed : NotificationType.SystemAlert)
             };
         await AuditedWriter.SaveChangedAsync(_repository, order, audit, notifications, cancellationToken);
-        return await Reload(order.Id, 200, cancellationToken);
     }
 
     private async Task<Result<PagedResponse<SupplementOrderResponse>>> SearchAsync(
@@ -310,9 +402,21 @@ public sealed class SupplementOrderService : ISupplementOrderService
         var (items, total) = await _repository.SearchOrdersAsync(
             customerUserId, statuses, deliveryType, fromUtc, toUtcExclusive, EquipmentService.Clean(request.Search),
             request.Page, request.PageSize, cancellationToken);
+        var holdHours = items.Any(o => o.OrderStatus == SupplementOrderStatus.ReadyForPickup)
+            ? await _repository.GetPickupHoldHoursAsync(cancellationToken)
+            : Gym.DefaultPickupHoldHours;
         return Result<PagedResponse<SupplementOrderResponse>>.Success(new PagedResponse<SupplementOrderResponse>(
-            request.Page, request.PageSize, total, items.Select(_mapper.Map<SupplementOrderResponse>).ToArray()));
+            request.Page, request.PageSize, total, items.Select(o => ToResponse(o, holdHours)).ToArray()));
     }
+
+    /// <summary>Maps an order and, while it waits at the counter, adds when the pickup hold runs out.</summary>
+    private SupplementOrderResponse ToResponse(SupplementOrder order, int holdHours) =>
+        _mapper.Map<SupplementOrderResponse>(order) with
+        {
+            PickupDeadline = order is { OrderStatus: SupplementOrderStatus.ReadyForPickup, ReadyForPickupAt: { } ready }
+                ? ready.AddHours(holdHours)
+                : null
+        };
 
     private async Task<string> NewOrderNumberAsync(DateTime now, CancellationToken cancellationToken)
     {
@@ -331,14 +435,22 @@ public sealed class SupplementOrderService : ISupplementOrderService
     private async Task<Result<SupplementOrderResponse>> Reload(int id, int statusCode, CancellationToken cancellationToken)
     {
         var order = await _repository.GetOrderAsync(id, cancellationToken);
-        return order is null
-            ? NotFound()
-            : Result<SupplementOrderResponse>.Success(_mapper.Map<SupplementOrderResponse>(order), statusCode);
+        if (order is null)
+            return NotFound();
+        var holdHours = order.OrderStatus == SupplementOrderStatus.ReadyForPickup
+            ? await _repository.GetPickupHoldHoursAsync(cancellationToken)
+            : Gym.DefaultPickupHoldHours;
+        return Result<SupplementOrderResponse>.Success(ToResponse(order, holdHours), statusCode);
     }
 
     private static Result<SupplementOrderResponse> InvalidState(SupplementOrder order, string message) =>
         Result<SupplementOrderResponse>.Failure(
             $"{message} Current status: {order.OrderStatus}.", "SUPPLEMENT_ORDER_INVALID_STATE", 409);
+
+    private static Result<SupplementOrderResponse> Conflict(SupplementOrder order) =>
+        Result<SupplementOrderResponse>.Failure(
+            $"Order {order.OrderNumber} was just changed by someone else. Reload the order and try again.",
+            "SUPPLEMENT_ORDER_CONFLICT", 409);
 
     private static Result<SupplementOrderResponse> NotFound() =>
         Result<SupplementOrderResponse>.Failure("Supplement order was not found.", "SUPPLEMENT_ORDER_NOT_FOUND", 404);

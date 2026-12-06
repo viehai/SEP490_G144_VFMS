@@ -157,19 +157,26 @@ public sealed class EquipmentService : IEquipmentService
     public async Task<Result<EquipmentResponse>> CreateEquipmentAsync(
         EquipmentRequest request, string actorUserId, string? ipAddress, CancellationToken cancellationToken = default)
     {
-        var (error, code) = await ResolveCodeAsync(request, null, cancellationToken);
-        if (error is not null)
-            return error;
-
         var gymId = await _repository.GetDefaultGymIdAsync(cancellationToken);
         if (gymId is null)
             return Result<EquipmentResponse>.Failure("No gym configured in the system.", "EQUIPMENT_NO_GYM", 500);
 
         var equipment = new Equipment { GymId = gymId.Value, EquipmentStatus = EquipmentStatus.Operational };
-        Apply(equipment, request, code);
-        var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Create, EquipmentEntity, ipAddress,
-            newValue: $"Name={equipment.EquipmentName}; Code={equipment.EquipmentCode}; Status={equipment.EquipmentStatus}");
-        await AuditedWriter.SaveNewAsync(_repository, equipment, audit, null, cancellationToken);
+        Result<EquipmentResponse>? error = null;
+        await _repository.ExecuteInTransactionAsync(async () =>
+        {
+            // One code is handed out at a time, so two Managers adding equipment at once never get the same code.
+            await _repository.LockEquipmentCodesAsync(cancellationToken);
+            (error, var code) = await ResolveCodeAsync(request, null, cancellationToken);
+            if (error is not null)
+                return;
+            Apply(equipment, request, code);
+            var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Create, EquipmentEntity, ipAddress,
+                newValue: $"Name={equipment.EquipmentName}; Code={equipment.EquipmentCode}; Status={equipment.EquipmentStatus}");
+            await AuditedWriter.SaveNewAsync(_repository, equipment, audit, null, cancellationToken);
+        }, cancellationToken);
+        if (error is not null)
+            return error;
 
         var saved = await _repository.GetEquipmentAsync(equipment.Id, cancellationToken) ?? equipment;
         return Result<EquipmentResponse>.Success(_mapper.Map<EquipmentResponse>(saved), 201);
@@ -182,14 +189,20 @@ public sealed class EquipmentService : IEquipmentService
         if (equipment is null)
             return EquipmentNotFound();
 
-        var (error, code) = await ResolveCodeAsync(request, equipment, cancellationToken);
+        Result<EquipmentResponse>? error = null;
+        await _repository.ExecuteInTransactionAsync(async () =>
+        {
+            await _repository.LockEquipmentCodesAsync(cancellationToken); // a changed code is checked and saved in one step
+            (error, var code) = await ResolveCodeAsync(request, equipment, cancellationToken);
+            if (error is not null)
+                return;
+            var before = Describe(equipment);
+            Apply(equipment, request, code);
+            var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, EquipmentEntity, ipAddress, before, Describe(equipment));
+            await AuditedWriter.SaveChangedAsync(_repository, equipment, audit, null, cancellationToken);
+        }, cancellationToken);
         if (error is not null)
             return error;
-
-        var before = Describe(equipment);
-        Apply(equipment, request, code);
-        var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, EquipmentEntity, ipAddress, before, Describe(equipment));
-        await AuditedWriter.SaveChangedAsync(_repository, equipment, audit, null, cancellationToken);
 
         var saved = await _repository.GetEquipmentAsync(id, cancellationToken) ?? equipment;
         return Result<EquipmentResponse>.Success(_mapper.Map<EquipmentResponse>(saved));
@@ -216,6 +229,12 @@ public sealed class EquipmentService : IEquipmentService
             return Result<EquipmentResponse>.Failure(
                 "This equipment has an open issue. Resolve it in Handle Equipment Issues or Manage Equipment Repairs.",
                 "EQUIPMENT_HAS_OPEN_ISSUE", 409);
+        // Retiring here would leave its open issue behind on a machine that is gone. Retire it from the issue in
+        // Manage Equipment Repairs (UC-73), which closes the issue at the same time.
+        if (status == EquipmentStatus.Retired && await _repository.HasOpenIssueAsync(id, null, cancellationToken))
+            return Result<EquipmentResponse>.Failure(
+                "This equipment has an open issue. Retire it from that issue in Manage Equipment Repairs, which also closes the issue.",
+                "EQUIPMENT_RETIRE_HAS_OPEN_ISSUE", 409);
 
         var audit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, EquipmentEntity, ipAddress,
             $"Status={equipment.EquipmentStatus}", $"Status={status}; Note={Clean(request.Note)}");

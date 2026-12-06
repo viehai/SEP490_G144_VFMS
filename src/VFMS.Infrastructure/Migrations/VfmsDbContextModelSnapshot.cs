@@ -700,7 +700,8 @@ namespace VFMS.Infrastructure.Migrations
                         .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("EquipmentCode")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<string>("EquipmentDescriptionUrl")
                         .HasColumnType("nvarchar(max)");
@@ -744,6 +745,10 @@ namespace VFMS.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CatalogCategoryId");
+
+                    b.HasIndex("EquipmentCode")
+                        .IsUnique()
+                        .HasFilter("[EquipmentCode] IS NOT NULL");
 
                     b.HasIndex("GymId");
 
@@ -1075,6 +1080,9 @@ namespace VFMS.Infrastructure.Migrations
 
                     b.Property<string>("PhoneNumber")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("PickupHoldHours")
+                        .HasColumnType("int");
 
                     b.Property<int>("RenewalAdvanceDays")
                         .HasColumnType("int");
@@ -2846,8 +2854,16 @@ namespace VFMS.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<DateTime?>("CancelledAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("CancelledByUserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("datetime2");
@@ -2882,6 +2898,9 @@ namespace VFMS.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("ReadyForPickupAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("RecipientName")
                         .HasColumnType("nvarchar(max)");

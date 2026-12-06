@@ -143,8 +143,12 @@ public sealed class EquipmentRepository : AuditedRepositoryBase, IEquipmentRepos
             .Max();
     }
 
+    public Task LockEquipmentCodesAsync(CancellationToken cancellationToken = default) =>
+        AppLockAsync("vfms-equipment-codes", "Another equipment code is being saved. Please try again.", cancellationToken);
+
+    // Hidden (soft-deleted) equipment keeps its code, so it counts here too, like in GetMaxCodeNumberAsync.
     public Task<bool> EquipmentCodeExistsAsync(string code, int? excludingId, CancellationToken cancellationToken = default) =>
-        Context.Equipments.AnyAsync(
+        Context.Equipments.IgnoreQueryFilters().AnyAsync(
             e => e.EquipmentCode != null && e.EquipmentCode.ToLower() == code.ToLower() &&
                  (excludingId == null || e.Id != excludingId), cancellationToken);
 
@@ -157,6 +161,25 @@ public sealed class EquipmentRepository : AuditedRepositoryBase, IEquipmentRepos
         Context.EquipmentIssueReports.AnyAsync(
             i => i.EquipmentId == equipmentId && OpenStatuses.Contains(i.IssueStatus) &&
                  (excludingIssueId == null || i.Id != excludingIssueId), cancellationToken);
+
+    public Task<int> CountOpenIssuesReportedByAsync(string reporterUserId, CancellationToken cancellationToken = default) =>
+        Context.EquipmentIssueReports.CountAsync(
+            i => i.ReportedByUserId == reporterUserId && OpenStatuses.Contains(i.IssueStatus), cancellationToken);
+
+    public async Task<IReadOnlyList<EquipmentIssueReport>> GetOpenIssuesAsync(
+        int equipmentId, int excludingIssueId, CancellationToken cancellationToken = default) =>
+        await Context.EquipmentIssueReports
+            .Where(i => i.EquipmentId == equipmentId && i.Id != excludingIssueId && OpenStatuses.Contains(i.IssueStatus))
+            .ToListAsync(cancellationToken);
+
+    // The UPDATE takes the row lock until the transaction ends; a second caller waits, then finds the new status.
+    public async Task<bool> LockIssueAsync(int issueId, EquipmentIssueStatus expected, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return await Context.EquipmentIssueReports
+            .Where(i => i.Id == issueId && i.IssueStatus == expected)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.UpdatedAt, now), cancellationToken) > 0;
+    }
 
     public async Task<(IReadOnlyList<EquipmentIssueReport> Items, int TotalCount)> SearchIssuesAsync(
         EquipmentIssueQuery filter, CancellationToken cancellationToken = default)

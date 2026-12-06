@@ -37,7 +37,8 @@ public sealed class EquipmentIssuesController : ControllerBase
     {
         if (User.GetUserId() is not { } userId)
             return Unauthorized();
-        return this.ToActionResult(await _service.ReportAsync(request, userId, ClientIp, cancellationToken));
+        return this.ToActionResult(await _service.ReportAsync(request, userId, ClientIp, cancellationToken,
+            reporterIsStaff: User.IsInRole("Staff")));
     }
 
     [HttpGet("mine")]

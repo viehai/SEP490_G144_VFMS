@@ -35,8 +35,16 @@ public sealed class EquipmentIssueService : IEquipmentIssueService
     // ── Report (UC-71) ───────────────────────────────────────────
 
     public async Task<Result<EquipmentIssueResponse>> ReportAsync(
-        ReportEquipmentIssueRequest request, string reporterUserId, string? ipAddress, CancellationToken cancellationToken = default)
+        ReportEquipmentIssueRequest request, string reporterUserId, string? ipAddress, CancellationToken cancellationToken = default,
+        bool reporterIsStaff = false)
     {
+        // Anti-spam: one Member cannot keep more than a few machines reported at once (each Safety report takes a
+        // working machine out of use). Staff check the floor every day and are not limited.
+        if (!reporterIsStaff &&
+            await _repository.CountOpenIssuesReportedByAsync(reporterUserId, cancellationToken) >= EquipmentIssueRules.MaxOpenReportsPerMember)
+            return Result<EquipmentIssueResponse>.Failure(
+                $"You already have {EquipmentIssueRules.MaxOpenReportsPerMember} reports that Staff are still handling. " +
+                "Please wait until one is resolved before reporting again.", "EQUIPMENT_ISSUE_LIMIT", 409);
         if (!EquipmentService.TryParse(request.IncidentType, out IncidentType incidentType))
             return Result<EquipmentIssueResponse>.Failure("Incident type is invalid.", "EQUIPMENT_ISSUE_INVALID_TYPE");
 
@@ -169,7 +177,24 @@ public sealed class EquipmentIssueService : IEquipmentIssueService
             issue.ResolvedAt = DateTime.UtcNow;
             issue.ResolutionNote = "Thanh lý: " + note.Trim();
             issue.Equipment.EquipmentStatus = EquipmentStatus.Retired;
-            return await Done(NotifyReporter(issue, managerUserId, "Reported equipment retired", note));
+            var notifications = NotifyReporter(issue, managerUserId, "Reported equipment retired", note).ToList();
+            // The machine is gone, so its other open reports are closed with it instead of being left behind.
+            foreach (var other in await _repository.GetOpenIssuesAsync(issue.EquipmentId, issue.Id, cancellationToken))
+            {
+                var otherBefore = other.IssueStatus;
+                other.IssueStatus = EquipmentIssueStatus.Resolved;
+                other.HandledByUserId = managerUserId;
+                other.ResolvedAt = issue.ResolvedAt;
+                other.ResolutionNote = $"Đóng theo thanh lý (báo cáo #{issue.Id}): {note.Trim()}";
+                var otherAudit = AuditedWriter.Audit(managerUserId, AuditActionType.Update, IssueEntity, ipAddress,
+                    $"Status={otherBefore}", $"Status={other.IssueStatus}; RetiredWithIssueId={issue.Id}");
+                otherAudit.EntityId = other.Id;
+                _repository.Add(otherAudit);
+                if (other.ReportedByUserId != managerUserId)
+                    notifications.Add(AuditedWriter.Notify(other.ReportedByUserId, managerUserId, "Reported equipment retired",
+                        $"{issue.Equipment.EquipmentName}: {note.Trim()}", IssueEntity));
+            }
+            return await Done(notifications);
         });
 
     // ── Plumbing ─────────────────────────────────────────────────
@@ -185,25 +210,46 @@ public sealed class EquipmentIssueService : IEquipmentIssueService
         if (issue is null)
             return NotFound();
 
+        var statusBefore = issue.IssueStatus;
         var issueBefore = $"Status={issue.IssueStatus}; HandledBy={issue.HandledByUserId}";
         var equipmentBefore = issue.Equipment.EquipmentStatus;
 
-        var outcome = await change(issue);
-        if (outcome.Error is not null)
-            return outcome.Error;
-
-        if (issue.Equipment.EquipmentStatus != equipmentBefore)
+        Result<EquipmentIssueResponse>? error = null;
+        try
         {
-            var equipmentAudit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, EquipmentEntity, ipAddress,
-                $"Status={equipmentBefore}", $"Status={issue.Equipment.EquipmentStatus}; IssueId={issue.Id}");
-            equipmentAudit.EntityId = issue.EquipmentId;
-            _repository.Add(equipmentAudit);
+            await _repository.ExecuteInTransactionAsync(async () =>
+            {
+                // Another Staff or the Manager may have handled the issue meanwhile.
+                if (!await _repository.LockIssueAsync(issue.Id, statusBefore, cancellationToken))
+                {
+                    error = Result<EquipmentIssueResponse>.Failure(
+                        "This issue was just updated by someone else. Reload it and try again.", "EQUIPMENT_ISSUE_CONFLICT", 409);
+                    return;
+                }
+                var outcome = await change(issue);
+                if (outcome.Error is not null)
+                {
+                    error = outcome.Error;
+                    throw new RollbackException(); // undo the row lock's touch; nothing was changed
+                }
+
+                if (issue.Equipment.EquipmentStatus != equipmentBefore)
+                {
+                    var equipmentAudit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, EquipmentEntity, ipAddress,
+                        $"Status={equipmentBefore}", $"Status={issue.Equipment.EquipmentStatus}; IssueId={issue.Id}");
+                    equipmentAudit.EntityId = issue.EquipmentId;
+                    _repository.Add(equipmentAudit);
+                }
+                var issueAudit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, IssueEntity, ipAddress, issueBefore,
+                    $"Status={issue.IssueStatus}; HandledBy={issue.HandledByUserId}; Note={issue.ResolutionNote}");
+                await AuditedWriter.SaveChangedAsync(_repository, issue, issueAudit, outcome.Notifications, cancellationToken);
+            }, cancellationToken);
         }
-        var issueAudit = AuditedWriter.Audit(actorUserId, AuditActionType.Update, IssueEntity, ipAddress, issueBefore,
-            $"Status={issue.IssueStatus}; HandledBy={issue.HandledByUserId}; Note={issue.ResolutionNote}");
-        await AuditedWriter.SaveChangedAsync(_repository, issue, issueAudit, outcome.Notifications, cancellationToken);
-        return await Reload(issue.Id, 200, cancellationToken);
+        catch (RollbackException) { }
+        return error ?? await Reload(issue.Id, 200, cancellationToken);
     }
+
+    private sealed class RollbackException : Exception;
 
     private static Task<Outcome> Done(IReadOnlyCollection<Notification>? notifications = null) =>
         Task.FromResult(new Outcome(null, notifications ?? []));
@@ -232,7 +278,9 @@ public sealed class EquipmentIssueService : IEquipmentIssueService
     /// <summary>Operational again, unless another open issue still keeps it out of use.</summary>
     private async Task BackInUseAsync(EquipmentIssueReport issue, CancellationToken cancellationToken)
     {
-        if (issue.Equipment.EquipmentStatus is EquipmentStatus.Damaged or EquipmentStatus.UnderMaintenance
+        // Only a machine taken out of use by the issue flow (Damaged) comes back. A machine the Manager put
+        // UnderMaintenance stays there until the Manager finishes the maintenance and changes it.
+        if (issue.Equipment.EquipmentStatus == EquipmentStatus.Damaged
             && !await _repository.HasOpenIssueAsync(issue.EquipmentId, issue.Id, cancellationToken))
             issue.Equipment.EquipmentStatus = EquipmentStatus.Operational;
     }

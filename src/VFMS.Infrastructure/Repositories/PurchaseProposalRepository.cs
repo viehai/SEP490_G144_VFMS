@@ -48,6 +48,15 @@ public sealed class PurchaseProposalRepository : AuditedRepositoryBase, IPurchas
     public Task<PurchaseProposal?> GetAsync(int id, CancellationToken cancellationToken = default) =>
         WithDetails(Context.PurchaseProposals).AsSplitQuery().FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
 
+    // The UPDATE takes the row lock until the transaction ends; a second caller waits, then finds the new status.
+    public async Task<bool> LockAsync(int proposalId, PurchaseProposalStatus expected, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return await Context.PurchaseProposals
+            .Where(p => p.Id == proposalId && p.ProposalStatus == expected)
+            .ExecuteUpdateAsync(set => set.SetProperty(p => p.UpdatedAt, now), cancellationToken) > 0;
+    }
+
     public Task<bool> ProposalNumberExistsAsync(string proposalNumber, CancellationToken cancellationToken = default) =>
         Context.PurchaseProposals.IgnoreQueryFilters().AnyAsync(p => p.ProposalNumber == proposalNumber, cancellationToken);
 

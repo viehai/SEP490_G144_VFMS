@@ -28,6 +28,12 @@ public static class SupplementStock
     public const int LowStockThreshold = 5;
     public const int MaxQuantity = 100_000;
 
+    /// <summary>
+    /// A customer can have at most this many orders that are not completed or cancelled, so one account cannot
+    /// hold the shelf with orders it never collects.
+    /// </summary>
+    public const int MaxOpenOrdersPerCustomer = 3;
+
     /// <summary>Add Quantity units (a delivery arrived); starts tracking at 0 when stock was not tracked.</summary>
     public const string Add = "Add";
     /// <summary>Set the stock to exactly Quantity (after a stock count).</summary>
@@ -95,7 +101,10 @@ public sealed record PlaceSupplementOrderRequest(
     string FulfillmentType,
     string? RecipientName = null,
     string? DeliveryAddress = null,
-    string? DeliveryNote = null
+    string? DeliveryNote = null,
+    // The total the customer saw in the cart. When set and a price changed meanwhile, the order is refused so the
+    // customer is never charged a price they did not see.
+    decimal? ExpectedTotal = null
 );
 
 /// <summary>
@@ -113,6 +122,9 @@ public sealed record SupplementOrderListRequest(
 );
 
 public sealed record SupplementOutForDeliveryRequest(string CourierName, string TrackingCode);
+
+/// <summary>Staff or a Manager cancels an order that is not finished, for example when the customer never collects it.</summary>
+public sealed record SupplementOrderCancelRequest(string Reason);
 
 public sealed record SupplementOrderItemResponse(
     int Id,
@@ -147,5 +159,8 @@ public sealed record SupplementOrderResponse(
     string? CustomerName,
     bool CanCancel,
     IReadOnlyCollection<SupplementOrderItemResponse> Items,
-    SupplementOrderDeliveryResponse? Delivery
+    SupplementOrderDeliveryResponse? Delivery,
+    string? CancellationReason = null,
+    DateTime? ReadyForPickupAt = null,
+    DateTime? PickupDeadline = null // ReadyForPickup only: when VFMS cancels it if nobody collects it
 );

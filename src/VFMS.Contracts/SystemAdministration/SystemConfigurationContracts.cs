@@ -19,7 +19,8 @@ public sealed record GymSettingsRequest(
     [property: JsonConverter(typeof(FlexibleTimeOnlyConverter))] TimeOnly? CloseTime,
     bool IsAcceptingMembers,
     int? RenewalAdvanceDays = null,
-    int? RenewalGraceDays = null
+    int? RenewalGraceDays = null,
+    int? PickupHoldHours = null
 );
 
 public sealed record GymSettingsResponse(
@@ -33,7 +34,8 @@ public sealed record GymSettingsResponse(
     bool IsAcceptingMembers,
     DateTime UpdatedAt,
     int RenewalAdvanceDays,
-    int RenewalGraceDays
+    int RenewalGraceDays,
+    int PickupHoldHours = 48
 );
 
 // ── Business Reports (UC-86) ─────────────────────────────────────
