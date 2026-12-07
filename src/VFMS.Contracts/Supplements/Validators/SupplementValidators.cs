@@ -174,6 +174,16 @@ public sealed class SupplementOrderListRequestValidator : AbstractValidator<Supp
     }
 }
 
+public sealed class SupplementOrderCancelRequestValidator : AbstractValidator<SupplementOrderCancelRequest>
+{
+    public SupplementOrderCancelRequestValidator()
+    {
+        RuleFor(x => x.Reason)
+            .Must(SupplementRules.HasText).WithMessage("The Reason field is required.")
+            .MaximumLength(500);
+    }
+}
+
 public sealed class SupplementOutForDeliveryRequestValidator : AbstractValidator<SupplementOutForDeliveryRequest>
 {
     public SupplementOutForDeliveryRequestValidator()

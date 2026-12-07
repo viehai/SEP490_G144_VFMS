@@ -17,7 +17,11 @@
         <button type="button" class="@Ui.PrimaryButton" @onclick="StartCreate">+ Thêm thiết bị</button>
     </PageHeader>
 
-    <Alerts Notice="@_notice" Error="@_error" />
+    <PopupAlerts Notice="@_notice" Error="@_error" />
+    <ConfirmDialog Open="_deleteCategory is not null" Title="@($"Xóa danh mục {_deleteCategory?.Name}?")"
+                   Message="Chỉ xóa được danh mục chưa có thiết bị nào. Việc xóa không thể hoàn tác."
+                   ConfirmText="Xóa danh mục" Busy="_working"
+                   OnConfirm="() => DeleteCategoryAsync(_deleteCategory!)" OnCancel="() => _deleteCategory = null" />
 
     @if (_formOpen)
     {
@@ -89,7 +93,7 @@
     {
         <section class="@Ui.Card" aria-labelledby="status-form-title">
             <h2 id="status-form-title" class="text-base font-bold text-vfms-text">Đổi trạng thái: @target.Name</h2>
-            <form class="mt-4" @onsubmit="ChangeStatusAsync" @onsubmit:preventDefault>
+            <form class="mt-4" @onsubmit="RequestStatusChange" @onsubmit:preventDefault>
                 <fieldset disabled="@_working" class="flex flex-wrap items-end gap-3">
                     <label class="@Ui.Label" for="status-new">Trạng thái mới <span class="text-vfms-primary" aria-hidden="true">*</span>
                         <select aria-required="true" id="status-new" class="@Ui.Field" @bind="_newStatus">
@@ -111,6 +115,10 @@
             {
                 <p class="mt-3 text-xs text-red-700">Thiết bị đã thanh lý sẽ không thể đổi trạng thái lại.</p>
             }
+            <ConfirmDialog Open="_confirmRetire" Title="@($"Thanh lý {target.Name}?")"
+                           Message="Thiết bị sẽ chuyển sang &quot;Đã thanh lý&quot;, không thể đổi trạng thái lại và không ai báo hỏng được nữa."
+                           ConfirmText="Xác nhận thanh lý" Busy="_working"
+                           OnConfirm="ChangeStatusAsync" OnCancel="() => _confirmRetire = false" />
         </section>
     }
 
@@ -239,7 +247,7 @@
                             <button type="button" class="@Ui.Button" disabled="@Busy" aria-label="Sửa danh mục @category.Name" @onclick="() => StartCategoryEdit(category)">Sửa</button>
                             <button type="button" class="@Ui.DangerButton" disabled="@(Busy || category.EquipmentCount > 0)"
                                     title="@(category.EquipmentCount > 0 ? "Danh mục đang có thiết bị" : null)" aria-label="Xóa danh mục @category.Name"
-                                    @onclick="() => DeleteCategoryAsync(category)">Xóa</button>
+                                    @onclick="() => _deleteCategory = category">Xóa</button>
                         </div>
                     </li>
                 }
@@ -432,8 +440,25 @@
         await LoadAsync(_page?.Page ?? 1);
     }, errors => _validation?.ShowErrors(errors));
 
+    private bool _confirmRetire;
+    private EquipmentCategoryResponse? _deleteCategory;
+
+    /// <summary>Retiring cannot be undone, so it asks for confirmation in a pop-up first.</summary>
+    private Task RequestStatusChange()
+    {
+        if (_newStatus != "Retired") return ChangeStatusAsync();
+        if (string.IsNullOrWhiteSpace(_statusNote))
+        {
+            _error = "Cần nhập lý do khi thanh lý thiết bị.";
+            return Task.CompletedTask;
+        }
+        _confirmRetire = true;
+        return Task.CompletedTask;
+    }
+
     private Task ChangeStatusAsync() => RunAsync(async () =>
     {
+        _confirmRetire = false;
         if (_statusTarget is not { } target) return;
         if (_newStatus == "Retired" && string.IsNullOrWhiteSpace(_statusNote))
         {
@@ -459,6 +484,7 @@
 
     private Task DeleteCategoryAsync(EquipmentCategoryResponse category) => RunAsync(async () =>
     {
+        _deleteCategory = null;
         await Api.DeleteCategoryAsync(category.Id, _lifetime.Token);
         _notice = $"Đã xóa danh mục \"{category.Name}\".";
         if (_editingCategoryId == category.Id) CancelCategoryEdit();

@@ -83,6 +83,15 @@ public sealed record EquipmentIssueSummaryResponse(
 
 // ── Issues (UC-71, UC-72, UC-73) ───────────────────────────────
 
+public static class EquipmentIssueRules
+{
+    /// <summary>
+    /// A Member can have at most this many reports that are still open (InProgress or Escalated). It stops one
+    /// account from taking every machine out of use with Safety reports. Staff are not limited.
+    /// </summary>
+    public const int MaxOpenReportsPerMember = 3;
+}
+
 /// <summary>
 /// Incident type: Malfunction, Damage, Safety, Other. Set <see cref="ConfirmDuplicate"/> to report even
 /// when the equipment already has an open issue.

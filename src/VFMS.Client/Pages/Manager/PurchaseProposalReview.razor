@@ -14,7 +14,7 @@
     <PageHeader Overline="VFMS / PROCUREMENT" Title="Duyệt đề xuất mua sắm"
                 Description="Xem đề xuất của nhân viên, duyệt, từ chối hoặc yêu cầu sửa; khi đã mua xong, nhập giá thực tế để hoàn tất." />
 
-    <Alerts Notice="@_notice" Error="@_error" />
+    <PopupAlerts Notice="@_notice" Error="@_error" />
 
     @if (_selected is { } selected)
     {
@@ -189,7 +189,15 @@
             _selected = null;
             await LoadAsync(_page?.Page ?? 1);
         }
-        catch (AuthApiException error) { _error = error.Message; }
+        catch (AuthApiException error)
+        {
+            _error = error.Message;
+            if (error.ErrorCode?.EndsWith("_CONFLICT") == true)
+            {
+                _selected = null; // someone else handled it first: show the list as it is now
+                await LoadAsync(_page?.Page ?? 1);
+            }
+        }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _working = false; }
     }
@@ -231,7 +239,15 @@
             _note = "";
             await LoadAsync(_page?.Page ?? 1);
         }
-        catch (AuthApiException error) { _error = error.Message; }
+        catch (AuthApiException error)
+        {
+            _error = error.Message;
+            if (error.ErrorCode?.EndsWith("_CONFLICT") == true)
+            {
+                _selected = null; // someone else handled it first: show the list as it is now
+                await LoadAsync(_page?.Page ?? 1);
+            }
+        }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _working = false; }
     }

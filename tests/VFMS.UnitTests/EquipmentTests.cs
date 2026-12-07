@@ -117,6 +117,21 @@ public sealed class EquipmentTests
     }
 
     [Fact]
+    public async Task CodeIsChosenOnlyAfterTakingTheCodeLock()
+    {
+        var repo = new Repo();
+        var cat = repo.SeedCategory("Treadmills", "TM");
+        var service = new EquipmentService(repo, Mapper());
+
+        var created = await service.CreateEquipmentAsync(new EquipmentRequest("Treadmill", cat.Id), Manager, null);
+        await service.UpdateEquipmentAsync(created.Data!.Id, new EquipmentRequest("Treadmill", cat.Id, Code: "TM-0009"), Manager, null);
+
+        // The lock is taken before the next code is worked out, so two Managers saving at once never share a code.
+        Assert.Equal(["lock", "max", "lock", "exists"], repo.CodeSteps);
+        Assert.Equal("TM-0001", created.Data.Code);
+    }
+
+    [Fact]
     public async Task BlankCodeIsGeneratedFromTheCategoryPrefix()
     {
         var repo = new Repo();
@@ -211,6 +226,73 @@ public sealed class EquipmentTests
     }
 
     [Fact]
+    public async Task CannotRetireFromTheEquipmentPageWhileAnIssueIsOpen()
+    {
+        var repo = new Repo();
+        var eq = repo.SeedEquipment(EquipmentStatus.Damaged);
+        var issue = repo.SeedIssue(eq, EquipmentIssueStatus.Escalated);
+        var service = new EquipmentService(repo, Mapper());
+
+        var blocked = await service.ChangeStatusAsync(eq.Id, new EquipmentStatusRequest("Retired", "Too old"), Manager, null);
+        Assert.Equal("EQUIPMENT_RETIRE_HAS_OPEN_ISSUE", blocked.ErrorCode);
+        Assert.Equal(EquipmentStatus.Damaged, eq.EquipmentStatus);
+
+        // The repair flow retires it and closes the issue at the same time.
+        Assert.True((await Issues(repo).DisposeAsync(issue.Id, "Too old to repair", Manager, null)).IsSuccess);
+        Assert.Equal(EquipmentStatus.Retired, eq.EquipmentStatus);
+        Assert.Equal(EquipmentIssueStatus.Resolved, issue.IssueStatus);
+    }
+
+    [Fact]
+    public async Task RetiringFromOneIssueClosesTheOtherOpenReportsOfThatMachine()
+    {
+        var repo = new Repo();
+        var eq = repo.SeedEquipment(EquipmentStatus.Damaged);
+        var escalated = repo.SeedIssue(eq, EquipmentIssueStatus.Escalated);
+        var other = repo.SeedIssue(eq, EquipmentIssueStatus.InProgress);
+        var elsewhere = repo.SeedIssue(repo.SeedEquipment(EquipmentStatus.Operational), EquipmentIssueStatus.InProgress);
+
+        Assert.True((await Issues(repo).DisposeAsync(escalated.Id, "Hỏng động cơ", Manager, null)).IsSuccess);
+
+        Assert.Equal(EquipmentStatus.Retired, eq.EquipmentStatus);
+        Assert.Equal(EquipmentIssueStatus.Resolved, other.IssueStatus);
+        Assert.StartsWith("Đóng theo thanh lý", other.ResolutionNote);
+        Assert.Equal(EquipmentIssueStatus.InProgress, elsewhere.IssueStatus); // other machines are untouched
+        Assert.Empty(repo.SafetyConfirmations); // a retired machine is never confirmed safe
+        Assert.Contains(repo.Audits, a => a.EntityId == other.Id && a.NewValue!.Contains($"RetiredWithIssueId={escalated.Id}"));
+    }
+
+    [Fact]
+    public async Task StaffActionLosesToAnIssueHandledMeanwhile()
+    {
+        var repo = new Repo();
+        var eq = repo.SeedEquipment(EquipmentStatus.Damaged);
+        var issue = repo.SeedIssue(eq, EquipmentIssueStatus.InProgress);
+        // Another Staff escalates it between loading and saving.
+        repo.BeforeLock = i => i.IssueStatus = EquipmentIssueStatus.Escalated;
+
+        var resolved = await Issues(repo).ResolveAsync(issue.Id, "Đã siết ốc", Staff, null);
+
+        Assert.Equal("EQUIPMENT_ISSUE_CONFLICT", resolved.ErrorCode);
+        Assert.Equal(EquipmentIssueStatus.Escalated, issue.IssueStatus);
+        Assert.Equal(EquipmentStatus.Damaged, eq.EquipmentStatus);
+        Assert.Empty(repo.SafetyConfirmations);
+    }
+
+    [Fact]
+    public async Task RetiringWithNoOpenIssueStillWorks()
+    {
+        var repo = new Repo();
+        var eq = repo.SeedEquipment(EquipmentStatus.Operational);
+
+        var result = await new EquipmentService(repo, Mapper())
+            .ChangeStatusAsync(eq.Id, new EquipmentStatusRequest("Retired", "Replaced by a new model"), Manager, null);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(EquipmentStatus.Retired, eq.EquipmentStatus);
+    }
+
+    [Fact]
     public async Task CategoryInUseCannotBeDeleted()
     {
         var repo = new Repo();
@@ -258,6 +340,8 @@ public sealed class EquipmentTests
     [InlineData("Safety", EquipmentStatus.Operational, EquipmentStatus.Damaged)]          // taken out of use at once
     [InlineData("Malfunction", EquipmentStatus.Operational, EquipmentStatus.Operational)]
     [InlineData("Safety", EquipmentStatus.UnderMaintenance, EquipmentStatus.UnderMaintenance)] // already out of use
+    [InlineData("Safety", EquipmentStatus.Damaged, EquipmentStatus.Damaged)]                   // already out of use
+    [InlineData("Other", EquipmentStatus.Operational, EquipmentStatus.Operational)]
     public async Task SafetyReportTakesAWorkingMachineOutOfUse(string type, EquipmentStatus before, EquipmentStatus after)
     {
         var repo = new Repo();
@@ -279,6 +363,46 @@ public sealed class EquipmentTests
 
         Assert.True((await service.ResolveAsync(issue.Id, "Tightened, safe", Staff, null)).IsSuccess);
         Assert.Equal(EquipmentStatus.Operational, eq.EquipmentStatus);
+    }
+
+    [Fact]
+    public async Task ClosingAnIssueDoesNotEndTheManagersMaintenance()
+    {
+        var repo = new Repo();
+        var eq = repo.SeedEquipment(EquipmentStatus.UnderMaintenance);
+        var service = Issues(repo);
+        var issue = (await service.ReportAsync(new ReportEquipmentIssueRequest(eq.Id, "Malfunction", "Screen flickers"), Member, null)).Data!;
+
+        Assert.True((await service.ResolveAsync(issue.Id, "Screen cable reseated", Staff, null)).IsSuccess);
+        Assert.Equal(EquipmentStatus.UnderMaintenance, eq.EquipmentStatus); // only the Manager ends the maintenance
+    }
+
+    [Fact]
+    public async Task MemberCanKeepOnlyThreeReportsOpen()
+    {
+        var repo = new Repo();
+        var machines = Enumerable.Range(0, 4).Select(_ => repo.SeedEquipment(EquipmentStatus.Operational)).ToArray();
+        var service = Issues(repo);
+        foreach (var machine in machines.Take(3))
+            Assert.True((await service.ReportAsync(new(machine.Id, "Safety", "Loose bolt"), Member, null)).IsSuccess);
+
+        var fourth = await service.ReportAsync(new(machines[3].Id, "Safety", "Loose bolt"), Member, null);
+
+        Assert.Equal("EQUIPMENT_ISSUE_LIMIT", fourth.ErrorCode);
+        Assert.Equal(409, fourth.StatusCode);
+        Assert.Equal(EquipmentStatus.Operational, machines[3].EquipmentStatus); // the refused report locked nothing
+        Assert.True((await service.ReportAsync(new(machines[3].Id, "Safety", "Loose bolt"), Staff, null, reporterIsStaff: true)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task ResolvedReportsFreeTheMembersLimit()
+    {
+        var repo = new Repo();
+        var eq = repo.SeedEquipment(EquipmentStatus.Operational);
+        for (var i = 0; i < 3; i++) repo.SeedIssue(eq, EquipmentIssueStatus.Resolved);
+        var other = repo.SeedEquipment(EquipmentStatus.Operational);
+
+        Assert.True((await Issues(repo).ReportAsync(new(other.Id, "Damage", "Cracked seat"), Member, null)).IsSuccess);
     }
 
     [Fact]
@@ -305,6 +429,53 @@ public sealed class EquipmentTests
         Assert.Equal("EQUIPMENT_RETIRED", (await service.ReportAsync(new(retired.Id, "Damage", "x"), Member, null)).ErrorCode);
         Assert.Equal("EQUIPMENT_ISSUE_DUPLICATE", (await service.ReportAsync(new(eq.Id, "Damage", "x"), Member, null)).ErrorCode);
         Assert.True((await service.ReportAsync(new(eq.Id, "Damage", "x", ConfirmDuplicate: true), Member, null)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task ReportRejectsAnUnknownIncidentTypeAndMissingEquipment()
+    {
+        var repo = new Repo();
+        var eq = repo.SeedEquipment(EquipmentStatus.Operational);
+        var service = Issues(repo);
+
+        var badType = await service.ReportAsync(new(eq.Id, "Broken", "Loose bolt"), Member, null);
+        var missing = await service.ReportAsync(new(99, "Damage", "Loose bolt"), Member, null);
+
+        Assert.Equal("EQUIPMENT_ISSUE_INVALID_TYPE", badType.ErrorCode);
+        Assert.Equal("EQUIPMENT_NOT_FOUND", missing.ErrorCode);
+        Assert.Equal(404, missing.StatusCode);
+        Assert.Empty(repo.Audits);
+        Assert.Empty(repo.Notifications);
+    }
+
+    [Fact]
+    public async Task ReportSavesTrimmedTextPhotoAndCallerAddress()
+    {
+        var repo = new Repo();
+        var eq = repo.SeedEquipment(EquipmentStatus.Operational);
+
+        var result = await Issues(repo).ReportAsync(
+            new ReportEquipmentIssueRequest(eq.Id, "Damage", "  Loose bolt  ", ImageUrl: "  /api/images/abc  "), Member, "127.0.0.1");
+
+        Assert.Equal(201, result.StatusCode);
+        Assert.Equal("Loose bolt", result.Data!.Description);
+        Assert.Equal("/api/images/abc", result.Data.ImageUrl);
+        var audit = Assert.Single(repo.Audits);
+        Assert.Equal("127.0.0.1", audit.IpAddress);
+        Assert.Equal(Member, audit.ActorUserId);
+    }
+
+    [Fact]
+    public async Task BlankPhotoIsSavedAsNoPhoto()
+    {
+        var repo = new Repo();
+        var eq = repo.SeedEquipment(EquipmentStatus.Operational);
+
+        var result = await Issues(repo).ReportAsync(
+            new ReportEquipmentIssueRequest(eq.Id, "Malfunction", "Belt slips", ImageUrl: "   "), Member, null);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.Data!.ImageUrl);
     }
 
     // ── Staff (UC-72): fix it and close it, or pass it to the Manager ──
@@ -597,11 +768,22 @@ public sealed class EquipmentTests
         public Task<bool> CategoryPrefixExistsAsync(string prefix, int? excludingId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_categories.Any(c => !c.IsDeleted && c.Id != excludingId && c.CodePrefix == prefix));
 
-        public Task<int> GetMaxCodeNumberAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_equipment
+        public List<string> CodeSteps { get; } = [];
+
+        public Task LockEquipmentCodesAsync(CancellationToken cancellationToken = default)
+        {
+            CodeSteps.Add("lock");
+            return Task.CompletedTask;
+        }
+
+        public Task<int> GetMaxCodeNumberAsync(string prefix, CancellationToken cancellationToken = default)
+        {
+            CodeSteps.Add("max");
+            return Task.FromResult(_equipment
                 .Where(e => e.EquipmentCode != null && e.EquipmentCode.StartsWith(prefix + "-"))
                 .Select(e => int.TryParse(e.EquipmentCode![(prefix.Length + 1)..], out var n) ? n : 0)
                 .DefaultIfEmpty(0).Max());
+        }
 
         public Task<bool> CategoryInUseAsync(int id, CancellationToken cancellationToken = default) =>
             Task.FromResult(_equipment.Any(e => e.CatalogCategoryId == id));
@@ -626,11 +808,33 @@ public sealed class EquipmentTests
             return Task.FromResult(e);
         }
 
-        public Task<bool> EquipmentCodeExistsAsync(string code, int? excludingId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_equipment.Any(e => e.Id != excludingId &&
+        public Task<bool> EquipmentCodeExistsAsync(string code, int? excludingId, CancellationToken cancellationToken = default)
+        {
+            CodeSteps.Add("exists");
+            return Task.FromResult(_equipment.Any(e => e.Id != excludingId &&
                 string.Equals(e.EquipmentCode, code, StringComparison.OrdinalIgnoreCase)));
+        }
 
         public Task<int?> GetDefaultGymIdAsync(CancellationToken cancellationToken = default) => Task.FromResult<int?>(1);
+
+        public Task<int> CountOpenIssuesReportedByAsync(string reporterUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_issues.Count(i => i.ReportedByUserId == reporterUserId &&
+                i.IssueStatus is EquipmentIssueStatus.InProgress or EquipmentIssueStatus.Escalated));
+
+        public Task<IReadOnlyList<EquipmentIssueReport>> GetOpenIssuesAsync(
+            int equipmentId, int excludingIssueId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<EquipmentIssueReport>>(_issues.Where(i => i.EquipmentId == equipmentId && i.Id != excludingIssueId &&
+                i.IssueStatus is EquipmentIssueStatus.InProgress or EquipmentIssueStatus.Escalated).ToList());
+
+        /// <summary>Runs just before the lock, to act as another person changing the issue first.</summary>
+        public Action<EquipmentIssueReport>? BeforeLock { get; set; }
+
+        public Task<bool> LockIssueAsync(int issueId, EquipmentIssueStatus expected, CancellationToken cancellationToken = default)
+        {
+            var issue = _issues.First(i => i.Id == issueId);
+            BeforeLock?.Invoke(issue);
+            return Task.FromResult(issue.IssueStatus == expected);
+        }
 
         public Task<bool> HasOpenIssueAsync(int equipmentId, int? excludingIssueId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_issues.Any(i => i.EquipmentId == equipmentId && i.Id != excludingIssueId &&

@@ -7,7 +7,7 @@
 
 @* UC-81/82 Process Supplement Orders, shared by Staff and Manager. *@
 
-<Alerts Notice="@_notice" Error="@_error" />
+<PopupAlerts Notice="@_notice" Error="@_error" />
 
 @if (_selected is { } order)
 {
@@ -57,14 +57,37 @@
                         </form>
                         break;
                     case "ReadyForPickup":
+                        @if (order.PickupDeadline is { } deadline)
+                        {
+                            <p class="text-xs text-vfms-text-secondary">Giữ hàng đến <strong class="text-vfms-text">@OperationsText.Local(deadline)</strong>. Quá hạn mà khách chưa đến lấy, hệ thống tự hủy đơn và trả hàng về kho.</p>
+                        }
                         <button type="button" class="@Ui.PrimaryButton w-full" disabled="@_working" @onclick='() => ActAsync(order, "complete")'>Khách đã nhận và thanh toán</button>
                         break;
                     case "OutForDelivery":
                         <button type="button" class="@Ui.PrimaryButton w-full" disabled="@_working" @onclick='() => ActAsync(order, "complete")'>Đã giao và thu tiền (COD)</button>
                         break;
-                    default:
-                        <p class="text-sm text-vfms-text-secondary">@(order.Status == "Cancelled" ? $"Khách đã hủy đơn{(order.CancelledAt is { } at ? $" lúc {OperationsText.Local(at)}" : "")}." : $"Đơn đã hoàn tất{(order.CompletedAt is { } done ? $" lúc {OperationsText.Local(done)}" : "")}.")</p>
+                    case "Cancelled":
+                        <p class="text-sm text-vfms-text-secondary">Đơn đã hủy@(order.CancelledAt is { } at ? $" lúc {OperationsText.Local(at)}" : "").</p>
+                        <p class="text-sm text-vfms-text-secondary">@(order.CancellationReason is { } why ? $"Lý do: {why}" : "Khách tự hủy khi đơn còn chờ xử lý.")</p>
                         break;
+                    default:
+                        <p class="text-sm text-vfms-text-secondary">Đơn đã hoàn tất@(order.CompletedAt is { } done ? $" lúc {OperationsText.Local(done)}" : "").</p>
+                        break;
+                }
+                @if (order.Status is not ("Completed" or "Cancelled"))
+                {
+                    <div class="border-t border-vfms-border pt-4">
+                        <button type="button" class="@Ui.DangerButton w-full" disabled="@_working" @onclick="() => { _cancelling = true; _cancelError = null; }">Hủy đơn</button>
+                    </div>
+                    <ConfirmDialog Open="_cancelling" Title="@($"Hủy đơn {order.OrderNumber}?")"
+                                   Message="Hàng trong đơn sẽ được trả về kho và khách nhận thông báo kèm lý do. Không thể hoàn tác."
+                                   ConfirmText="Xác nhận hủy đơn" Busy="_working" Error="@_cancelError"
+                                   OnConfirm="() => CancelAsync(order)" OnCancel="() => _cancelling = false">
+                        <label class="@Ui.Label block" for="cancel-reason">Lý do hủy <span class="text-vfms-primary" aria-hidden="true">*</span>
+                            <textarea id="cancel-reason" class="@Ui.Field" rows="3" maxlength="500" @bind="_cancelReason" @bind:event="oninput"
+                                      placeholder="VD: Khách không đến nhận hàng, giao không thành công"></textarea>
+                        </label>
+                    </ConfirmDialog>
                 }
             </div>
         </div>
@@ -211,8 +234,43 @@
     private void Select(SupplementOrderResponse order)
     {
         _selected = order;
-        _courier = _tracking = "";
+        _courier = _tracking = _cancelReason = "";
+        _cancelling = false;
         _notice = _error = null;
+    }
+
+    private bool _cancelling;
+    private string _cancelReason = "";
+    private string? _cancelError;
+
+    /// <summary>Cancels the order with the typed reason; the server returns the stock and notifies the customer.</summary>
+    private async Task CancelAsync(SupplementOrderResponse order)
+    {
+        if (Busy) return;
+        if (string.IsNullOrWhiteSpace(_cancelReason))
+        {
+            _cancelError = "Vui lòng nhập lý do hủy đơn.";
+            return;
+        }
+        _cancelError = null;
+        _working = true;
+        _notice = _error = null;
+        try
+        {
+            var saved = await Api.StaffCancelOrderAsync(order.Id, _cancelReason.Trim(), _lifetime.Token);
+            _notice = $"Đã hủy đơn {saved.OrderNumber}. Hàng đã được trả về kho.";
+            _selected = null;
+            _cancelling = false;
+            await LoadAsync(_page?.Page ?? 1);
+        }
+        catch (AuthApiException error)
+        {
+            _error = error.Message;
+            _cancelling = false;
+            await LoadAsync(_page?.Page ?? 1);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _working = false; }
     }
 
     private async Task ActAsync(SupplementOrderResponse order, string action)
@@ -240,7 +298,7 @@
         catch (AuthApiException error)
         {
             _error = error.Message;
-            if (error.ErrorCode == "SUPPLEMENT_ORDER_CANCELLED") await LoadAsync(_page?.Page ?? 1);
+            if (error.ErrorCode is "SUPPLEMENT_ORDER_CANCELLED" or "SUPPLEMENT_ORDER_CONFLICT") await LoadAsync(_page?.Page ?? 1);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _working = false; }

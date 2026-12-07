@@ -6,6 +6,7 @@ namespace VFMS.Client.Services;
 public static class OperationsText
 {
     public static readonly string[] EquipmentStatuses = ["Operational", "UnderMaintenance", "Damaged", "Retired"];
+    private const int OpenOrderLimit = VFMS.Contracts.Supplements.SupplementStock.MaxOpenOrdersPerCustomer;
     public static readonly string[] IncidentTypes = ["Malfunction", "Damage", "Safety", "Other"];
     public static readonly string[] IssueStatuses = ["InProgress", "Escalated", "Resolved"];
     public static readonly string[] ProposalStatuses = ["Draft", "Submitted", "Approved", "Rejected", "Completed"];
@@ -163,23 +164,28 @@ public static class OperationsText
         "EQUIPMENT_RETIRED" => "Thiết bị đã thanh lý, không thể thao tác.",
         "EQUIPMENT_NOTE_REQUIRED" => "Cần nhập lý do khi thanh lý thiết bị.",
         "EQUIPMENT_HAS_OPEN_ISSUE" => "Thiết bị đang có sự cố chưa xử lý xong.",
+        "EQUIPMENT_RETIRE_HAS_OPEN_ISSUE" => "Thiết bị đang có sự cố chưa xử lý xong. Hãy thanh lý ngay trên sự cố đó ở trang Sửa chữa thiết bị để sự cố được đóng cùng lúc.",
+        "EQUIPMENT_ISSUE_LIMIT" => $"Bạn đang có {VFMS.Contracts.Equipment.EquipmentIssueRules.MaxOpenReportsPerMember} báo cáo chưa được xử lý xong. Vui lòng chờ nhân viên xử lý trước khi báo thêm.",
         "EQUIPMENT_INVALID_STATUS" or "EQUIPMENT_ISSUE_INVALID_STATUS" or "PROPOSAL_INVALID_STATUS"
             or "SUPPLEMENT_PRODUCT_INVALID_STATUS" or "SUPPLEMENT_ORDER_INVALID_STATUS" => "Trạng thái không hợp lệ.",
         "EQUIPMENT_ISSUE_INVALID_TYPE" => "Loại sự cố không hợp lệ.",
         "EQUIPMENT_ISSUE_DUPLICATE" => "Thiết bị này đã có báo cáo sự cố đang mở.",
         "EQUIPMENT_ISSUE_NOT_FOUND" => "Không tìm thấy báo cáo sự cố.",
         "EQUIPMENT_ISSUE_INVALID_STATE" => "Báo cáo sự cố không ở trạng thái cho phép thao tác này.",
+        "EQUIPMENT_ISSUE_CONFLICT" => "Báo cáo này vừa được người khác xử lý. Danh sách đã được tải lại, vui lòng xem lại.",
         "PROPOSAL_INCOMPLETE" => "Đề xuất cần mô tả và ít nhất một hạng mục trước khi gửi.",
         "PROPOSAL_NOTE_REQUIRED" => "Cần nhập ghi chú khi từ chối hoặc yêu cầu sửa.",
         "PROPOSAL_PRICES_REQUIRED" => "Vui lòng nhập giá mua cho tất cả hạng mục.",
         "PROPOSAL_EQUIPMENT_NOT_FOUND" => "Thiết bị liên quan không tồn tại.",
         "PROPOSAL_INVALID_STATE" => "Đề xuất không ở trạng thái cho phép thao tác này.",
+        "PROPOSAL_CONFLICT" => "Đề xuất này vừa được người khác xử lý. Danh sách đã được tải lại, vui lòng xem lại.",
         "PROPOSAL_NOT_FOUND" => "Không tìm thấy đề xuất mua sắm.",
         "SUPPLEMENT_PRODUCT_NOT_FOUND" => "Không tìm thấy sản phẩm.",
         "SUPPLEMENT_PRODUCT_NAME_EXISTS" => "Tên sản phẩm đã tồn tại.",
         "SUPPLEMENT_PRODUCT_STATUS_UNCHANGED" => "Sản phẩm đã ở trạng thái này.",
         "SUPPLEMENT_PRODUCT_UNAVAILABLE" => "Có sản phẩm trong giỏ đã ngừng bán hoặc hết hàng.",
         "SUPPLEMENT_PRODUCT_INSUFFICIENT_STOCK" => "Không đủ hàng cho một số sản phẩm trong giỏ.",
+        "SUPPLEMENT_ORDER_PRICE_CHANGED" => "Giá sản phẩm vừa thay đổi nên đơn chưa được đặt.",
         "SUPPLEMENT_PRODUCT_NO_STOCK" => "Sản phẩm đã hết hàng trong kho. Hãy nhập thêm hàng trước khi mở bán.",
         "SUPPLEMENT_STOCK_INVALID_ACTION" => "Thao tác kho không hợp lệ.",
         "SUPPLEMENT_STOCK_INVALID_QUANTITY" => "Số lượng không hợp lệ.",
@@ -187,10 +193,14 @@ public static class OperationsText
         "SUPPLEMENT_ORDER_DELIVERY_REQUIRED" => "Giao tận nơi cần tên người nhận và địa chỉ.",
         "SUPPLEMENT_ORDER_QUANTITY_INVALID" => "Số lượng mỗi sản phẩm từ 1 đến 999.",
         "SUPPLEMENT_ORDER_DELIVERY_INFO_REQUIRED" => "Cần nhập đơn vị vận chuyển và mã vận đơn.",
-        "SUPPLEMENT_ORDER_CANCELLED" => "Đơn đã bị khách hủy, không thể thao tác.",
+        "SUPPLEMENT_ORDER_CANCELLED" => "Đơn đã bị hủy, không thể thao tác.",
+        "SUPPLEMENT_ORDER_REASON_REQUIRED" => "Vui lòng nhập lý do hủy đơn.",
+        "SUPPLEMENT_PRODUCT_OUT_OF_STOCK_AUTOMATIC" => "\"Hết hàng\" được hệ thống tự đặt khi tồn kho về 0. Muốn ngừng bán sản phẩm còn hàng, hãy chọn \"Ngừng bán\".",
+        "SUPPLEMENT_ORDER_LIMIT" => $"Bạn đang có {OpenOrderLimit} đơn chưa hoàn tất. Vui lòng nhận hoặc hủy bớt đơn trước khi đặt thêm.",
         "SUPPLEMENT_ORDER_WRONG_FULFILLMENT" => "Thao tác không phù hợp với hình thức nhận hàng của đơn.",
         "SUPPLEMENT_ORDER_INVALID_DATE_RANGE" => "Ngày bắt đầu không được sau ngày kết thúc.",
         "SUPPLEMENT_ORDER_INVALID_STATE" => "Đơn hàng không ở trạng thái cho phép thao tác này.",
+        "SUPPLEMENT_ORDER_CONFLICT" => "Đơn hàng vừa được người khác cập nhật. Danh sách đã được tải lại, vui lòng xem lại.",
         "SUPPLEMENT_ORDER_NOT_FOUND" => "Không tìm thấy đơn hàng.",
         "IMAGE_EMPTY" => "Tệp ảnh trống.",
         "IMAGE_TOO_LARGE" => "Ảnh tối đa 5 MB.",
@@ -204,7 +214,7 @@ public static class OperationsText
         "BUSINESS_REPORT_EXISTS" => "Đã có báo cáo cho kỳ này.",
         "BUSINESS_REPORT_INVALID_DATE_RANGE" or "AUDIT_INVALID_DATE_RANGE" => "Ngày bắt đầu không được sau ngày kết thúc.",
         "BUSINESS_REPORT_INVALID_PERIOD" => "Kỳ báo cáo không hợp lệ.",
-        "BUSINESS_REPORT_PERIOD_IN_FUTURE" => "Kỳ báo cáo chưa kết thúc. Hãy chọn một kỳ đã qua.",
+        "BUSINESS_REPORT_PERIOD_IN_FUTURE" => "Kỳ báo cáo chưa kết thúc (gồm cả hôm nay). Hãy chọn một kỳ đã kết thúc trước hôm nay.",
         "BUSINESS_REPORT_NOT_FOUND" => "Không tìm thấy báo cáo.",
         "AUDIT_INVALID_ACTION_TYPE" => "Loại thao tác không hợp lệ.",
         "AUDIT_LOG_NOT_FOUND" => "Không tìm thấy bản ghi nhật ký.",

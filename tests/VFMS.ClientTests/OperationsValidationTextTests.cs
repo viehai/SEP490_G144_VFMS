@@ -78,7 +78,7 @@ public sealed class OperationsValidationTextTests
 
     [Theory]
     [InlineData("BANNED_WORD_EXISTS", "Từ khóa này đã có trong danh sách.")]
-    [InlineData("BUSINESS_REPORT_PERIOD_IN_FUTURE", "Kỳ báo cáo chưa kết thúc. Hãy chọn một kỳ đã qua.")]
+    [InlineData("BUSINESS_REPORT_PERIOD_IN_FUTURE", "Kỳ báo cáo chưa kết thúc (gồm cả hôm nay). Hãy chọn một kỳ đã kết thúc trước hôm nay.")]
     [InlineData("GYM_SETTINGS_INVALID_HOURS", "Giờ mở cửa phải sớm hơn giờ đóng cửa.")]
     public void SystemConfigurationErrorsAreVietnamese(string code, string expected) =>
         Assert.Equal(expected, OperationsText.ErrorMessage(code));

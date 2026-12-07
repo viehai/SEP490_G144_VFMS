@@ -1056,6 +1056,9 @@ public class VfmsDbContext : DbContext
             entity.Property(e => e.EquipmentModel).HasMaxLength(100);
             entity.Property(e => e.EquipmentBrand).HasMaxLength(100);
             entity.Property(e => e.ImageUrl).HasMaxLength(500);
+            // Each code belongs to one machine; the database refuses a duplicate even if two saves race.
+            entity.Property(e => e.EquipmentCode).HasMaxLength(50);
+            entity.HasIndex(e => e.EquipmentCode).IsUnique().HasFilter("[EquipmentCode] IS NOT NULL");
 
             entity.HasOne(e => e.Gym)
                 .WithMany(g => g.Equipments)
@@ -1195,6 +1198,8 @@ public class VfmsDbContext : DbContext
             entity.Property(e => e.OrderStatus).HasConversion<string>().HasMaxLength(30);
             entity.Property(e => e.DeliveryType).HasConversion<string>().HasMaxLength(20);
             entity.Property(e => e.TotalAmount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.CancellationReason).HasMaxLength(500);
+            entity.Property(e => e.CancelledByUserId).HasMaxLength(128);
 
             entity.HasOne(e => e.Customer)
                 .WithMany(u => u.SupplementOrders)
