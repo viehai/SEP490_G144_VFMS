@@ -60,6 +60,10 @@ public sealed partial class MembershipPurchaseService(
                     return Result<MembershipPurchaseResponse>.Failure(
                         "Một hoặc nhiều gói tập không còn mở bán hoặc chưa có cấu hình thanh toán hợp lệ.", "PLAN_NOT_PURCHASABLE");
 
+                if (!CanUsePlan(purchaser!, plan) || !CanUsePlan(beneficiary!, plan))
+                    return Result<MembershipPurchaseResponse>.Failure(
+                        "Huấn luyện viên PT chỉ mua được gói Yoga, huấn luyện viên Yoga chỉ mua được gói PT.", "TRAINER_PLAN_NOT_ALLOWED", 403);
+
                 if (yogaOpen.TryGetValue(plan.Id, out var hasBookableClass) && !hasBookableClass)
                     return Result<MembershipPurchaseResponse>.Failure(
                         $"Hiện chưa có lớp Yoga đang mở đăng ký phù hợp với “{plan.Name}”. Vui lòng chọn gói khác hoặc thử lại sau.",
@@ -393,8 +397,23 @@ public sealed partial class MembershipPurchaseService(
         ? days.Value - 1 <= DateOnly.MaxValue.DayNumber - start.DayNumber
         : months is > 0 && months.Value <= (DateOnly.MaxValue.Year - start.Year) * 12 + 12 - start.Month;
 
+    private const string YogaInstructorRole = "YogaInstructor";
+
+    // A trainer is also a learner in the other trade only: PT trainers learn yoga, Yoga Instructors train with a PT.
     private static bool CanPurchase(ApplicationUser? user) =>
-        IsActive(user) && (HasRole(user!, UserRole.Customer) || HasRole(user!, UserRole.Member));
+        IsActive(user) && (HasRole(user!, UserRole.Customer) || HasRole(user!, UserRole.Member) || IsTrainerLearner(user!));
+
+    private static bool IsTrainerLearner(ApplicationUser user) =>
+        HasRole(user, UserRole.PT) || user.UserRoles.Any(link => link.Role.RoleName == YogaInstructorRole);
+
+    // Customers and Members buy any plan. A PT trainer buys yoga-only plans; a Yoga Instructor buys PT-only plans.
+    private static bool CanUsePlan(ApplicationUser user, Package plan)
+    {
+        if (HasRole(user, UserRole.Customer) || HasRole(user, UserRole.Member)) return true;
+        if (HasRole(user, UserRole.PT)) return plan.Components.All(c => c.ComponentType == ComponentType.YOGA);
+        return user.UserRoles.Any(link => link.Role.RoleName == YogaInstructorRole) &&
+            plan.Components.All(c => c.ComponentType == ComponentType.PT);
+    }
 
     private static bool IsActive(ApplicationUser? user) =>
         user is { AccountStatus: AccountStatus.Active, IsBanned: false };

@@ -12,7 +12,7 @@ namespace VFMS.API.Controllers;
 [Produces("application/json")]
 public sealed class YogaClassReviewController : ControllerBase
 {
-    private const string Member = "Member";
+    private const string Member = "Member,PT";
     private readonly IYogaClassReviewService _service;
 
     public YogaClassReviewController(IYogaClassReviewService service) => _service = service;
@@ -22,7 +22,7 @@ public sealed class YogaClassReviewController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> GetDetails(int classId, CancellationToken cancellationToken) =>
         this.ToActionResult(await _service.GetDetailAsync(
-            classId, User.IsInRole(Member) ? User.GetUserId() : null, cancellationToken));
+            classId, (User.IsInRole("Member") || User.IsInRole("PT")) ? User.GetUserId() : null, cancellationToken));
 
     /// <summary>Creates (201) or replaces (200) the signed-in member's review.</summary>
     [HttpPut("my-review")]

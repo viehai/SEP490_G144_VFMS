@@ -9,7 +9,7 @@ namespace VFMS.API.Controllers;
 
 [ApiController]
 [Route("api/membership-renewals")]
-[Authorize(Roles = nameof(UserRole.Member))]
+[Authorize(Roles = nameof(UserRole.Member) + "," + nameof(UserRole.PT) + ",YogaInstructor")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class MembershipRenewalsController(IMembershipPurchaseService service) : ControllerBase
 {

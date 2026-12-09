@@ -14,7 +14,7 @@ namespace VFMS.API.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class MembershipPurchasesController(IMembershipPurchaseService service) : ControllerBase
 {
-    private const string Buyers = nameof(UserRole.Customer) + "," + nameof(UserRole.Member);
+    private const string Buyers = nameof(UserRole.Customer) + "," + nameof(UserRole.Member) + "," + nameof(UserRole.PT) + ",YogaInstructor";
 
     [HttpPost]
     [ProducesResponseType(typeof(MembershipPurchaseResponse), 201)]

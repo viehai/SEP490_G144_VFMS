@@ -349,7 +349,7 @@
     {
         _authSeen = AuthState;
         var user = AuthState is null ? null : (await AuthState).User;
-        _isMember = user?.IsInRole("Member") == true;
+        _isMember = user?.IsInRole("Member") == true || user?.IsInRole("PT") == true;
         _plan = null;
         if (user?.Identity?.IsAuthenticated == true)
         {

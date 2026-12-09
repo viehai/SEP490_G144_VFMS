@@ -60,7 +60,7 @@ public sealed partial class MembershipPurchaseApiTests
             await db.SaveChangesAsync();
         }
         var system = await Overview<AdminOverview>(admin, "admin?days=30");
-        Assert.Equal(7, system.Accounts);
+        Assert.Equal(9, system.Accounts);
         Assert.Equal(system.Accounts, system.Roles.Sum(r => r.Count));
         Assert.Equal(30, system.Activity.Count);
         Assert.Equal(1m, system.Activity[^1].Value);

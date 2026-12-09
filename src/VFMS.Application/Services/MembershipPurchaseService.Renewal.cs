@@ -159,7 +159,7 @@ public sealed partial class MembershipPurchaseService
                 membership.StartDate <= end && membership.EndDate >= start);
         });
 
-    private static bool CanRenew(ApplicationUser? user) => IsActive(user) && HasRole(user!, UserRole.Member);
+    private static bool CanRenew(ApplicationUser? user) => IsActive(user) && (HasRole(user!, UserRole.Member) || IsTrainerLearner(user!));
 
     private static Result<T> RenewalForbidden<T>() =>
         Result<T>.Failure("Chỉ tài khoản Hội viên đang hoạt động mới có thể gia hạn.", "RENEWAL_FORBIDDEN", 403);

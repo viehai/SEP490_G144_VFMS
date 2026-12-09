@@ -189,7 +189,7 @@ public sealed class YogaInstructorController : ControllerBase
 /// <summary>UC-38 Book Yoga Class &amp; Reserve Mat (Member).</summary>
 [ApiController]
 [Route("api/yoga/bookings")]
-[Authorize(Roles = "Member")]
+[Authorize(Roles = "Member,PT")]
 [Produces("application/json")]
 public sealed class YogaBookingsController : ControllerBase
 {

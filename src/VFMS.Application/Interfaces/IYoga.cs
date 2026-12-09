@@ -41,6 +41,9 @@ public interface IYogaRepository : IAuditedRepository
     Task<YogaClassSchedule?> GetSessionAsync(int id, CancellationToken cancellationToken = default);
     /// <summary>Non-cancelled sessions on a date, for overlap checks (GBR-74, GBR-75).</summary>
     Task<IReadOnlyList<YogaClassSchedule>> GetActiveSessionsOnDateAsync(DateOnly date, CancellationToken cancellationToken = default);
+    /// <summary>PT sessions the user trains in as a client on a date: a Yoga Instructor cannot teach while training with a PT.</summary>
+    Task<IReadOnlyList<PTSession>> GetLearningPtSessionsOnDateAsync(string userId, DateOnly date, DateTime now,
+        CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<PTSession>>([]);
     /// <summary>Exclusive lock on one date's timetable until the current transaction ends (GBR-74/75 check-then-insert).</summary>
     Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default);
     /// <summary>Sessions in a date range with class, studio and bookings loaded.</summary>

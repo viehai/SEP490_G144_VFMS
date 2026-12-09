@@ -73,9 +73,31 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         if (!await HasRole(actor, "Customer", ct) && !await HasRole(actor, "Member", ct))
             return Error<TrainerApplicantPrefill>("TRAINER_FORBIDDEN", "Cần tài khoản khách hàng hoặc hội viên để thực hiện thao tác này.", 403);
         return await ApplicantDetails(actor, ct) is { } details
-            ? Result<TrainerApplicantPrefill>.Success(details)
+            ? Result<TrainerApplicantPrefill>.Success(details with { GymMemberships = await GymMembershipsAtRisk(actor, ct) })
             : Error<TrainerApplicantPrefill>("TRAINER_NOT_FOUND", "Không tìm thấy tài khoản.", 404);
     }
+
+    // Hiring ends the person's gym memberships with no refund. Cancelled is terminal: freeze and renewal flows never revive it.
+    private async Task EndGymMemberships(string userId, string actor, CancellationToken ct)
+    {
+        foreach (var m in await repo.GetLiveGymMembershipsAsync(userId, GymToday(), ct))
+        {
+            var before = m.MembershipStatus.ToString();
+            m.MembershipStatus = MembershipStatus.Cancelled;
+            foreach (var freeze in m.MembershipFreezes.Where(f => f.RequestStatus is FreezeRequestStatus.Pending or
+                         FreezeRequestStatus.Approved or FreezeRequestStatus.Active))
+                freeze.RequestStatus = FreezeRequestStatus.Cancelled;
+            Audit(actor, nameof(MemberMembership), m.Id, "EndOnTrainerHire", before, m.MembershipStatus.ToString());
+        }
+    }
+
+    private static DateOnly GymToday() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+
+    // Only memberships the applicant owns count: packages they bought for someone else belong to that person.
+    private async Task<List<ApplicantGymMembership>> GymMembershipsAtRisk(string userId, CancellationToken ct) =>
+        (await repo.GetLiveGymMembershipsAsync(userId, GymToday(), ct))
+        .Select(m => new ApplicantGymMembership(m.OrderItem.PackageNameSnapshot,
+            m.MembershipStatus == MembershipStatus.AwaitingActivation ? null : m.EndDate, m.MembershipStatus.ToString())).ToList();
 
     public async Task<Result<TrainerApplicationTracking>> Track(string trackingCode, CancellationToken ct)
     {
@@ -173,6 +195,12 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         // UC 3.1: a signed-in Customer or Member may apply; members who only hold the Member role are included.
         if (!update && actor != null && !trainer && !await HasRole(actor, "Customer", ct) && !await HasRole(actor, "Member", ct))
             return Error<TrainerApplicationReceipt>("TRAINER_FORBIDDEN", "Cần tài khoản khách hàng hoặc hội viên để thực hiện thao tác này.", 403);
+
+        // A hired applicant's gym membership ends, so a signed-in applicant must confirm it before the application is accepted.
+        if (!update && actor != null && !trainer && !r.AcknowledgeMembershipEnd &&
+            (await repo.GetLiveGymMembershipsAsync(actor, GymToday(), ct)).Count > 0)
+            return Error<TrainerApplicationReceipt>("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED",
+                "Bạn đang có gói tập gym còn hiệu lực. Nếu được tuyển, gói sẽ kết thúc và không được hoàn tiền. Vui lòng xác nhận để tiếp tục.");
 
         // UC 3.1: a signed-in Customer or Member applies with their account details; the form cannot change them.
         if (!update && actor != null && !trainer)
@@ -540,6 +568,9 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             if (user != null && await HasUnfinishedPTContract(user.UserId, ct))
                 return Error<TrainerApplicationResponse>("TRAINER_MEMBER_PT_CONTRACT",
                     "Ứng viên còn hợp đồng PT với tư cách hội viên. Chỉ có thể tuyển sau khi hợp đồng đó kết thúc.");
+            if (user != null && await repo.HasPendingGymOrderAsync(user.UserId, ct))
+                return Error<TrainerApplicationResponse>("TRAINER_MEMBER_PENDING_ORDER",
+                    "Ứng viên còn đơn gói gym chờ thanh toán. Chỉ có thể tuyển sau khi đơn được thanh toán hoặc hết hạn.");
             if (await BannedWords(a.Bio + " " + a.Specialty, ct) is { Count: > 0 } bannedBio) return ContentRejected<TrainerApplicationResponse>(bannedBio);
             var gym = await repo.GetDefaultGymAsync(ct);
             if (role == null || gym == null) return Error<TrainerApplicationResponse>("TRAINER_CONFIGURATION", "Phòng tập hoặc vai trò huấn luyện viên chưa được cấu hình.", 503);
@@ -566,6 +597,9 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             // UC 3.2 step 7: a hired account holds only its trainer login role; its member history stays.
             foreach (var memberRole in await repo.GetRoleAssignmentsAsync(user.UserId, MemberRoles, ct))
                 repo.Remove(memberRole);
+            // The applicant confirmed on the form that gym membership ends on hire; yoga plans stay, PT contracts blocked above.
+            if (!isNew)
+                await EndGymMemberships(user.UserId, actor, ct);
             var profile = previous ?? new TrainerProfile { PTUserId = user!.UserId };
             profile.Bio = a.Bio;
             profile.Specialty = a.Specialty;

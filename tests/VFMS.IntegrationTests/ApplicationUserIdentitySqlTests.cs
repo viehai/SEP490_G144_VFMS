@@ -99,6 +99,7 @@ public sealed class ApplicationUserIdentitySqlTests
         var submitted = await fixture.Service.Submit(TrainerTestDatabase.Request with { PhoneNumber = "0912-000-030" }, null, default);
         Assert.True(submitted.IsSuccess);
         var application = await fixture.Db.TrainerApplications.AsNoTracking().SingleAsync();
+        Assert.True((await fixture.Service.Review(application.Id, new("Interview", null), Actor, default)).IsSuccess);
         Assert.True((await fixture.Service.Review(application.Id, new("Interview", "Interview completed"), Actor, default)).IsSuccess);
         var gate = new ConcurrentSaveGate();
         await using var trainerDb = ContextWithGate(fixture, gate);
@@ -136,6 +137,7 @@ public sealed class ApplicationUserIdentitySqlTests
             var submitted = await fixture.Service.Submit(request, null, default);
             Assert.True(submitted.IsSuccess);
             var application = await fixture.Db.TrainerApplications.AsNoTracking().SingleAsync(row => row.TrackingCode == submitted.Data!.TrackingCode);
+            Assert.True((await fixture.Service.Review(application.Id, new("Interview", null), Actor, default)).IsSuccess);
             Assert.True((await fixture.Service.Review(application.Id, new("Interview", "Interview completed"), Actor, default)).IsSuccess);
             var hiring = await fixture.Service.Review(application.Id, new("Hire", "Verified", "Junior", null), Actor, default);
             Assert.Equal("TRAINER_IDENTITY_CONFLICT", hiring.ErrorCode);

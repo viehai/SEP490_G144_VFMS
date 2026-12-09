@@ -44,7 +44,7 @@
                     <strong class="pt-plan-price">@Money(package.Price)</strong>
                     <AuthorizeView>
                         <Authorized Context="auth">
-                            @if (auth.User.IsInRole("Member") || auth.User.IsInRole("Customer"))
+                            @if (auth.User.IsInRole("Member") || auth.User.IsInRole("Customer") || auth.User.IsInRole("YogaInstructor"))
                             {
                                 <a class="trainer-button trainer-primary pt-plan-action" href="@bookingUrl">Đăng ký gói PT</a>
                             }

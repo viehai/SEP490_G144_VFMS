@@ -27,7 +27,7 @@ public sealed class AnnouncementsController(IAnnouncementService service) : Cont
     {
         var audiences = new HashSet<AnnouncementAudience> { AnnouncementAudience.Everyone };
         if (User.IsInRole(nameof(UserRole.Customer))) audiences.Add(AnnouncementAudience.Customers);
-        if (User.IsInRole(nameof(UserRole.Member))) audiences.Add(AnnouncementAudience.Members);
+        if (User.IsInRole(nameof(UserRole.Member)) || User.IsInRole(nameof(UserRole.PT)) || User.IsInRole("YogaInstructor")) audiences.Add(AnnouncementAudience.Members);
         if (User.IsInRole(nameof(UserRole.Staff)) || User.IsInRole(nameof(UserRole.Manager)) || User.IsInRole(nameof(UserRole.Admin)))
             audiences.Add(AnnouncementAudience.Staff);
         return audiences;

@@ -3,7 +3,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using VFMS.Client.Components.Memberships
 @using VFMS.Contracts.Memberships
-@attribute [Authorize(Roles = "Customer,Member")]
+@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 @inject MembershipPlanApiClient Plans
 @inject NavigationManager Navigation
 @inject AuthSession Session
