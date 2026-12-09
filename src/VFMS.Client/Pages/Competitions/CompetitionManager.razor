@@ -20,7 +20,7 @@
             <button type="button" @onclick="ReloadAsync" disabled="@_loading" class="workspace-heading border border-black bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider rounded-none">Làm mới ↻</button>
             @if (_isManager)
             {
-            <button type="button" @onclick="() => OpenFormAsync(null)" class="workspace-heading border-2 border-black bg-black px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-white rounded-none">+ Tạo cuộc thi</button>
+            <button type="button" @onclick="() => OpenFormAsync(null)" class="workspace-heading border-2 border-[#B83A3A] bg-[#B83A3A] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-white rounded-none hover:bg-[#9F3030]">+ Tạo cuộc thi</button>
             }
         </div>
     </header>
@@ -73,7 +73,7 @@
             }
             <CompetitionRewardEditor Rows="_rewardRows" EndUtc="ToUtc(_formEnd)" CompetitionId="_editingId" ReplaceOnly="_replaceOnly" ReadOnly="_published" />
             <div class="mt-6 flex flex-wrap gap-3">
-                <button type="button" @onclick="CreateAsync" disabled="@_busy" class="workspace-heading border-2 border-black bg-black px-5 py-3 text-xs font-bold uppercase tracking-wider text-white disabled:opacity-50 rounded-none">@(_busy ? "Đang lưu…" : _editingId.HasValue ? "Lưu thay đổi" : "Tạo cuộc thi")</button>
+                <button type="button" @onclick="CreateAsync" disabled="@_busy" class="workspace-heading border-2 border-[#B83A3A] bg-[#B83A3A] px-5 py-3 text-xs font-bold uppercase tracking-wider text-white hover:bg-[#9F3030] disabled:opacity-50 rounded-none">@(_busy ? "Đang lưu…" : _editingId.HasValue ? "Lưu thay đổi" : "Tạo cuộc thi")</button>
                 <button type="button" @onclick="() => _showCreate = false" class="workspace-heading border border-black bg-white px-5 py-3 text-xs font-bold uppercase tracking-wider rounded-none">Hủy</button>
             </div>
         </section>
@@ -101,7 +101,7 @@
                 </select>
             </div>
             <div class="flex flex-wrap gap-2 md:col-span-2 xl:col-span-1">
-                <button type="submit" disabled="@_loading" class="workspace-heading min-h-11 flex-1 rounded-xl bg-[#5F6F52] px-5 py-3 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-[#4E5D44] disabled:opacity-50">Lọc cuộc thi</button>
+                <button type="submit" disabled="@_loading" class="workspace-heading min-h-11 flex-1 rounded-xl bg-[#B83A3A] px-5 py-3 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-[#9F3030] disabled:opacity-50">Lọc cuộc thi</button>
                 <button type="button" @onclick="ClearFiltersAsync" disabled="@_loading" class="workspace-heading min-h-11 rounded-xl border border-[#D8DED2] bg-white px-4 py-3 text-xs font-bold text-[#383E43] transition-colors hover:bg-[#EEF1EA] disabled:opacity-50">Xóa lọc</button>
             </div>
         </form>
@@ -156,7 +156,7 @@
                                             <button type="button" @onclick='() => CompleteAsync(item.Id)' disabled="@_busy" class="workspace-heading rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[10px] font-bold uppercase text-amber-800 disabled:opacity-50">Kết thúc</button>
                                         }
                                         <button type="button" @onclick='() => OpenParticipantsAsync(item.Id)' class="workspace-heading rounded-lg border border-[#D8DED2] bg-white px-2.5 py-1.5 text-[10px] font-bold uppercase text-[#383E43] hover:bg-[#EEF1EA]">Người tham gia</button>
-                                        <button type="button" @onclick='() => OpenResultsAsync(item.Id)' class="workspace-heading rounded-lg bg-[#5F6F52] px-2.5 py-1.5 text-[10px] font-bold uppercase text-white hover:bg-[#4E5D44]">Kết quả</button>
+                                        <button type="button" @onclick='() => OpenResultsAsync(item.Id)' class="workspace-heading rounded-lg bg-[#B83A3A] px-2.5 py-1.5 text-[10px] font-bold uppercase text-white hover:bg-[#9F3030]">Kết quả</button>
                                     </div>
                                 </td>
                             </tr>
