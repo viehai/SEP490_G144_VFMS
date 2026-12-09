@@ -43,7 +43,7 @@ public interface IYogaRepository : IAuditedRepository
     Task<IReadOnlyList<YogaClassSchedule>> GetActiveSessionsOnDateAsync(DateOnly date, CancellationToken cancellationToken = default);
     /// <summary>PT sessions the user trains in as a client on a date: a Yoga Instructor cannot teach while training with a PT.</summary>
     Task<IReadOnlyList<PTSession>> GetLearningPtSessionsOnDateAsync(string userId, DateOnly date, DateTime now,
-        CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<PTSession>>([]);
+        CancellationToken cancellationToken = default);
     /// <summary>Exclusive lock on one date's timetable until the current transaction ends (GBR-74/75 check-then-insert).</summary>
     Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default);
     /// <summary>Sessions in a date range with class, studio and bookings loaded.</summary>

@@ -109,11 +109,14 @@ public sealed partial class YogaPersistenceTests
         });
         await db.SaveChangesAsync();
 
-        var result = await new YogaBookingService(new YogaBookingRepository(db), TimeProvider.System)
-            .BookAsync("pt-teacher", new YogaBookingRequest(classId));
+        var service = new YogaBookingService(new YogaBookingRepository(db), TimeProvider.System);
+        var result = await service.BookAsync("pt-teacher", new YogaBookingRequest(classId));
 
         Assert.Equal((409, "YOGA_MEMBER_SCHEDULE_CONFLICT"), (result.StatusCode, result.ErrorCode));
         Assert.Equal(0, await db.YogaBookings.CountAsync());
+        // The timetable greys the class out for both people in the PT session: the one teaching and the one learning.
+        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-teacher")).Data!.BusyClassIds!);
+        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-client")).Data!.BusyClassIds!);
     }
 
     [Theory]

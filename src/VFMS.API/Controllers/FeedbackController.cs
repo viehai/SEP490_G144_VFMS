@@ -22,7 +22,7 @@ public sealed class FeedbackController : ControllerBase
     public async Task<IActionResult> PackageReviews(
         int packageId, CancellationToken cancellationToken, [FromQuery] int page = 1, [FromQuery] int? rating = null)
     {
-        var memberId = User.IsInRole("Member") || User.IsInRole("Customer") || User.IsInRole("PT") || User.IsInRole("YogaInstructor") ? User.GetUserId() : null;
+        var memberId = User.IsPackageUser() ? User.GetUserId() : null;
         return this.ToActionResult(await _service.GetPackageReviewsAsync(packageId, memberId, page, rating, cancellationToken));
     }
 
@@ -31,7 +31,7 @@ public sealed class FeedbackController : ControllerBase
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Public([FromQuery] FeedbackListRequest request, CancellationToken cancellationToken)
     {
-        var memberId = User.IsInRole("Member") || User.IsInRole("Customer") || User.IsInRole("PT") || User.IsInRole("YogaInstructor") ? User.GetUserId() : null;
+        var memberId = User.IsPackageUser() ? User.GetUserId() : null;
         return this.ToActionResult(await _service.ListPublicAsync(request, memberId, cancellationToken));
     }
 

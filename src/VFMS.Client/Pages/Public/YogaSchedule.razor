@@ -286,6 +286,12 @@
                 </p>
                 <a href="@Pending(s).PlansHref" aria-describedby="@noteId" class="flex min-h-[44px] w-full items-center justify-center rounded-lg border border-[#B83A3A] bg-[#F8F5F2] px-2 py-1.5 text-xs font-semibold text-[#B83A3A] transition hover:bg-[#F3E4E2]">Mua gói</a>
             }
+            else if (!mine && _plan?.BusyClassIds?.Contains(s.YogaClassId) == true)
+            {
+                @* Same rule as the PT booking grid: a class that overlaps the user's own PT sessions cannot be picked. *@
+                <p class="text-[11px] font-medium leading-snug text-[#6F6966]" role="status">Bận · trùng lịch PT của bạn</p>
+                <button type="button" disabled class="block w-full cursor-not-allowed rounded-lg border border-[#D8D1CD] bg-[#ECE8E4] px-2 py-1.5 text-xs font-semibold text-[#8A8280]">Không thể đặt</button>
+            }
             else if (_isMember)
             {
                 @if (canBook)
