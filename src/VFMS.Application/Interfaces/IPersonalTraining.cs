@@ -28,8 +28,7 @@ public interface IPersonalTrainingRepository : IAuditedRepository
     Task<IReadOnlyList<string>> GetGymManagerIdsAsync(string trainerUserId, CancellationToken cancellationToken = default);
     Task<IReadOnlyDictionary<string, string>> GetManagerNamesAsync(CancellationToken cancellationToken = default);
     Task<string?> GetUserNameAsync(string userId, CancellationToken cancellationToken = default);
-    Task<int?> GetRoleIdAsync(string roleName, CancellationToken cancellationToken = default);
-    Task<ApplicationUserRole?> GetRoleAssignmentAsync(string userId, int roleId, CancellationToken cancellationToken = default);
+    Task ReturnTrainerToCustomerOrMemberAsync(string userId, DateOnly today, CancellationToken cancellationToken);
     /// <summary>The active profile of a trainer whose Trainer Role is PT.</summary>
     Task<TrainerProfile?> GetPTProfileAsync(string trainerUserId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TrainerProfile>> GetNotAcceptingProfilesAsync(CancellationToken cancellationToken = default);

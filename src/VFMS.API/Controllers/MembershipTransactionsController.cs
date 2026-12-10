@@ -10,7 +10,7 @@ namespace VFMS.API.Controllers;
 
 [ApiController]
 [Route("api/membership-transactions")]
-[Authorize(Roles = nameof(UserRole.Customer) + "," + nameof(UserRole.Member))]
+[Authorize(Roles = nameof(UserRole.Customer) + "," + nameof(UserRole.Member) + "," + nameof(UserRole.PT) + ",YogaInstructor")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class MembershipTransactionsController(
     IMembershipTransactionService service, IMembershipInvoiceExportService invoices) : ControllerBase

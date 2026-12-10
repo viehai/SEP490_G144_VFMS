@@ -17,6 +17,8 @@ public interface IYogaBookingRepository : IAuditedRepository
     /// <summary>The member's PT sessions that still reserve time, including unexpired checkout holds.</summary>
     Task<IReadOnlyList<PTSession>> GetMemberPtSessionsAsync(string userId, DateOnly from, DateOnly through,
         DateTime now, CancellationToken cancellationToken = default);
+    /// <summary>Scheduled and ongoing sessions of bookable classes from a date on, for the timetable's busy marks; no tracking.</summary>
+    Task<IReadOnlyList<YogaClassSchedule>> GetUpcomingSessionsAsync(DateOnly from, CancellationToken cancellationToken = default);
     /// <summary>When the member's no-shows (incl. late cancellations) were recorded, since the given time (GBR-84).</summary>
     Task<IReadOnlyList<DateTime>> GetNoShowTimesAsync(string userId, DateTime sinceUtc, CancellationToken cancellationToken = default);
     /// <summary>Waiting members of a class in queue order (tracked).</summary>

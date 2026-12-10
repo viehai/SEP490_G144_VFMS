@@ -423,6 +423,10 @@ public sealed partial class CheckInTests
                 .ToList());
 
         public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<int?> GetManagerGymAsync(string managerId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ApplicationUser>> GetGymTrainersAsync(int gymId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<string> ReturnTrainerToCustomerOrMemberAsync(ApplicationUser trainer, DateOnly today, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
         public Task ExecuteInTransactionAsync(Func<Task> work, CancellationToken cancellationToken = default) => work();
         public Task<IReadOnlyList<string>> GetActiveUserIdsInRoleAsync(string roleName, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);

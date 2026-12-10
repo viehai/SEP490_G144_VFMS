@@ -93,7 +93,6 @@ public sealed partial class PersonalTrainingService(IPersonalTrainingRepository 
         foreach (var accepting in await repo.GetAcceptingProfilesWithAccruedDaysAsync(ct))
             TrainerReadinessRules.ResetAfterAcceptingPeriod(accepting, today);
         var profiles = await repo.GetNotAcceptingProfilesAsync(ct);
-        var ptRoleId = await repo.GetRoleIdAsync(nameof(UserRole.PT), ct);
         foreach (var profile in profiles)
         {
             // Running contracts pause accrual; a brief return to accepting preserves already accumulated days.
@@ -105,11 +104,7 @@ public sealed partial class PersonalTrainingService(IPersonalTrainingRepository 
             if (!TrainerReadinessRules.HasExpired(profile))
                 continue;
             profile.IsActive = false;
-            if (ptRoleId is { } roleId)
-            {
-                var assignment = await repo.GetRoleAssignmentAsync(profile.PTUserId, roleId, ct);
-                if (assignment != null) repo.Remove(assignment);
-            }
+            await repo.ReturnTrainerToCustomerOrMemberAsync(profile.PTUserId, today, ct);
             Audit(profile.PTUserId, nameof(TrainerProfile), profile.Id, "PTInactivityExpired");
             Notify(profile.PTUserId, "Quyền PT đã kết thúc",
                 "Bạn đã tích lũy quá 60 ngày không nhận học viên mới và không còn hợp đồng đang chạy.",

@@ -4,7 +4,7 @@
 @using System.Globalization
 @using VFMS.Contracts.Memberships
 @using VFMS.Client.Components.Memberships
-@attribute [Authorize(Roles = "Customer,Member")]
+@attribute [Authorize(Roles = "Customer,Member,PT")]
 @inject MembershipPlanApiClient Plans
 @inject ToastService Toasts
 @inject IServiceProvider Services

@@ -363,6 +363,22 @@ public class TrainerWorkflowTests
     }
 
     [SqlTrainerFact]
+    public async Task TrainerAccessCanBeChangedUnderTheSqlServerVisitLock()
+    {
+        await using var fixture = new TrainerTestDatabase();
+        await fixture.Initialize();
+        var hired = await fixture.Hire();
+        var trainerId = hired.HiredUserId!;
+        await using (var db = fixture.CreateContext())
+        {
+            var service = new TrainerGymAccessService(new CheckInRepository(db), TimeProvider.System);
+            var revoked = TrainerTestDatabase.Success(await service.SetAccessAsync("manager", trainerId, false, default));
+            Assert.False(revoked.Enabled);
+        }
+        Assert.True((await fixture.Db.ApplicationUsers.AsNoTracking().SingleAsync(u => u.UserId == trainerId)).TrainerGymAccessRevoked);
+    }
+
+    [SqlTrainerFact]
     public async Task PT_not_accepting_for_more_than_60_days_loses_only_the_PT_role()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -372,6 +388,8 @@ public class TrainerWorkflowTests
             new(await fixture.SetupToken(hired.Id), "TestPassword1!"), default));
         var db = fixture.Db;
         var profile = await db.TrainerProfiles.SingleAsync();
+        if (!await db.ApplicationRoles.AnyAsync(r => r.RoleName == "Customer"))
+            db.Add(new ApplicationRole { RoleName = "Customer" });
         profile.NotAcceptingSince = new DateOnly(2026, 1, 1);
         profile.AcceptingNewMembers = false;
         await db.SaveChangesAsync();
@@ -380,8 +398,8 @@ public class TrainerWorkflowTests
         Assert.True((await db.TrainerProfiles.AsNoTracking().SingleAsync()).IsActive);
         await workerService.ExpireInactiveTrainers(new DateOnly(2026, 3, 3), default);
         Assert.False((await db.TrainerProfiles.SingleAsync()).IsActive);
-        Assert.DoesNotContain(await db.ApplicationUserRoles.Where(x => x.UserId == profile.PTUserId)
-            .Select(x => x.Role.RoleName).ToListAsync(), role => role == "PT");
+        Assert.Equal(["Customer"], await db.ApplicationUserRoles.Where(x => x.UserId == profile.PTUserId)
+            .Select(x => x.Role.RoleName).ToListAsync());
         Assert.Equal(AccountStatus.Active, (await db.ApplicationUsers.SingleAsync(x => x.UserId == profile.PTUserId)).AccountStatus);
 
         // The removed trainer can apply again and be rehired: the old profile is reactivated with the PT role.
@@ -920,6 +938,108 @@ public class TrainerWorkflowTests
             new("Hire", "Verified in person", "Senior", "email-match"), "manager", default));
         Assert.Equal("email-match", (await db.TrainerProfiles.SingleAsync()).PTUserId);
         Assert.Equal(3, await db.ApplicationUsers.CountAsync());
+    }
+
+    private static async Task<MemberMembership> AddMembership(VfmsDbContext db, string userId, ComponentType type,
+        MembershipStatus status, DateOnly end)
+    {
+        // Only the membership, its component and its order line matter here; skip the package/order graph.
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE [MemberMemberships] NOCHECK CONSTRAINT ALL; " +
+            "ALTER TABLE [PackageComponents] NOCHECK CONSTRAINT ALL; ALTER TABLE [OrderItems] NOCHECK CONSTRAINT ALL; " +
+            "ALTER TABLE [MembershipFreezes] NOCHECK CONSTRAINT ALL");
+        var component = new PackageComponent { ComponentType = type };
+        var item = new OrderItem { BeneficiaryUserId = userId, PackageNameSnapshot = $"{type} plan" };
+        db.AddRange(component, item); await db.SaveChangesAsync();
+        var membership = new MemberMembership
+        {
+            OrderItemId = item.Id, PackageComponentId = component.Id, MemberUserId = userId,
+            MembershipStatus = status, StartDate = end.AddDays(-30), EndDate = end
+        };
+        db.Add(membership); await db.SaveChangesAsync();
+        return membership;
+    }
+
+    // UC 3.1: a signed-in applicant with a live gym membership must confirm it ends on hire before the application is accepted.
+    [SqlTrainerFact]
+    public async Task Submit_requires_confirmation_while_the_applicant_has_a_live_gym_membership()
+    {
+        await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
+        var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
+        var customer = await AddUser(db, "gym-customer", request.Email, request.PhoneNumber, "Customer");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        await AddMembership(db, customer.UserId, ComponentType.GYM, MembershipStatus.Active, today.AddDays(20));
+        await AddMembership(db, customer.UserId, ComponentType.YOGA, MembershipStatus.Active, today.AddDays(20));
+        await AddMembership(db, customer.UserId, ComponentType.GYM, MembershipStatus.Expired, today.AddDays(-5));
+
+        var prefill = TrainerTestDatabase.Success(await service.ApplicantPrefill(customer.UserId, default));
+        Assert.Equal("GYM plan", Assert.Single(prefill.GymMemberships!).PackageName);
+        Assert.Equal("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED", (await service.Submit(request, customer.UserId, default)).ErrorCode);
+        Assert.Empty(await db.TrainerApplications.ToListAsync());
+        TrainerTestDatabase.Success(await service.Submit(request with { AcknowledgeMembershipEnd = true }, customer.UserId, default));
+        Assert.Single(await db.TrainerApplications.ToListAsync());
+    }
+
+    // UC 3.2 step 8.1: hiring ends the account's own gym membership and its open freezes; yoga plans and other people's plans stay.
+    [SqlTrainerFact]
+    public async Task Hire_ends_only_the_hired_accounts_gym_memberships()
+    {
+        await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
+        var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
+        var member = await AddUser(db, "gym-member", request.Email, request.PhoneNumber, "Member");
+        var friend = await AddUser(db, "gym-friend", "friend@example.test", "0900000031", "Member");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var gym = await AddMembership(db, member.UserId, ComponentType.GYM, MembershipStatus.Frozen, today.AddDays(20));
+        var yoga = await AddMembership(db, member.UserId, ComponentType.YOGA, MembershipStatus.Active, today.AddDays(20));
+        var others = await AddMembership(db, friend.UserId, ComponentType.GYM, MembershipStatus.Active, today.AddDays(20));
+        db.Add(new MembershipFreeze
+        {
+            MemberMembershipId = gym.Id, RequestedByUserId = member.UserId, RequestStatus = FreezeRequestStatus.Active,
+            RequestedStartDate = today, RequestedEndDate = today.AddDays(5)
+        });
+        await db.SaveChangesAsync();
+
+        TrainerTestDatabase.Success(await service.Submit(request with { AcknowledgeMembershipEnd = true }, member.UserId, default));
+        var application = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Hire", "Verified", "Senior", member.UserId), "manager", default));
+
+        db.ChangeTracker.Clear();
+        Assert.Equal(MembershipStatus.Cancelled, (await db.MemberMemberships.SingleAsync(m => m.Id == gym.Id)).MembershipStatus);
+        Assert.Equal(FreezeRequestStatus.Cancelled, (await db.MembershipFreezes.SingleAsync(f => f.MemberMembershipId == gym.Id)).RequestStatus);
+        Assert.Equal(MembershipStatus.Active, (await db.MemberMemberships.SingleAsync(m => m.Id == yoga.Id)).MembershipStatus);
+        Assert.Equal(MembershipStatus.Active, (await db.MemberMemberships.SingleAsync(m => m.Id == others.Id)).MembershipStatus);
+    }
+
+    // An unpaid gym order for the applicant blocks the hire: paying it afterwards would create a gym membership nobody can use.
+    [SqlTrainerFact]
+    public async Task Hire_is_blocked_while_the_applicant_has_an_unpaid_gym_order()
+    {
+        await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
+        var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
+        var member = await AddUser(db, "gym-buyer", request.Email, request.PhoneNumber, "Member");
+        TrainerTestDatabase.Success(await service.Submit(request with { AcknowledgeMembershipEnd = true }, member.UserId, default));
+        var application = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
+        var package = new Package
+        {
+            Name = "Gym", Price = 100_000m, PackageStatus = PackageStatus.Active,
+            Components = [new PackageComponent { ComponentType = ComponentType.GYM, DurationDays = 30 }]
+        };
+        var order = new Order
+        {
+            PurchaserUserId = member.UserId, OrderNumber = "ORD-TEST-PENDING",
+            Items = [new OrderItem { Package = package, BeneficiaryUserId = member.UserId, PackageNameSnapshot = "Gym", UnitPriceSnapshot = 100_000m }]
+        };
+        db.Add(order); await db.SaveChangesAsync();
+
+        var hire = new ReviewTrainerApplicationRequest("Hire", "Verified", "Senior", member.UserId);
+        Assert.Equal("TRAINER_MEMBER_PENDING_ORDER", (await service.Review(application.Id, hire, "manager", default)).ErrorCode);
+        Assert.Equal(["Member"], await db.ApplicationUserRoles.Where(x => x.UserId == member.UserId).Select(x => x.Role.RoleName).ToListAsync());
+
+        await db.Orders.Where(o => o.Id == order.Id).ExecuteUpdateAsync(u => u.SetProperty(o => o.OrderStatus, OrderStatus.Expired));
+        TrainerTestDatabase.Success(await service.Review(application.Id, hire, "manager", default));
     }
 
     // UC 3.2 step 8.3: a member with an unfinished PT contract cannot be hired, and nothing changes.

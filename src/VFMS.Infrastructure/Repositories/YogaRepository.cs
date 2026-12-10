@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
+using VFMS.Application.Services;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
 using VFMS.Infrastructure.Data;
@@ -109,6 +110,11 @@ public sealed class YogaRepository : AuditedRepositoryBase, IYogaRepository
             .Include(s => s.YogaClass)
             .Where(s => s.ScheduledDate == date && s.ScheduleStatus != YogaScheduleStatus.Cancelled)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<PTSession>> GetLearningPtSessionsOnDateAsync(string userId, DateOnly date, DateTime now,
+        CancellationToken cancellationToken = default) =>
+        await Context.PTSessions.AsNoTracking().Where(PersonalTrainingRules.OccupiesTime(now))
+            .Where(s => s.PTPurchase.MemberUserId == userId && s.SessionDate == date).ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<YogaClass>> GetClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default) =>
         await Context.YogaClasses.AsNoTracking()

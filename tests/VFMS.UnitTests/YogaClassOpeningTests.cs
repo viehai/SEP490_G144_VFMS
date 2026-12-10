@@ -333,6 +333,8 @@ public sealed partial class YogaClassOpeningTests
             throw new NotSupportedException();
         public Task<IReadOnlyList<YogaClassSchedule>> GetActiveSessionsOnDateAsync(DateOnly date, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+        public Task<IReadOnlyList<PTSession>> GetLearningPtSessionsOnDateAsync(string userId, DateOnly date, DateTime now,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<YogaClassSchedule>> GetSessionsAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

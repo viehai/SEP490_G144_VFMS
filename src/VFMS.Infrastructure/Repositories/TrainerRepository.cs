@@ -257,6 +257,20 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
             .Where(PersonalTrainingRules.StillRunning(today)).AnyAsync(cancellationToken);
     }
 
+    public Task<bool> HasPendingGymOrderAsync(string userId, CancellationToken cancellationToken = default) =>
+        Context.OrderItems.AnyAsync(i => i.BeneficiaryUserId == userId && i.Order.OrderStatus == OrderStatus.Pending &&
+            i.Package.Components.Any(c => c.ComponentType == ComponentType.GYM), cancellationToken);
+
+    public async Task<IReadOnlyList<MemberMembership>> GetLiveGymMembershipsAsync(string userId, DateOnly today,
+        CancellationToken cancellationToken = default) =>
+        await Context.MemberMemberships.Include(m => m.OrderItem).Include(m => m.MembershipFreezes)
+            .Where(m => m.MemberUserId == userId && m.PackageComponent.ComponentType == ComponentType.GYM &&
+                (m.MembershipStatus == MembershipStatus.AwaitingActivation ||
+                 (m.MembershipStatus == MembershipStatus.Scheduled || m.MembershipStatus == MembershipStatus.Active ||
+                  m.MembershipStatus == MembershipStatus.Frozen || m.MembershipStatus == MembershipStatus.Suspended) &&
+                 m.EndDate >= today))
+            .OrderBy(m => m.EndDate).ToListAsync(cancellationToken);
+
     public Task<TrainerProfile?> FindProfileForHireAsync(string userId, CancellationToken cancellationToken = default) =>
         Context.TrainerProfiles.FirstOrDefaultAsync(x => x.PTUserId == userId,
             cancellationToken);

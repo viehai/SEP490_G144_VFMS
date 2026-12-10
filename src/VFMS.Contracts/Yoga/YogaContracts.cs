@@ -180,8 +180,9 @@ public sealed record MyYogaPastSessionResponse(
 /// <summary>A waiting member is placed automatically when a seat opens (GBR-82), so an entry only shows its place in the queue.</summary>
 public sealed record MyYogaWaitlistResponse(int YogaClassId, string ClassName, int Position);
 
-/// <summary>The signed-in user's yoga plan for the timetable. MaxLevel is the highest class level it books; null with HasPlan = all levels (old plan).</summary>
-public sealed record YogaMyPlanResponse(bool HasPlan, string? MaxLevel);
+/// <summary>The signed-in user's yoga plan for the timetable. MaxLevel is the highest class level it books; null with HasPlan = all levels (old plan).
+/// BusyClassIds are the classes with a session overlapping the user's own PT sessions (learning or teaching), which cannot be booked.</summary>
+public sealed record YogaMyPlanResponse(bool HasPlan, string? MaxLevel, IReadOnlyList<int>? BusyClassIds = null);
 
 /// <summary>A booked class the gym cancelled (GBR-146, GBR-81), with the reason shown to the member.</summary>
 public sealed record MyYogaCancelledClassResponse(int YogaClassId, string ClassName, string? Reason, DateTime CancelledAt);

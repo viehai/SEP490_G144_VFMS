@@ -19,10 +19,10 @@ namespace VFMS.ClientTests;
 public sealed partial class MembershipPlanApiClientTests
 {
     [Fact]
-    public void CheckoutPage_AllowsCustomerAndMember()
+    public void CheckoutPage_AllowsCustomerMemberAndPtTrainer()
     {
         var authorization = Assert.Single(typeof(MembershipCheckout).GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>());
-        Assert.Equal("Customer,Member", authorization.Roles);
+        Assert.Equal("Customer,Member,PT", authorization.Roles);
     }
 
     [Theory]

@@ -1,0 +1,107 @@
+@page "/manager/trainer-access"
+@layout ManagerAdminLayout
+@using Microsoft.AspNetCore.Authorization
+@using VFMS.Client.Components.Operations
+@using VFMS.Contracts.CheckIn
+@attribute [Authorize(Roles = "Manager")]
+@inject VfmsApiClient Api
+
+<PageTitle>Trainer Access | Victor Fitness</PageTitle>
+
+<div class="workspace-page space-y-6">
+    <PageHeader Title="Trainer Access" Description="Quản lý quyền tập Gym miễn phí của huấn luyện viên trong giờ mở cửa." />
+    <Alerts Notice="@_notice" Error="@_error" />
+
+    @if (_trainers is null && _error is null)
+    {
+        <p role="status" class="text-sm text-vfms-text-muted">Đang tải danh sách huấn luyện viên…</p>
+    }
+    else if (_trainers is { Count: 0 })
+    {
+        <p class="@Ui.Card">Phòng tập chưa có huấn luyện viên đang làm việc.</p>
+    }
+    else if (_trainers is { } trainers)
+    {
+        <ul class="@Ui.ListCard" aria-label="Huấn luyện viên">
+            @foreach (var trainer in trainers)
+            {
+                <li @key="trainer.UserId" class="flex flex-wrap items-center justify-between gap-4 border-b border-vfms-border px-5 py-4 last:border-b-0">
+                    <div class="min-w-0">
+                        <p class="break-words font-semibold text-vfms-text">@trainer.FullName</p>
+                        <p class="text-sm text-vfms-text-muted">@(trainer.TrainerRole == "PT" ? "Huấn luyện viên PT" : "Huấn luyện viên Yoga")</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <StatusBadge Status="@(trainer.Enabled && trainer.AccountActive ? "Active" : "Suspended")"
+                                     Label="@AccessLabel(trainer)" />
+                        <button type="button" class="@Ui.Button" disabled="@_busy" @onclick="() => ToggleAccessAsync(trainer)">
+                            @(trainer.Enabled ? "Thu hồi quyền" : "Cấp quyền")
+                        </button>
+                        <button type="button" class="@Ui.Button" disabled="@_busy" @onclick="() => _ending = trainer">Ghi nhận nghỉ việc</button>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+
+    <ConfirmDialog Open="@(_ending is not null)" Title="@($"Ghi nhận {_ending?.FullName} nghỉ việc?")"
+                   Message="Quyền huấn luyện viên và Trainer Access sẽ kết thúc. Hệ thống sẽ đối chiếu gói Gym để chuyển tài khoản về Member hoặc Customer."
+                   ConfirmText="Ghi nhận nghỉ việc" Busy="@_busy" Error="@(_ending is null ? null : _error)"
+                   OnConfirm="EndEmploymentAsync" OnCancel="CancelEndEmployment" />
+</div>
+
+@code {
+    private const string Endpoint = "api/trainer-gym-access";
+    private List<TrainerGymAccessResponse>? _trainers;
+    private TrainerGymAccessResponse? _ending;
+    private bool _busy;
+    private string? _notice, _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _trainers = await Api.GetAsync<List<TrainerGymAccessResponse>>(Endpoint); }
+        catch (ApiException ex) { _error = ex.Message; }
+    }
+
+    private async Task ToggleAccessAsync(TrainerGymAccessResponse trainer)
+    {
+        if (_busy) return;
+        _busy = true;
+        _notice = _error = null;
+        try
+        {
+            var updated = await Api.PutAsync<TrainerGymAccessResponse>(
+                $"{Endpoint}/{Uri.EscapeDataString(trainer.UserId)}", new SetTrainerGymAccessRequest(!trainer.Enabled));
+            var index = _trainers!.FindIndex(row => row.UserId == updated.UserId);
+            _trainers[index] = updated;
+            _notice = updated.Enabled ? $"Đã cấp Trainer Access cho {trainer.FullName}." : $"Đã thu hồi Trainer Access của {trainer.FullName}.";
+        }
+        catch (ApiException ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task EndEmploymentAsync()
+    {
+        if (_busy || _ending is not { } trainer) return;
+        _busy = true;
+        _notice = _error = null;
+        try
+        {
+            var ended = await Api.PostAsync<EndTrainerEmploymentResponse>(
+                $"{Endpoint}/{Uri.EscapeDataString(trainer.UserId)}/end-employment");
+            _trainers!.Remove(trainer);
+            _ending = null;
+            _notice = $"Đã ghi nhận {trainer.FullName} nghỉ việc. Vai trò hiện tại là {ended.Role}.";
+        }
+        catch (ApiException ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private void CancelEndEmployment()
+    {
+        _ending = null;
+        _error = null;
+    }
+
+    private static string AccessLabel(TrainerGymAccessResponse trainer) =>
+        !trainer.Enabled ? "Đã thu hồi" : trainer.AccountActive ? "Đã cấp quyền" : "Tài khoản chưa hoạt động";
+}

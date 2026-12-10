@@ -614,6 +614,10 @@ public sealed class YogaClassService : IYogaClassService
             .Where(s => s.Id != existing?.Id)
             .ToArray();
         var conflict = FindConflict(request.YogaStudioId, instructorId, request.StartTime, request.EndTime, sameDay);
+        if (conflict is null &&
+            (await _repository.GetLearningPtSessionsOnDateAsync(instructorId, request.ScheduledDate, _clock.GetUtcNow().UtcDateTime, cancellationToken))
+                .Any(s => PersonalTrainingRules.Overlaps(request.StartTime, request.EndTime, s.StartTime, s.EndTime)))
+            conflict = "Huấn luyện viên đang có buổi tập PT trong khung giờ này.";
         return conflict is null
             ? null
             : Result<YogaSessionResponse>.Failure(conflict, "YOGA_SESSION_CONFLICT", 409);

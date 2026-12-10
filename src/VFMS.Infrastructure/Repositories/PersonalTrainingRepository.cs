@@ -80,12 +80,13 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
     public Task<string?> GetUserNameAsync(string userId, CancellationToken cancellationToken = default) =>
         Context.ApplicationUsers.Where(u => u.UserId == userId).Select(u => u.FullName).FirstOrDefaultAsync(cancellationToken);
 
-    public Task<int?> GetRoleIdAsync(string roleName, CancellationToken cancellationToken = default) =>
-        Context.ApplicationRoles.Where(role => role.RoleName == roleName).Select(role => (int?)role.Id)
-            .SingleOrDefaultAsync(cancellationToken);
-
-    public Task<ApplicationUserRole?> GetRoleAssignmentAsync(string userId, int roleId, CancellationToken cancellationToken = default) =>
-        Context.ApplicationUserRoles.SingleOrDefaultAsync(role => role.UserId == userId && role.RoleId == roleId, cancellationToken);
+    public async Task ReturnTrainerToCustomerOrMemberAsync(string userId, DateOnly today, CancellationToken cancellationToken)
+    {
+        var user = await Context.ApplicationUsers.WithTrainerInfo()
+            .SingleOrDefaultAsync(u => u.UserId == userId, cancellationToken);
+        if (user != null && user.UserRoles.Any(r => r.Role.RoleName == nameof(UserRole.PT)))
+            await TrainerEmployment.EndAsync(Context, user, today, cancellationToken);
+    }
 
     // Feature 4 serves trainers whose Trainer Role is PT only; Yoga trainers never sell or take over PT contracts.
     private IQueryable<TrainerProfile> PTProfiles => Context.TrainerProfiles
@@ -123,10 +124,13 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         DateOnly from, DateOnly through, CancellationToken cancellationToken = default) =>
         await Context.YogaClassSchedules.AsNoTracking().Where(s => s.ScheduledDate >= from && s.ScheduledDate <= through &&
             (s.ScheduleStatus == YogaScheduleStatus.Scheduled || s.ScheduleStatus == YogaScheduleStatus.Ongoing) &&
-            ((instructorUserId != null && s.YogaClass.InstructorUserId == instructorUserId) || memberUserId != null &&
-                s.YogaClass.Bookings.Any(b => b.MemberUserId == memberUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
-                    (b.StartDate == null || b.StartDate <= s.ScheduledDate) &&
-                    (b.EndDate == null || b.EndDate >= s.ScheduledDate))))
+            // Each user is busy as the class instructor or as a booked learner: a PT trainer may learn yoga and a Yoga Instructor may train with a PT.
+            (instructorUserId != null && ((s.InstructorUserId ?? s.YogaClass.InstructorUserId) == instructorUserId ||
+                    s.YogaClass.Bookings.Any(b => b.MemberUserId == instructorUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
+                        (b.StartDate == null || b.StartDate <= s.ScheduledDate) && (b.EndDate == null || b.EndDate >= s.ScheduledDate))) ||
+                memberUserId != null && ((s.InstructorUserId ?? s.YogaClass.InstructorUserId) == memberUserId ||
+                    s.YogaClass.Bookings.Any(b => b.MemberUserId == memberUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
+                        (b.StartDate == null || b.StartDate <= s.ScheduledDate) && (b.EndDate == null || b.EndDate >= s.ScheduledDate)))))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<PTSession>> GetTeachingSessionsAsync(string trainerUserId, DateOnly from, DateOnly through,
