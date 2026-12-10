@@ -152,6 +152,23 @@ else
     </div>
 </WorkspaceModal>
 
+<WorkspaceModal Open="_membershipDialog" Eyebrow="Ứng tuyển huấn luyện viên" Title="Xác nhận kết thúc gói tập gym" OnClose="CloseMembershipDialog">
+    <div class="trainer-stack">
+        <p>Bạn đang có gói tập gym còn hiệu lực:</p>
+        <ul class="trainer-list">
+            @foreach (var membership in _prefill?.GymMemberships ?? [])
+            {
+                <li>@membership.PackageName — @(membership.EndDate is { } end ? $"hết hạn {end:dd/MM/yyyy}" : "chờ kích hoạt")</li>
+            }
+        </ul>
+        <p>Nếu bạn được tuyển, gói gym sẽ <strong>kết thúc ngay và không được hoàn tiền</strong>. Gói yoga còn hạn vẫn được giữ để học tiếp. Hợp đồng PT chưa kết thúc sẽ chặn việc tuyển dụng cho tới khi hợp đồng kết thúc.</p>
+        <div class="trainer-row">
+            <button type="button" class="trainer-button trainer-primary" @onclick="ConfirmMembershipEndAsync">Xác nhận và nộp hồ sơ</button>
+            <button type="button" class="trainer-button" @onclick="CloseMembershipDialog">Quay lại</button>
+        </div>
+    </div>
+</WorkspaceModal>
+
 @code {
     [Parameter] public TrainerProfileResponse? Profile { get; set; }
     [Parameter] public string? Email { get; set; }
@@ -166,7 +183,7 @@ else
     private string _name = "", _email = "", _phone = "", _gender = "", _specialty = "", _trainerRole = "", _bio = "";
     private DateOnly? _birthDate;
     private int _experience, _fileVersion;
-    private bool _consent, _busy, _termsDialog, _termsOpened;
+    private bool _consent, _busy, _termsDialog, _termsOpened, _membershipDialog, _membershipAcknowledged;
     private TrainerApplicantPrefill? _prefill;
     private string? _error, _fileError;
     private Dictionary<string, string> _fieldErrors = [];
@@ -262,7 +279,7 @@ else
             IsUpdate ? null : _links.Select(link => link.Url.Trim()).Where(url => url.Length > 0).ToList(),
             IsUpdate ? _links.Where(link => !string.IsNullOrWhiteSpace(link.Url)).Select(link =>
                 new TrainerCertificateLinkInput(link.Url.Trim(), string.IsNullOrEmpty(link.Replaces) ? null : link.Replaces)).ToList() : null,
-            IsUpdate ? null : _trainerRole);
+            IsUpdate ? null : _trainerRole, _membershipAcknowledged);
         _fieldErrors = new SubmitTrainerApplicationValidator().Validate(request).Errors
             .Select(issue => FieldKey(issue.PropertyName))
             .Distinct().ToDictionary(key => key, key => FieldMessage(key) +
@@ -273,6 +290,12 @@ else
             _fieldErrors["Certificates"] = "Mỗi chứng chỉ hiện tại chỉ được thay thế một lần trong cùng hồ sơ.";
         _bannedWords = [];
         if (_fieldErrors.Count > 0) return;
+        // A signed-in applicant with a live gym membership confirms it ends on hire before the application is sent.
+        if (!IsUpdate && !_membershipAcknowledged && _prefill?.GymMemberships is { Count: > 0 })
+        {
+            _membershipDialog = true;
+            return;
+        }
 
         _busy = true;
         try
@@ -303,7 +326,16 @@ else
                 _ => ex.Message
             };
         }
-        finally { _busy = false; }
+        finally { _busy = false; _membershipAcknowledged = false; }
+    }
+
+    private void CloseMembershipDialog() => _membershipDialog = false;
+
+    private async Task ConfirmMembershipEndAsync()
+    {
+        _membershipDialog = false;
+        _membershipAcknowledged = true;
+        await SubmitAsync();
     }
 
     private static readonly HashSet<string> SimpleFields =

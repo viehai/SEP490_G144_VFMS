@@ -28,7 +28,14 @@ public sealed class YogaBookingRepository : AuditedRepositoryBase, IYogaBookingR
     public async Task<IReadOnlyList<PTSession>> GetMemberPtSessionsAsync(string userId, DateOnly from, DateOnly through,
         DateTime now, CancellationToken cancellationToken = default) =>
         await Context.PTSessions.AsNoTracking().Where(PersonalTrainingRules.OccupiesTime(now))
-            .Where(s => s.PTPurchase.MemberUserId == userId && s.SessionDate >= from && s.SessionDate <= through)
+            // A PT trainer who learns yoga is busy while teaching too.
+            .Where(s => (s.PTPurchase.MemberUserId == userId || s.PTUserId == userId) && s.SessionDate >= from && s.SessionDate <= through)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<YogaClassSchedule>> GetUpcomingSessionsAsync(DateOnly from, CancellationToken cancellationToken = default) =>
+        await Context.YogaClassSchedules.AsNoTracking()
+            .Where(s => s.ScheduledDate >= from && (s.ScheduleStatus == YogaScheduleStatus.Scheduled || s.ScheduleStatus == YogaScheduleStatus.Ongoing) &&
+                (s.YogaClass.ClassStatus == YogaClassStatus.Open || s.YogaClass.ClassStatus == YogaClassStatus.Full))
             .ToListAsync(cancellationToken);
 
     public Task<bool> IsActiveInstructorAsync(string userId, CancellationToken cancellationToken = default) =>

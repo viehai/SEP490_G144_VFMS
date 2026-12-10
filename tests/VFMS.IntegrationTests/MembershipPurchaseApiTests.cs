@@ -110,13 +110,13 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         await db.Database.EnsureCreatedAsync();
         var gym = new Gym { GymName = "VFMS" };
         var otherGym = new Gym { GymName = "Other gym" };
-        var roles = new[] { "Customer", "Member", "Staff", "Manager", "PT" }
+        var roles = new[] { "Customer", "Member", "Staff", "Manager", "PT", "YogaInstructor" }
             .ToDictionary(role => role, role => new ApplicationRole { RoleName = role });
         db.ApplicationUsers.AddRange(
             User("buyer", gym, roles["Customer"], roles["PT"]), User("member", gym, roles["Member"]),
             User("gift", gym, roles["Customer"]), User("locked", gym, roles["Customer"], status: AccountStatus.Locked),
             User("staff", gym, roles["Staff"]), User("other-staff", otherGym, roles["Staff"]),
-            User("manager", gym, roles["Manager"]));
+            User("manager", gym, roles["Manager"]), User("pt-trainer", gym, roles["PT"]), User("yoga-trainer", gym, roles["YogaInstructor"]));
         var basic = Plan("Basic", 500_000m, PackageStatus.Active);
         var combo = Plan("Combo", 800_000m, PackageStatus.Active);
         combo.Components.Add(new PackageComponent { ComponentType = ComponentType.YOGA, DurationMonths = 1 });
@@ -124,7 +124,7 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         db.Packages.AddRange(basic, combo, inactive);
         // Trainer Roles as the AddTrainerRoles migration seeds them; EnsureCreated does not run migrations.
         var ptTrainer = new TrainerRole { RoleName = TrainerRole.PT, Role = roles["PT"] };
-        var yogaTrainer = new TrainerRole { RoleName = TrainerRole.Yoga, Role = new ApplicationRole { RoleName = "YogaInstructor" } };
+        var yogaTrainer = new TrainerRole { RoleName = TrainerRole.Yoga, Role = roles["YogaInstructor"] };
         db.TrainerRoles.AddRange(ptTrainer, yogaTrainer);
         await db.SaveChangesAsync();
         (_basic, _combo, _inactive) = (basic.Id, combo.Id, inactive.Id);
@@ -149,6 +149,26 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         using var client = Client(user, role);
         using var response = await client.PostAsJsonAsync(Route, Purchase([new(_basic)]));
         Assert.Equal(expected, response.StatusCode);
+    }
+
+    // Cách 1: a PT trainer learns yoga only. A Yoga Instructor trains with a PT through the PT checkout, so no plan sold here is theirs.
+    [Fact]
+    public async Task TrainersBuyOnlyThePlansOfTheOtherTrade()
+    {
+        var yoga = await SeedYogaPlanAsync();
+        await SeedYogaClassAsync("yoga-trainer", _clock.Now.UtcDateTime.AddDays(3), instructorTeaches: false);
+        using var pt = Client("pt-trainer", "PT");
+        using var yogaTrainer = Client("yoga-trainer", "YogaInstructor");
+        async Task Expect(HttpClient client, int plan, HttpStatusCode expected)
+        {
+            using var response = await client.PostAsJsonAsync(Route, Purchase([new(plan)]));
+            Assert.True(expected == response.StatusCode, $"plan {plan}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        }
+        await Expect(pt, yoga, HttpStatusCode.Created);
+        await Expect(pt, _basic, HttpStatusCode.Forbidden);
+        await Expect(pt, _combo, HttpStatusCode.Forbidden);
+        await Expect(yogaTrainer, yoga, HttpStatusCode.Forbidden);
+        await Expect(yogaTrainer, _basic, HttpStatusCode.Forbidden);
     }
 
     [Fact]

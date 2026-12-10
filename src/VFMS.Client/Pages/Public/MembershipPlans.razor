@@ -323,7 +323,7 @@
                                     }
                                 </NotAuthorized>
                                 <Authorized Context="auth">
-                                    @if (package.ComponentType is "GYM" or "YOGA" && (auth.User.IsInRole("Customer") || auth.User.IsInRole("Member")))
+                                    @if (package.ComponentType is "GYM" or "YOGA" && (auth.User.IsInRole("Customer") || auth.User.IsInRole("Member") || auth.User.IsInRole("PT") && package.ComponentType == "YOGA"))
                                     {
                                         <button type="button" disabled="@(Cart.Count >= MembershipCart.MaximumItems)" aria-label="Thêm @package.Name vào giỏ"
                                                 @onclick="() => Cart.Add(package.Id, package.Name, package.Price)"

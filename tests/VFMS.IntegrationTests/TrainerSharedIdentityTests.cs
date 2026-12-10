@@ -33,6 +33,7 @@ public class TrainerSharedIdentityTests
         await db.SaveChangesAsync();
         TrainerTestDatabase.Success(await fixture.Service.Submit(TrainerTestDatabase.Request, null, default));
         var id = await db.TrainerApplications.Select(a => a.Id).SingleAsync();
+        TrainerTestDatabase.Success(await fixture.Service.Review(id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await fixture.Service.Review(id, new("Interview", "Interview complete"), "manager", default));
         db.ChangeTracker.Clear();
         TrainerTestDatabase.Success(await fixture.Service.Review(id, new("Hire", "Verified", "Junior", user.UserId), "manager", default));

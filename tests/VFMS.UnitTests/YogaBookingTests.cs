@@ -429,6 +429,8 @@ public sealed partial class YogaBookingTests
             DateTime now, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<PTSession>>(PtSessions.Where(PersonalTrainingRules.OccupiesTime(now).Compile())
                 .Where(s => s.PTPurchase.MemberUserId == userId && s.SessionDate >= from && s.SessionDate <= through).ToList());
+        public Task<IReadOnlyList<YogaClassSchedule>> GetUpcomingSessionsAsync(DateOnly from, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<YogaClassSchedule>>(Class?.Schedules.Where(s => s.ScheduledDate >= from).ToList() ?? []);
         public Task ExecuteInTransactionAsync(Func<Task> work, CancellationToken cancellationToken = default) => work();
         public Task<IReadOnlyList<string>> GetActiveUserIdsInRoleAsync(string roleName, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);

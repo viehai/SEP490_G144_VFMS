@@ -42,6 +42,29 @@ public sealed partial class YogaBookingTests
     }
 
     [Theory]
+    [InlineData(9, 30, 10, 30, true)]
+    [InlineData(8, 0, 9, 0, false)]     // ends when the class starts
+    [InlineData(10, 0, 11, 0, false)]   // starts when the class ends
+    public async Task MyPlanMarksTheClassBusyOnlyWhenAPtSessionOverlapsIt(int sh, int sm, int eh, int em, bool busy)
+    {
+        var (repo, service, yoga) = Setup();
+        repo.PtSessions.Add(PtSession("m1", Today.AddDays(3), new(sh, sm), new(eh, em)));
+
+        var plan = (await service.GetMyPlanAsync("m1")).Data!;
+
+        if (busy) Assert.Equal([yoga.Id], plan.BusyClassIds!);
+        else Assert.Null(plan.BusyClassIds);
+    }
+
+    [Fact]
+    public async Task MyPlanHasNoBusyClassesForAUserWithoutPtSessions()
+    {
+        var (_, service, _) = Setup();
+
+        Assert.Null((await service.GetMyPlanAsync("m1")).Data!.BusyClassIds);
+    }
+
+    [Theory]
     [InlineData(PTSessionStatus.Scheduled, 10, false)]
     [InlineData(PTSessionStatus.ReschedulePending, 10, false)]
     [InlineData(PTSessionStatus.CheckoutHold, 10, false)]

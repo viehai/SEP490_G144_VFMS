@@ -111,7 +111,7 @@
                 }
                 else
                 {
-                    <AuthorizeView Roles="Customer,Member">
+                    <AuthorizeView Roles='@(package.ComponentType == "YOGA" ? "Customer,Member,PT" : "Customer,Member")'>
                         <Authorized>
                             <button type="button" class="@PrimaryAction w-full" disabled="@(Cart.Count >= MembershipCart.MaximumItems)"
                                     @onclick="() => AddToCart(package)">Thêm vào giỏ</button>

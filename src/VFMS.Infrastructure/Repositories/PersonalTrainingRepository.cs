@@ -123,10 +123,13 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         DateOnly from, DateOnly through, CancellationToken cancellationToken = default) =>
         await Context.YogaClassSchedules.AsNoTracking().Where(s => s.ScheduledDate >= from && s.ScheduledDate <= through &&
             (s.ScheduleStatus == YogaScheduleStatus.Scheduled || s.ScheduleStatus == YogaScheduleStatus.Ongoing) &&
-            ((instructorUserId != null && s.YogaClass.InstructorUserId == instructorUserId) || memberUserId != null &&
-                s.YogaClass.Bookings.Any(b => b.MemberUserId == memberUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
-                    (b.StartDate == null || b.StartDate <= s.ScheduledDate) &&
-                    (b.EndDate == null || b.EndDate >= s.ScheduledDate))))
+            // Each user is busy as the class instructor or as a booked learner: a PT trainer may learn yoga and a Yoga Instructor may train with a PT.
+            (instructorUserId != null && ((s.InstructorUserId ?? s.YogaClass.InstructorUserId) == instructorUserId ||
+                    s.YogaClass.Bookings.Any(b => b.MemberUserId == instructorUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
+                        (b.StartDate == null || b.StartDate <= s.ScheduledDate) && (b.EndDate == null || b.EndDate >= s.ScheduledDate))) ||
+                memberUserId != null && ((s.InstructorUserId ?? s.YogaClass.InstructorUserId) == memberUserId ||
+                    s.YogaClass.Bookings.Any(b => b.MemberUserId == memberUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
+                        (b.StartDate == null || b.StartDate <= s.ScheduledDate) && (b.EndDate == null || b.EndDate >= s.ScheduledDate)))))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<PTSession>> GetTeachingSessionsAsync(string trainerUserId, DateOnly from, DateOnly through,

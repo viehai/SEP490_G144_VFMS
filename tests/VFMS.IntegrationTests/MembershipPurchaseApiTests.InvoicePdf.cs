@@ -24,7 +24,6 @@ public sealed partial class MembershipPurchaseApiTests
     [InlineData(null, null, HttpStatusCode.Unauthorized)]
     [InlineData("staff", "Staff", HttpStatusCode.Forbidden)]
     [InlineData("manager", "Manager", HttpStatusCode.Forbidden)]
-    [InlineData("buyer", "PT", HttpStatusCode.Forbidden)]
     [InlineData("manager", "Admin", HttpStatusCode.Forbidden)]
     public async Task InvoicePdfRequiresCustomerOrMemberRole(string? actor, string? role, HttpStatusCode expected)
     {

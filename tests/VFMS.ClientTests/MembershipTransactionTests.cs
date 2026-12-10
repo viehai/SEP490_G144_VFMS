@@ -83,7 +83,7 @@ public sealed partial class MembershipPlanApiClientTests
     [Theory]
     [InlineData(typeof(MyTransactions))]
     [InlineData(typeof(TransactionDetail))]
-    public async Task TransactionPages_AuthorizeCustomerAndMemberAndDenyOtherRoles(Type page)
+    public async Task TransactionPages_AuthorizeLearnersAndDenyStaffRoles(Type page)
     {
         using var services = new ServiceCollection().AddLogging().AddAuthorizationCore().BuildServiceProvider();
         var metadata = page.GetCustomAttributes<AuthorizeAttribute>().ToArray();
@@ -93,7 +93,7 @@ public sealed partial class MembershipPlanApiClientTests
         {
             var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "Test"));
             var allowed = await services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(principal, null, policy!);
-            Assert.Equal(role is "Customer" or "Member", allowed.Succeeded);
+            Assert.Equal(role is "Customer" or "Member" or "PT", allowed.Succeeded);
         }
         Assert.False((await services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(new ClaimsPrincipal(), null, policy!)).Succeeded);
     }
@@ -170,8 +170,8 @@ public sealed partial class MembershipPlanApiClientTests
     [InlineData("Manager", false)]
     [InlineData("Staff", false)]
     [InlineData("Admin", false)]
-    [InlineData("PT", false)]
-    public async Task PublicNavigation_ShowsTransactionHistoryOnlyForCustomerOrMember(string role, bool visible)
+    [InlineData("PT", true)]
+    public async Task PublicNavigation_ShowsTransactionHistoryForCustomerMemberAndPtLearners(string role, bool visible)
     {
         var html = await RenderTransactionLayoutAsync("<p>Portal</p>", role);
         Assert.Equal(visible, html.Contains("href=\"/my-transactions\"", StringComparison.Ordinal));

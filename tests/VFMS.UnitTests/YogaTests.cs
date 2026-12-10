@@ -134,6 +134,22 @@ public sealed partial class YogaTests
         Assert.Equal("YOGA_SESSION_CONFLICT", result.ErrorCode);
     }
 
+    [Theory]
+    [InlineData(9, 30, 10, 30, true)]    // overlaps the instructor's PT session
+    [InlineData(10, 0, 11, 0, false)]    // starts when the PT session ends
+    public async Task CreateSessionIsRejectedOnlyWhileTheInstructorTrainsWithAPt(int sh, int sm, int eh, int em, bool rejected)
+    {
+        var repo = Seeded(out var yogaClass, out var studio);
+        repo.LearningPtSessions.Add(new PTSession { SessionDate = Today.AddDays(10), StartTime = new(9, 0), EndTime = new(10, 0) });
+        var service = new YogaClassService(repo, Clock);
+
+        var result = await service.CreateSessionAsync(
+            new YogaSessionRequest(yogaClass.Id, studio.Id, Today.AddDays(10), new(sh, sm), new(eh, em)), "manager", null);
+
+        Assert.Equal(rejected, !result.IsSuccess);
+        if (rejected) Assert.Equal("YOGA_SESSION_CONFLICT", result.ErrorCode);
+    }
+
     [Fact]
     public async Task ClassesCanRunAtTheSameTimeInAnotherStudioWithAnotherInstructor()   // GBR-74/75: only room or instructor clash
     {
@@ -644,6 +660,10 @@ public sealed partial class YogaTests
         public Task<IReadOnlyList<YogaClassSchedule>> GetActiveSessionsOnDateAsync(DateOnly date, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<YogaClassSchedule>>(
                 Sessions.Where(s => s.ScheduledDate == date && s.ScheduleStatus != YogaScheduleStatus.Cancelled).ToArray());
+        public List<PTSession> LearningPtSessions { get; } = [];
+        public Task<IReadOnlyList<PTSession>> GetLearningPtSessionsOnDateAsync(string userId, DateOnly date, DateTime now,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<PTSession>>(LearningPtSessions.Where(s => s.SessionDate == date).ToArray());
         public List<DateOnly> LockedDates { get; } = [];
         public Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default)
         {
