@@ -142,8 +142,7 @@ public class TrainerReadinessTests
                 Profile.AcceptingNewMembers || !Profile.IsActive ? [] : [Profile]),
             "GetAcceptingProfilesWithAccruedDaysAsync" => Task.FromResult<IReadOnlyList<TrainerProfile>>(
                 Profile.AcceptingNewMembers && Profile.NotAcceptingAccumulatedDays > 0 ? [Profile] : []),
-            "GetRoleIdAsync" => Task.FromResult<int?>(1),
-            "GetRoleAssignmentAsync" => Task.FromResult<ApplicationUserRole?>(null),
+            "ReturnTrainerToCustomerOrMemberAsync" => Task.CompletedTask,
             "Add" or "Remove" => null,
             "SaveChangesAsync" => Task.CompletedTask,
             _ => throw new NotSupportedException(method.Name)

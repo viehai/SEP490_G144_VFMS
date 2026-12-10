@@ -22,6 +22,7 @@ public partial class WorkspaceNavigation
             new("Chính sách chung", "/manager/general-policies", "Manager")),
         new("Huấn luyện viên & PT",
             new("Hồ sơ huấn luyện viên", "/manager/trainer-applications", "Manager"),
+            new("Trainer Access", "/manager/trainer-access", "Manager"),
             new("Quản lý gói PT", "/manager/pt-packages", "Manager"),
             new("Duyệt bảo lưu PT", "/manager/pt-freeze-requests", "Manager"),
             new("Tranh chấp điểm danh", "/manager/pt-attendance-disputes", "Manager")),

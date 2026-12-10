@@ -25,6 +25,9 @@ public interface ICheckInRepository : IAuditedRepository
     /// with their open-visit status.</summary>
     Task<IReadOnlyList<(ApplicationUser User, bool IsCheckedIn)>> SearchMembersAsync(
         string term, CancellationToken cancellationToken = default);
+    Task<int?> GetManagerGymAsync(string managerId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ApplicationUser>> GetGymTrainersAsync(int gymId, CancellationToken cancellationToken);
+    Task<string> ReturnTrainerToCustomerOrMemberAsync(ApplicationUser trainer, DateOnly today, CancellationToken cancellationToken);
 }
 
 /// <summary>Issues and redeems the member's QR token, valid until midnight gym time (kiosk UC-44/45, yoga attendance UC-42).</summary>

@@ -80,6 +80,15 @@
                         </nav>
                     </section>
                 </AuthorizeView>
+                <AuthorizeView Roles="PT,YogaInstructor">
+                    <section class="rounded-xl border border-[#D8D1CD] bg-[#F8F5F2] p-6 shadow-sm" aria-labelledby="trainer-access-title">
+                        <h2 id="trainer-access-title" class="text-sm font-semibold text-[#242424]">Check-in phòng Gym</h2>
+                        <nav class="mt-3 divide-y divide-[#D8D1CD] text-sm font-semibold text-[#242424]">
+                            <a href="/face-id" class="flex justify-between py-3 hover:text-[#B83A3A]">Đăng ký Face ID <span aria-hidden="true">↗</span></a>
+                            <a href="/my-qr" class="flex justify-between py-3 hover:text-[#B83A3A]">Mã QR của tôi <span aria-hidden="true">↗</span></a>
+                        </nav>
+                    </section>
+                </AuthorizeView>
             </aside>
 
             <div class="min-w-0 space-y-6">

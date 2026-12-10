@@ -9,7 +9,7 @@ namespace VFMS.API.Controllers;
 /// <summary>UC-43/UC-52 Manage Face Recognition Profile (Customer, Member).</summary>
 [ApiController]
 [Route("api/face-profile")]
-[Authorize(Roles = "Customer,Member")]
+[Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 [Produces("application/json")]
 public sealed class FaceProfileController : ControllerBase
 {
@@ -40,7 +40,7 @@ public sealed class FaceProfileController : ControllerBase
 /// <summary>The member's short-lived QR code for the kiosk and yoga attendance.</summary>
 [ApiController]
 [Route("api/my-qr")]
-[Authorize(Roles = "Customer,Member")]
+[Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 [Produces("application/json")]
 public sealed class MemberQrController : ControllerBase
 {
