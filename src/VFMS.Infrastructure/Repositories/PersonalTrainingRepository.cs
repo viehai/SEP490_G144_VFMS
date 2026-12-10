@@ -80,12 +80,13 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
     public Task<string?> GetUserNameAsync(string userId, CancellationToken cancellationToken = default) =>
         Context.ApplicationUsers.Where(u => u.UserId == userId).Select(u => u.FullName).FirstOrDefaultAsync(cancellationToken);
 
-    public Task<int?> GetRoleIdAsync(string roleName, CancellationToken cancellationToken = default) =>
-        Context.ApplicationRoles.Where(role => role.RoleName == roleName).Select(role => (int?)role.Id)
-            .SingleOrDefaultAsync(cancellationToken);
-
-    public Task<ApplicationUserRole?> GetRoleAssignmentAsync(string userId, int roleId, CancellationToken cancellationToken = default) =>
-        Context.ApplicationUserRoles.SingleOrDefaultAsync(role => role.UserId == userId && role.RoleId == roleId, cancellationToken);
+    public async Task ReturnTrainerToCustomerOrMemberAsync(string userId, DateOnly today, CancellationToken cancellationToken)
+    {
+        var user = await Context.ApplicationUsers.WithTrainerInfo()
+            .SingleOrDefaultAsync(u => u.UserId == userId, cancellationToken);
+        if (user != null && user.UserRoles.Any(r => r.Role.RoleName == nameof(UserRole.PT)))
+            await TrainerEmployment.EndAsync(Context, user, today, cancellationToken);
+    }
 
     // Feature 4 serves trainers whose Trainer Role is PT only; Yoga trainers never sell or take over PT contracts.
     private IQueryable<TrainerProfile> PTProfiles => Context.TrainerProfiles

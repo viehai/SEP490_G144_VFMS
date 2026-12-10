@@ -42,7 +42,7 @@ public class FeatureSchemaSimplificationTests
     }
 
     [Theory]
-    [InlineData(typeof(ApplicationUser), 21)]
+    [InlineData(typeof(ApplicationUser), 22)]
     [InlineData(typeof(PhysicalProfile), 18)]
     [InlineData(typeof(UploadedImage), 9)]
     [InlineData(typeof(Order), 9)]

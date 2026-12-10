@@ -26,7 +26,7 @@ public sealed partial class RouterAuthenticationTests
                 "Vận hành phòng tập", "/staff/check-ins", "/kiosk", "/manager/yoga", "/manager/competitions",
                 "Gói hội viên & chính sách", "/manager/membership-plans", "/manager/membership-freeze-policy",
                 "/manager/membership-freeze-requests", "/manager/general-policies",
-                "Huấn luyện viên & PT", "/manager/trainer-applications", "/manager/pt-packages",
+                "Huấn luyện viên & PT", "/manager/trainer-applications", "/manager/trainer-access", "/manager/pt-packages",
                 "/manager/pt-freeze-requests", "/manager/pt-attendance-disputes",
                 "Thiết bị & mua sắm", "/manager/equipment", "/manager/exercises", "/manager/equipment-issues", "/manager/purchase-proposals",
                 "Tủ đồ", "/manager/lockers", "/manager/locker-pricing", "/manager/locker-operations", "/manager/locker-clearances",

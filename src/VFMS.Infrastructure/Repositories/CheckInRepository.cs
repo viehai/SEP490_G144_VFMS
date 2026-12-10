@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
+using VFMS.Application.Services;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
 using VFMS.Infrastructure.Data;
@@ -40,7 +41,8 @@ public sealed class CheckInRepository : AuditedRepositoryBase, ICheckInRepositor
         var users = Context.Database.IsSqlServer()
             ? Context.ApplicationUsers.FromSqlInterpolated($"SELECT * FROM [ApplicationUsers] WITH (UPDLOCK) WHERE [UserId] = {userId}")
             : Context.ApplicationUsers.Where(user => user.UserId == userId);
-        var result = await action(await users.AsNoTracking().SingleOrDefaultAsync(cancellationToken));
+        var result = await action(await users.Include(u => u.Gym).WithTrainerInfo().AsSplitQuery()
+            .SingleOrDefaultAsync(cancellationToken));
         await transaction.CommitAsync(cancellationToken);
         return result;
     }
@@ -54,8 +56,9 @@ public sealed class CheckInRepository : AuditedRepositoryBase, ICheckInRepositor
     public async Task<IReadOnlyList<(ApplicationUser User, bool IsCheckedIn)>> SearchMembersAsync(
         string term, CancellationToken cancellationToken = default)
     {
-        var users = await Context.ApplicationUsers.AsNoTracking()
-            .Where(u => u.UserRoles.Any(r => r.Role.RoleName == "Member" || r.Role.RoleName == "Customer"))
+        var users = await Context.ApplicationUsers.AsNoTracking().Include(u => u.Gym).WithTrainerInfo().AsSplitQuery()
+            .Where(u => u.UserRoles.Any(r => r.Role.RoleName == "Member" || r.Role.RoleName == "Customer" ||
+                r.Role.RoleName == nameof(UserRole.PT) || r.Role.RoleName == TrainerGymAccessRules.YogaInstructor))
             .Where(u => u.FullName.Contains(term) || u.PhoneNumber.Contains(term) ||
                         Context.MemberMemberships.Any(m => m.MemberUserId == u.UserId && m.OrderItem.Order.OrderNumber == term) ||
                         Context.PTPurchases.Any(p => p.MemberUserId == u.UserId && p.Order != null && p.Order.OrderNumber == term))
@@ -66,4 +69,18 @@ public sealed class CheckInRepository : AuditedRepositoryBase, ICheckInRepositor
             .Select(c => c.MemberUserId).ToListAsync(cancellationToken);
         return users.Select(u => (u, inside.Contains(u.UserId))).ToList();
     }
+
+    public Task<int?> GetManagerGymAsync(string managerId, CancellationToken cancellationToken) =>
+        Context.ApplicationUsers.Where(u => u.UserId == managerId && u.AccountStatus == AccountStatus.Active &&
+                !u.IsBanned && u.UserRoles.Any(r => r.Role.RoleName == nameof(UserRole.Manager)))
+            .Select(u => (int?)u.GymId).SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<ApplicationUser>> GetGymTrainersAsync(int gymId, CancellationToken cancellationToken) =>
+        await Context.ApplicationUsers.AsNoTracking().WithTrainerInfo()
+            .Where(u => u.GymId == gymId && u.UserRoles.Any(r =>
+                r.Role.RoleName == nameof(UserRole.PT) || r.Role.RoleName == TrainerGymAccessRules.YogaInstructor))
+            .OrderBy(u => u.FullName).ThenBy(u => u.UserId).ToListAsync(cancellationToken);
+
+    public Task<string> ReturnTrainerToCustomerOrMemberAsync(ApplicationUser trainer, DateOnly today, CancellationToken cancellationToken) =>
+        TrainerEmployment.EndAsync(Context, trainer, today, cancellationToken);
 }

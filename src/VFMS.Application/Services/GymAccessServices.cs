@@ -47,6 +47,9 @@ internal static class GymAccessMessages
     public const string AccountLocked = "Tài khoản hội viên đang bị khóa. Vui lòng liên hệ lễ tân.";
     public const string AccountLockedCode = "MEMBER_ACCOUNT_LOCKED";
     public const string DeniedCode = "ACCESS_DENIED";
+    public const string GymClosed = "Trainer Access có hiệu lực trong giờ mở cửa của phòng tập.";
+    public const string GymClosedCode = "TRAINER_ACCESS_GYM_CLOSED";
+    public const string TrainerAccessRevokedCode = "TRAINER_ACCESS_REVOKED";
     /// <summary>Kiosk scan matched no member (face not enrolled, QR token expired or replaced).</summary>
     public const string NotRecognisedCode = "SCAN_NOT_RECOGNISED";
 
@@ -66,6 +69,8 @@ internal static class GymAccessMessages
         "AwaitingActivation" => "Chờ kích hoạt",
         "PendingPayment" => "Chờ thanh toán",
         "Completed" => "Đã hoàn thành",
+        "GymClosed" => "Ngoài giờ mở cửa",
+        "TrainerAccessRevoked" => "Đã thu hồi Trainer Access",
         _ => status
     };
 
@@ -171,9 +176,17 @@ public sealed class CheckInService : ICheckInService
             .ToLookup(plan => plan.MemberUserId);
         return Result<IReadOnlyList<FrontDeskMemberResponse>>.Success(rows.Select(r =>
         {
+            var trainerAccess = TrainerGymAccessRules.CanTrainForFree(r.User);
             var plan = EntryPlan.Best(plans[r.User.UserId]);
+            var status = plan?.Status ?? "None";
+            if (trainerAccess)
+                status = TrainerGymAccessRules.IsGymOpen(r.User.Gym, now) ? "Active" : "GymClosed";
+            else if (plan is not { IsActive: true } && r.User.TrainerGymAccessRevoked &&
+                TrainerGymAccessRules.TrainerRoleOf(r.User) is not null)
+                status = "TrainerAccessRevoked";
             return new FrontDeskMemberResponse(r.User.UserId, r.User.FullName, r.User.PhoneNumber,
-                plan?.Status ?? "None", plan?.ValidThrough, r.IsCheckedIn, r.User.AccountStatus == AccountStatus.Locked);
+                status, trainerAccess ? null : plan?.ValidThrough, r.IsCheckedIn,
+                r.User.AccountStatus == AccountStatus.Locked, trainerAccess);
         }).ToList());
     }
 
@@ -291,10 +304,19 @@ public sealed class CheckInService : ICheckInService
         var now = _clock.GetUtcNow().UtcDateTime;
         var today = DateOnly.FromDateTime(now + YogaTime.GymOffset);
         var userId = user.UserId;
-        var plan = EntryPlan.Best(await _access.GetEntryPlansAsync([userId], today, now, cancellationToken));
-        if (plan is not { IsActive: true, ValidThrough: { } validThrough })
+        var trainerAccess = TrainerGymAccessRules.CanTrainForFree(user);
+        if (trainerAccess && !TrainerGymAccessRules.IsGymOpen(user.Gym, now))
+            return Result<CheckInResultResponse>.Failure(GymAccessMessages.GymClosed, GymAccessMessages.GymClosedCode, 403);
+
+        var plan = trainerAccess ? null : EntryPlan.Best(await _access.GetEntryPlansAsync([userId], today, now, cancellationToken));
+        if (!trainerAccess && plan is not { IsActive: true, ValidThrough: not null })
+        {
+            if (user.TrainerGymAccessRevoked && TrainerGymAccessRules.TrainerRoleOf(user) is not null)
+                return Result<CheckInResultResponse>.Failure("Trainer Access của bạn đã bị thu hồi. Vui lòng liên hệ quản lý.",
+                    GymAccessMessages.TrainerAccessRevokedCode, 403);
             return Result<CheckInResultResponse>.Failure(
                 GymAccessMessages.DeniedWithStatus(plan?.Status ?? "None"), GymAccessMessages.DeniedCode, 403);
+        }
 
         if (await _repository.GetOpenCheckInAsync(userId, cancellationToken) is { } open)
         {
@@ -309,7 +331,7 @@ public sealed class CheckInService : ICheckInService
         var checkIn = new CheckIn
         {
             MemberUserId = userId,
-            MemberMembershipId = plan.MemberMembershipId,
+            MemberMembershipId = plan?.MemberMembershipId,
             CheckinTime = now,
             CheckinMethod = method,
             HandledByUserId = staffUserId,
@@ -318,9 +340,11 @@ public sealed class CheckInService : ICheckInService
         _repository.Add(checkIn);
 
         await _repository.SaveChangesAsync(cancellationToken);   // Persist the visit and any stale visit closure together.
+        var message = trainerAccess
+            ? $"Chào mừng, {user.FullName}! Mời bạn vào tập Gym bằng Trainer Access."
+            : GymAccessMessages.Welcome(user.FullName, plan!.ValidThrough!.Value);
         return Result<CheckInResultResponse>.Success(new CheckInResultResponse(
-            checkIn.Id, userId, user.FullName, validThrough, now,
-            GymAccessMessages.Welcome(user.FullName, validThrough)), 201);
+            checkIn.Id, userId, user.FullName, plan?.ValidThrough, now, message), 201);
     }
 
     private static double Distance(IReadOnlyList<float> a, IReadOnlyList<float> b)

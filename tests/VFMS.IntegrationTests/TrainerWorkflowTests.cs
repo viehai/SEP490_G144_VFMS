@@ -363,6 +363,22 @@ public class TrainerWorkflowTests
     }
 
     [SqlTrainerFact]
+    public async Task TrainerAccessCanBeChangedUnderTheSqlServerVisitLock()
+    {
+        await using var fixture = new TrainerTestDatabase();
+        await fixture.Initialize();
+        var hired = await fixture.Hire();
+        var trainerId = hired.HiredUserId!;
+        await using (var db = fixture.CreateContext())
+        {
+            var service = new TrainerGymAccessService(new CheckInRepository(db), TimeProvider.System);
+            var revoked = TrainerTestDatabase.Success(await service.SetAccessAsync("manager", trainerId, false, default));
+            Assert.False(revoked.Enabled);
+        }
+        Assert.True((await fixture.Db.ApplicationUsers.AsNoTracking().SingleAsync(u => u.UserId == trainerId)).TrainerGymAccessRevoked);
+    }
+
+    [SqlTrainerFact]
     public async Task PT_not_accepting_for_more_than_60_days_loses_only_the_PT_role()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -372,6 +388,8 @@ public class TrainerWorkflowTests
             new(await fixture.SetupToken(hired.Id), "TestPassword1!"), default));
         var db = fixture.Db;
         var profile = await db.TrainerProfiles.SingleAsync();
+        if (!await db.ApplicationRoles.AnyAsync(r => r.RoleName == "Customer"))
+            db.Add(new ApplicationRole { RoleName = "Customer" });
         profile.NotAcceptingSince = new DateOnly(2026, 1, 1);
         profile.AcceptingNewMembers = false;
         await db.SaveChangesAsync();
@@ -380,8 +398,8 @@ public class TrainerWorkflowTests
         Assert.True((await db.TrainerProfiles.AsNoTracking().SingleAsync()).IsActive);
         await workerService.ExpireInactiveTrainers(new DateOnly(2026, 3, 3), default);
         Assert.False((await db.TrainerProfiles.SingleAsync()).IsActive);
-        Assert.DoesNotContain(await db.ApplicationUserRoles.Where(x => x.UserId == profile.PTUserId)
-            .Select(x => x.Role.RoleName).ToListAsync(), role => role == "PT");
+        Assert.Equal(["Customer"], await db.ApplicationUserRoles.Where(x => x.UserId == profile.PTUserId)
+            .Select(x => x.Role.RoleName).ToListAsync());
         Assert.Equal(AccountStatus.Active, (await db.ApplicationUsers.SingleAsync(x => x.UserId == profile.PTUserId)).AccountStatus);
 
         // The removed trainer can apply again and be rehired: the old profile is reactivated with the PT role.

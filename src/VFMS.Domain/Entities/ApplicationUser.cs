@@ -27,6 +27,7 @@ public class ApplicationUser : BaseEntity
     public int AccessVersion { get; set; }
     public DateTime? LastLoginAt { get; set; }
     public bool IsBanned { get; set; } = false;
+    public bool TrainerGymAccessRevoked { get; set; }
 
     // ── Navigation Properties ──────────────────────────────────
     public Gym Gym { get; set; } = null!;

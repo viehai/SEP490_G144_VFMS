@@ -11,7 +11,7 @@
 
 @* UC-46 Front-desk check-in, UC-47 manual check-out, UC-48 active check-ins. *@
 <div class="workspace-page space-y-8 font-['Inter',sans-serif] text-[#242424]">
-    <PageHeader Overline="VFMS / CHECK-IN" Title="Lễ tân check-in" Description="Tìm hội viên để check-in thủ công, và check-out người đang có mặt. Danh sách tự cập nhật vài giây một lần, kể cả lượt quét ở Kiosk và quầy khác." />
+    <PageHeader Overline="VFMS / CHECK-IN" Title="Lễ tân check-in" Description="Check-in thủ công cho hội viên và huấn luyện viên. Danh sách người đang có mặt tự cập nhật từ kiosk và quầy lễ tân." />
 
     <Alerts Notice="@_notice" Error="@_error" />
 
@@ -63,7 +63,8 @@
                             <p class="text-xs text-[#6F6966]">@(m.PhoneNumber ?? "Chưa có số điện thoại")@(m.ValidThrough is { } until ? $" · hiệu lực đến {until:dd/MM/yyyy}" : "")</p>
                         </div>
                         <div class="flex items-center gap-3">
-                            <StatusBadge Status="@m.MembershipStatus" Label="@MembershipLabel(m.MembershipStatus)" />
+                            <StatusBadge Status="@m.MembershipStatus"
+                                         Label="@(m.UsesTrainerAccess && m.MembershipStatus == "Active" ? "Trainer Access" : MembershipLabel(m.MembershipStatus))" />
                             @if (m.IsAccountLocked)
                             {
                                 <StatusBadge Status="Locked" Label="Tài khoản bị khóa" />
@@ -259,6 +260,8 @@
         "AwaitingActivation" => "Chờ kích hoạt",
         "PendingPayment" => "Chờ thanh toán",
         "Completed" => "Đã hoàn thành",
+        "GymClosed" => "Ngoài giờ mở cửa",
+        "TrainerAccessRevoked" => "Đã thu hồi Trainer Access",
         _ => status
     };
 

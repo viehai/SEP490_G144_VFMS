@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace VFMS.Contracts.CheckIn;
 
 // ── Face recognition profile (UC-43 / UC-52) ────────────────────
@@ -17,7 +19,7 @@ public sealed record KioskScanRequest(IReadOnlyList<float>? Descriptor, string? 
 
 /// <summary>MSG-35 visit data. CompletedPtSessionId is retained for older clients and is always null for new visits.</summary>
 public sealed record CheckInResultResponse(
-    int CheckInId, string MemberUserId, string MemberName, DateOnly ValidThrough, DateTime CheckinTime,
+    int CheckInId, string MemberUserId, string MemberName, DateOnly? ValidThrough, DateTime CheckinTime,
     string Message, int? CompletedPtSessionId = null);
 
 public sealed record CheckOutResultResponse(
@@ -30,7 +32,8 @@ public sealed record KioskScanResultResponse(string Action, CheckInResultRespons
 
 /// <summary>A member found at the front desk. MembershipStatus is "Active" when they may enter today.</summary>
 public sealed record FrontDeskMemberResponse(
-    string MemberUserId, string FullName, string? PhoneNumber, string MembershipStatus, DateOnly? ValidThrough, bool IsCheckedIn, bool IsAccountLocked = false);
+    string MemberUserId, string FullName, string? PhoneNumber, string MembershipStatus, DateOnly? ValidThrough,
+    bool IsCheckedIn, bool IsAccountLocked = false, bool UsesTrainerAccess = false);
 
 public sealed record ManualCheckInRequest(string MemberUserId);
 
@@ -55,3 +58,9 @@ public sealed record ActiveCheckInResponse(
 /// <summary>IsPeak: current occupancy reached the configured peak-hour threshold (feature list UC-48).</summary>
 public sealed record ActiveCheckInsResponse(
     int CurrentOccupancy, int CheckInsToday, IReadOnlyList<ActiveCheckInResponse> Items, int PeakThreshold = 0, bool IsPeak = false);
+
+public sealed record TrainerGymAccessResponse(string UserId, string FullName, string TrainerRole, bool Enabled, bool AccountActive);
+
+public sealed record SetTrainerGymAccessRequest([property: JsonRequired] bool Enabled);
+
+public sealed record EndTrainerEmploymentResponse(string UserId, string Role);
