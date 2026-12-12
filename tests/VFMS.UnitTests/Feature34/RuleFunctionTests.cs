@@ -52,9 +52,15 @@ public sealed class CheckVoucherTests
     {
         var v = new Voucher
         {
-            Code = "SALE", Name = "Sale", DiscountType = DiscountType.FIXED, DiscountValue = 100000,
-            StartAt = new(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), EndAt = new(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc),
-            Audience = VoucherAudience.AllCustomers, MinimumSpend = 0, VoucherStatus = VoucherStatus.Active
+            Code = "SALE",
+            Name = "Sale",
+            DiscountType = DiscountType.FIXED,
+            DiscountValue = 100000,
+            StartAt = new(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc),
+            EndAt = new(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc),
+            Audience = VoucherAudience.AllCustomers,
+            MinimumSpend = 0,
+            VoucherStatus = VoucherStatus.Active
         };
         edit?.Invoke(v);
         return v;

@@ -202,7 +202,7 @@ public sealed class TrainerApiClientTests
     public async Task TrainerDirectoryShowsTheNoResultsNoticeWhenNothingMatches()
     {
         var http = new HttpClient(new FakeHandler(_ => Task.FromResult(Json(new PagedResponse<TrainerProfileResponse>(1, 20, 0, [])))))
-            { BaseAddress = new Uri("https://api.example.test/") };
+        { BaseAddress = new Uri("https://api.example.test/") };
         var session = new AuthSession(new FakeStorage(null), new AuthApiClient(http));
         await using var provider = new ServiceCollection().AddLogging().AddSingleton(new TrainerApiClient(http, session)).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
@@ -228,7 +228,8 @@ public sealed class TrainerApiClientTests
     private static async Task<string> RenderTrainerDetailAsync(TrainerPublicDetail detail)
     {
         var http = new HttpClient(new FakeHandler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/api/trainers/7"
-            ? Json(detail) : Json(Array.Empty<object>())))) { BaseAddress = new Uri("https://api.example.test/") };
+            ? Json(detail) : Json(Array.Empty<object>()))))
+        { BaseAddress = new Uri("https://api.example.test/") };
         var session = new AuthSession(new FakeStorage(null), new AuthApiClient(http));
         var services = new ServiceCollection().AddLogging()
             .AddSingleton(new TrainerApiClient(http, session))

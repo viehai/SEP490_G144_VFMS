@@ -19,12 +19,20 @@ public sealed partial class YogaBookingTests
         var repo = new Fake();
         var yogaClass = new YogaClass
         {
-            Id = 1, ClassName = "Morning Flow", YogaClassTypeId = 4, MaxParticipants = max, ClassStatus = status,
+            Id = 1,
+            ClassName = "Morning Flow",
+            YogaClassTypeId = 4,
+            MaxParticipants = max,
+            ClassStatus = status,
             RegistrationDeadline = Now.AddDays(2)
         };
         yogaClass.Schedules.Add(new YogaClassSchedule
         {
-            Id = 11, YogaClassId = 1, ScheduledDate = Today.AddDays(3), StartTime = new(9, 0), EndTime = new(10, 0)
+            Id = 11,
+            YogaClassId = 1,
+            ScheduledDate = Today.AddDays(3),
+            StartTime = new(9, 0),
+            EndTime = new(10, 0)
         });
         repo.Class = yogaClass;
         foreach (var member in new[] { "m1", "m2", "m3" })
@@ -34,7 +42,10 @@ public sealed partial class YogaBookingTests
 
     private static MemberMembership Membership(string user, ComponentType type = ComponentType.YOGA, string? level = null) => new()
     {
-        MemberUserId = user, MembershipStatus = MembershipStatus.Active, StartDate = Today.AddDays(-5), EndDate = Today.AddDays(25),
+        MemberUserId = user,
+        MembershipStatus = MembershipStatus.Active,
+        StartDate = Today.AddDays(-5),
+        EndDate = Today.AddDays(25),
         PackageComponent = new PackageComponent { ComponentType = type, YogaDifficultyLevel = level }
     };
 
@@ -322,20 +333,36 @@ public sealed partial class YogaBookingTests
         yogaClass.Schedules.Clear();
         YogaClassSchedule Session(int id, int days, YogaScheduleStatus status = YogaScheduleStatus.Scheduled) => new()
         {
-            Id = id, YogaClass = yogaClass, YogaClassId = 1, YogaStudio = studio, ScheduledDate = Today.AddDays(days),
-            StartTime = new(9, 0), EndTime = new(10, 0), ScheduleStatus = status
+            Id = id,
+            YogaClass = yogaClass,
+            YogaClassId = 1,
+            YogaStudio = studio,
+            ScheduledDate = Today.AddDays(days),
+            StartTime = new(9, 0),
+            EndTime = new(10, 0),
+            ScheduleStatus = status
         };
         foreach (var s in new[] { Session(1, -8), Session(2, -1), Session(3, -2, YogaScheduleStatus.Cancelled), Session(4, 6), Session(5, 3) })
             yogaClass.Schedules.Add(s);
         var booking = new YogaBooking
         {
-            Id = 7, YogaClass = yogaClass, YogaClassId = 1, MemberUserId = "m1", MatNumber = 3, BookedAt = Now.AddDays(-10),
+            Id = 7,
+            YogaClass = yogaClass,
+            YogaClassId = 1,
+            MemberUserId = "m1",
+            MatNumber = 3,
+            BookedAt = Now.AddDays(-10),
             BookingStatus = YogaBookingStatus.Confirmed
         };
         booking.Attendances.Add(new YogaAttendance { YogaClassScheduleId = 1, AttendanceStatus = YogaAttendanceStatus.Present });
         yogaClass.Bookings.Add(booking);
-        repo.Waitlist.Add(new YogaWaitlist { MemberUserId = "m1", Position = 2, NotifiedAt = Now,
-            YogaClassSchedule = new YogaClassSchedule { YogaClassId = 9, YogaClass = new YogaClass { ClassName = "Evening Yin" } } });
+        repo.Waitlist.Add(new YogaWaitlist
+        {
+            MemberUserId = "m1",
+            Position = 2,
+            NotifiedAt = Now,
+            YogaClassSchedule = new YogaClassSchedule { YogaClassId = 9, YogaClass = new YogaClass { ClassName = "Evening Yin" } }
+        });
 
         var mine = (await service.GetMyBookingsAsync("m1")).Data!;
 
@@ -356,12 +383,22 @@ public sealed partial class YogaBookingTests
         yogaClass.Schedules.Single().YogaClass = yogaClass;   // session 11, in 3 days
         var session = new YogaClassSchedule
         {
-            Id = 20, YogaClass = yogaClass, YogaClassId = 1, ScheduledDate = Today, StartTime = new(9, 0), EndTime = new(10, 0)
+            Id = 20,
+            YogaClass = yogaClass,
+            YogaClassId = 1,
+            ScheduledDate = Today,
+            StartTime = new(9, 0),
+            EndTime = new(10, 0)
         };   // started 60 minutes ago
         yogaClass.Schedules.Add(session);
         YogaBooking Book(int id, string member, DateTime bookedAt, DateTime? cancelledAt = null) => new()
         {
-            Id = id, YogaClassId = 1, MemberUserId = member, MatNumber = id, BookedAt = bookedAt, CancelledAt = cancelledAt,
+            Id = id,
+            YogaClassId = 1,
+            MemberUserId = member,
+            MatNumber = id,
+            BookedAt = bookedAt,
+            CancelledAt = cancelledAt,
             BookingStatus = cancelledAt is null ? YogaBookingStatus.Confirmed : YogaBookingStatus.Cancelled,
             Member = new ApplicationUser { UserId = member, FullName = member }
         };

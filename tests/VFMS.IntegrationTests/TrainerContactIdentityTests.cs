@@ -397,8 +397,16 @@ public class TrainerContactIdentityTests : IAsyncLifetime
 
     private async Task<ApplicationUser> AddUser(string id, string email, string phone, string role)
     {
-        var user = new ApplicationUser { UserId = id, Gym = gym, FullName = id, Email = email, PhoneNumber = phone,
-            AccountStatus = AccountStatus.Active, PasswordHash = "Synthetic test password hash" };
+        var user = new ApplicationUser
+        {
+            UserId = id,
+            Gym = gym,
+            FullName = id,
+            Email = email,
+            PhoneNumber = phone,
+            AccountStatus = AccountStatus.Active,
+            PasswordHash = "Synthetic test password hash"
+        };
         db.Add(user);
         db.Add(new ApplicationUserRole { User = user, RoleId = await db.ApplicationRoles.Where(r => r.RoleName == role).Select(r => r.Id).SingleAsync() });
         await db.SaveChangesAsync();

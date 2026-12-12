@@ -32,7 +32,8 @@ public sealed class PTFreezeSlotPickerTests
             "/api/pt/contracts/7/freezes?page=1" => Json(new PagedResponse<PTFreezeResponse>(1, 10, 0, [])),
             "/api/pt/trainers/trainer/weekly-template" => Json(new[] { new PTWeeklySlot(11, DayOfWeek.Monday, new(9, 0), new(10, 0)) }),
             var path => throw new InvalidOperationException(path)
-        })) { BaseAddress = new Uri("https://api.example.test/") };
+        }))
+        { BaseAddress = new Uri("https://api.example.test/") };
         var session = new AuthSession(new Storage(JsonSerializer.Serialize(
             new StoredAuthSession(login, DateTimeOffset.UtcNow.AddMinutes(10), false))), new AuthApiClient(http));
         using var api = new PersonalTrainingApiClient(http, session);

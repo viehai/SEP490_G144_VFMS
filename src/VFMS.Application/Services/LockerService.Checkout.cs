@@ -76,7 +76,11 @@ public sealed partial class LockerService
             if (method == PaymentMethod.Cash)
             {
                 order.Channel = OrderChannel.Counter;
-                charge.HoldExpiresAt = PaymentDeadline(charge);
+                // As when a counter order is created: Monthly cash holds 24 hours, a Daily rental keeps the 15-minute window.
+                // A renewal keeps the short window: its overdue fee is only valid until clearance.
+                var hold = charge.LockerPurpose == LockerPaymentPurpose.Rental && Type(charge.LockerRentalContract) == RentalType.Monthly
+                    ? TimeSpan.FromHours(PackageOrderTiming.CounterPaymentHours) : PaymentWindow;
+                charge.PaymentExpiresAt = charge.HoldExpiresAt = order.CreatedAt.Add(hold);
             }
             if (due == 0)
                 await ApplyPayment(charge, 0, now, null, now, actor, ct);

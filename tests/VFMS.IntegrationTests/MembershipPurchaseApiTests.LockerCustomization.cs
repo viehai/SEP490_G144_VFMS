@@ -98,7 +98,8 @@ public sealed partial class MembershipPurchaseApiTests
         using var staff = Client("staff", "Staff");
         using var saved = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", new
         {
-            keyDeposit = 100_000, overdueDailyFee = 10_000,
+            keyDeposit = 100_000,
+            overdueDailyFee = 10_000,
             tiers = new[] { new { months = 2, rentalFee = 430_000 }, new { months = 5, rentalFee = 1_000_000 } }
         });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
@@ -109,7 +110,8 @@ public sealed partial class MembershipPurchaseApiTests
 
         using var edited = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", new
         {
-            keyDeposit = 120_000, overdueDailyFee = 15_000,
+            keyDeposit = 120_000,
+            overdueDailyFee = 15_000,
             tiers = new[] { new { months = 5, rentalFee = 1_100_000 } }
         });
         Assert.True(edited.IsSuccessStatusCode, await edited.Content.ReadAsStringAsync());
@@ -151,7 +153,8 @@ public sealed partial class MembershipPurchaseApiTests
         using var manager = Client("manager", "Manager");
         using var response = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", new
         {
-            keyDeposit = 100_000, overdueDailyFee = 10_000,
+            keyDeposit = 100_000,
+            overdueDailyFee = 10_000,
             tiers = new[] { new { months = firstMonths, rentalFee = fee }, new { months = secondMonths, rentalFee = fee } }
         });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

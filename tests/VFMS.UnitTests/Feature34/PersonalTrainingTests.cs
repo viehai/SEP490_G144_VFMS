@@ -32,7 +32,10 @@ internal static class PtKit
 
     public static Package Pkg(int id, TrainerLevel level, int sessions = 3) => new()
     {
-        Id = id, Name = "PT pack", Price = 1_000_000, PackageStatus = PackageStatus.Active,
+        Id = id,
+        Name = "PT pack",
+        Price = 1_000_000,
+        PackageStatus = PackageStatus.Active,
         Components = [new PackageComponent { Id = id, ComponentType = ComponentType.PT, SessionCount = sessions, ApplicableTrainerLevel = level, MinFreezeDaysPerRequest = 3, MaxFreezeDaysPerRequest = 14 }]
     };
 
@@ -56,14 +59,16 @@ public sealed class PublishTests
 
     [Fact] public async Task UTCID01() { var (s, r) = Setup(); Ok(await s.Publish("pt1", new([I(DayOfWeek.Monday, 6), I(DayOfWeek.Wednesday, 7)]), default)); Assert.Equal(2, r.Added.OfType<PTAvailability>().Count()); }
 
-    [Fact] public async Task UTCID02()
+    [Fact]
+    public async Task UTCID02()
     {
         var old = Old(); var (s, r) = Setup(old);
         Ok(await s.Publish("pt1", new([]), default));
         Assert.All(old, x => Assert.True(x.IsDeleted)); Assert.Empty(r.Added.OfType<PTAvailability>());
     }
 
-    [Fact] public async Task UTCID03()
+    [Fact]
+    public async Task UTCID03()
     {
         var old = Old(); var (s, r) = Setup(old);
         Ok(await s.Publish("pt1", new([I(DayOfWeek.Monday, 6), I(DayOfWeek.Wednesday, 7)]), default));
@@ -100,19 +105,22 @@ public sealed class BookingSlotsTests
     [Fact] public async Task UTCID01() { var (s, _) = Setup(); var d = Ok(await s.BookingSlots("m1", Rq(), default)); Assert.Equal(3, d.Length); Assert.All(d, x => Assert.Null(x.BlockedReason)); }
     [Fact] public async Task UTCID02() { var (s, _) = Setup(slots: false); Assert.Empty(Ok(await s.BookingSlots("m1", Rq(), default))); }
 
-    [Fact] public async Task UTCID03()
+    [Fact]
+    public async Task UTCID03()
     {
         var (s, r) = Setup(); r.Returns("GetOccupyingSessionsAsync", new[] { Busy(PTSessionStatus.CheckoutHold) } as IReadOnlyList<PTSession>);
         Assert.Equal("Đang giữ chỗ", Ok(await s.BookingSlots("m1", Rq(), default)).Single(x => x.TemplateId == 2).BlockedReason);
     }
 
-    [Fact] public async Task UTCID04()
+    [Fact]
+    public async Task UTCID04()
     {
         var (s, r) = Setup(); r.Returns("GetOccupyingSessionsAsync", new[] { Busy(PTSessionStatus.Scheduled) } as IReadOnlyList<PTSession>);
         Assert.Equal("Đã có người đặt", Ok(await s.BookingSlots("m1", Rq(), default)).Single(x => x.TemplateId == 2).BlockedReason);
     }
 
-    [Fact] public async Task UTCID05()
+    [Fact]
+    public async Task UTCID05()
     {
         var (s, r) = Setup();
         r.Returns("GetYogaSessionsAsync", new[] { new YogaClassSchedule { ScheduledDate = Wed, StartTime = new TimeOnly(6, 0), EndTime = new TimeOnly(7, 0) } } as IReadOnlyList<YogaClassSchedule>);

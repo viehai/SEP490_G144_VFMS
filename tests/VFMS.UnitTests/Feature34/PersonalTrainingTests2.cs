@@ -58,7 +58,8 @@ public sealed class CheckoutTests
     private static void Fail(Result<PTCheckoutResponse> x, string code) { Assert.False(x.IsSuccess); Assert.Equal(code, x.ErrorCode); }
     private static PTSession Busy() => new() { SessionDate = Wed, StartTime = new TimeOnly(6, 0), EndTime = new TimeOnly(7, 0), SessionStatus = PTSessionStatus.Scheduled };
 
-    [Fact] public async Task UTCID01()
+    [Fact]
+    public async Task UTCID01()
     {
         var (s, r) = Setup(); var x = await s.Checkout("m1", Rq(), default);
         Assert.True(x.IsSuccess, x.ErrorCode); Assert.Equal(201, x.StatusCode);
@@ -74,7 +75,8 @@ public sealed class CheckoutTests
     [Fact] public async Task UTCID06() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(trainer: "m1"), default), "PT_NOT_FOUND"); }
     [Fact] public async Task UTCID07() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(trainer: "unknown"), default), "PT_NOT_FOUND"); }
     [Fact] public async Task UTCID08() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(pkg: 2), default), "PT_VALIDATION"); }
-    [Fact] public async Task UTCID09()
+    [Fact]
+    public async Task UTCID09()
     {
         var (s, r) = Setup();
         var result = await s.Checkout("m1", Rq(ids: [1, 3]), default);
@@ -87,13 +89,15 @@ public sealed class CheckoutTests
     [Fact] public async Task UTCID10() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(ids: [1, 99]), default), "PT_VALIDATION"); }
     [Fact] public async Task UTCID11() { var (s, _) = Setup(accepting: false); Fail(await s.Checkout("m1", Rq(), default), "PT_CONFLICT"); }
 
-    [Fact] public async Task UTCID12()
+    [Fact]
+    public async Task UTCID12()
     {
         var (s, r) = Setup(); r.On("GetOccupyingSessionsAsync", a => a[3] is null ? Array.Empty<PTSession>() : new[] { Busy() } as IReadOnlyList<PTSession>);
         Fail(await s.Checkout("m1", Rq(), default), "PT_TRAINER_SLOT_UNAVAILABLE");
     }
 
-    [Fact] public async Task UTCID13()
+    [Fact]
+    public async Task UTCID13()
     {
         var (s, r) = Setup(); r.On("GetOccupyingSessionsAsync", _ => new[] { Busy() } as IReadOnlyList<PTSession>);
         Fail(await s.Checkout("m1", Rq(), default), "PT_MEMBER_SCHEDULE_CONFLICT");

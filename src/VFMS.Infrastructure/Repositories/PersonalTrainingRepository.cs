@@ -113,9 +113,10 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         string? trainerUserId, string? memberUserId, int? ignoreSessionId = null, int? ignorePurchaseId = null,
         CancellationToken cancellationToken = default) =>
         await Context.PTSessions.AsNoTracking().Include(s => s.PTPurchase).Where(PersonalTrainingRules.OccupiesTime(now))
+            // A PT can also learn with another PT, so each person is busy both as the trainer and as the member of a session.
             .Where(s => s.SessionDate >= from && s.SessionDate <= through &&
-                ((trainerUserId != null && s.PTUserId == trainerUserId) ||
-                    (memberUserId != null && s.PTPurchase.MemberUserId == memberUserId)) &&
+                ((trainerUserId != null && (s.PTUserId == trainerUserId || s.PTPurchase.MemberUserId == trainerUserId)) ||
+                    (memberUserId != null && (s.PTPurchase.MemberUserId == memberUserId || s.PTUserId == memberUserId))) &&
                 (ignoreSessionId == null || s.Id != ignoreSessionId) &&
                 (ignorePurchaseId == null || s.PTPurchaseId != ignorePurchaseId))
             .ToListAsync(cancellationToken);

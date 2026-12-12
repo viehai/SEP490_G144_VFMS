@@ -25,8 +25,11 @@ public sealed partial class MembershipPurchaseApiTests
             var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
             var policy = new LockerPricingPolicy
             {
-                PolicyName = "Thuê ngày", RentalType = RentalType.Daily,
-                RentalPrice = legacyFee, DepositAmount = 150_000, OverdueDailyFee = 0
+                PolicyName = "Thuê ngày",
+                RentalType = RentalType.Daily,
+                RentalPrice = legacyFee,
+                DepositAmount = 150_000,
+                OverdueDailyFee = 0
             };
             db.LockerPricingPolicies.Add(policy);
             await db.SaveChangesAsync();
@@ -61,8 +64,13 @@ public sealed partial class MembershipPurchaseApiTests
         using var manager = Client("manager", "Manager");
         using var saved = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", new
         {
-            dailyFee = submittedDailyFee, keyDeposit = 150_000, oneMonth = 200_000,
-            threeMonths = 550_000, sixMonths = 1_000_000, twelveMonths = 1_900_000, overdueDailyFee = 10_000
+            dailyFee = submittedDailyFee,
+            keyDeposit = 150_000,
+            oneMonth = 200_000,
+            threeMonths = 550_000,
+            sixMonths = 1_000_000,
+            twelveMonths = 1_900_000,
+            overdueDailyFee = 10_000
         });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
         var policies = (await saved.Content.ReadFromJsonAsync<LockerPolicy[]>())!;

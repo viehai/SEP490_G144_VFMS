@@ -54,7 +54,12 @@ public sealed class YogaPlanLevelTests
 
     private static MembershipPlanRequest Request(string serviceType, string? level) => new()
     {
-        Name = "Yoga", DurationInDays = 30, Price = 600_000m, Status = "ACTIVE", ServiceType = serviceType, YogaDifficultyLevel = level
+        Name = "Yoga",
+        DurationInDays = 30,
+        Price = 600_000m,
+        Status = "ACTIVE",
+        ServiceType = serviceType,
+        YogaDifficultyLevel = level
     };
 
     private sealed class Fake : IMembershipPlanRepository
@@ -62,7 +67,10 @@ public sealed class YogaPlanLevelTests
         public bool Used { get; set; }
         public Package Plan { get; } = new()
         {
-            Id = 1, Name = "Yoga", Price = 600_000m, PackageStatus = PackageStatus.Active,
+            Id = 1,
+            Name = "Yoga",
+            Price = 600_000m,
+            PackageStatus = PackageStatus.Active,
             Components = [new PackageComponent { Id = 1, ComponentType = ComponentType.YOGA, DurationDays = 30 }]
         };
 

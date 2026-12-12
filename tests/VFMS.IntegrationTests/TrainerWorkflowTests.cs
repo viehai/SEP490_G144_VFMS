@@ -439,8 +439,10 @@ public class TrainerWorkflowTests
         await fixture.Db.Database.ExecuteSqlRawAsync("ALTER TABLE PTPurchases NOCHECK CONSTRAINT ALL");
         var contract = new PTPurchase
         {
-            MemberUserId = "manager", PTUserId = stored.PTUserId,
-            StartDate = today, EndDate = today.AddDays(30)
+            MemberUserId = "manager",
+            PTUserId = stored.PTUserId,
+            StartDate = today,
+            EndDate = today.AddDays(30)
         };
         fixture.Db.Add(contract);
         await fixture.Db.SaveChangesAsync();
@@ -951,8 +953,12 @@ public class TrainerWorkflowTests
         db.AddRange(component, item); await db.SaveChangesAsync();
         var membership = new MemberMembership
         {
-            OrderItemId = item.Id, PackageComponentId = component.Id, MemberUserId = userId,
-            MembershipStatus = status, StartDate = end.AddDays(-30), EndDate = end
+            OrderItemId = item.Id,
+            PackageComponentId = component.Id,
+            MemberUserId = userId,
+            MembershipStatus = status,
+            StartDate = end.AddDays(-30),
+            EndDate = end
         };
         db.Add(membership); await db.SaveChangesAsync();
         return membership;
@@ -992,8 +998,11 @@ public class TrainerWorkflowTests
         var others = await AddMembership(db, friend.UserId, ComponentType.GYM, MembershipStatus.Active, today.AddDays(20));
         db.Add(new MembershipFreeze
         {
-            MemberMembershipId = gym.Id, RequestedByUserId = member.UserId, RequestStatus = FreezeRequestStatus.Active,
-            RequestedStartDate = today, RequestedEndDate = today.AddDays(5)
+            MemberMembershipId = gym.Id,
+            RequestedByUserId = member.UserId,
+            RequestStatus = FreezeRequestStatus.Active,
+            RequestedStartDate = today,
+            RequestedEndDate = today.AddDays(5)
         });
         await db.SaveChangesAsync();
 
@@ -1023,12 +1032,15 @@ public class TrainerWorkflowTests
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
         var package = new Package
         {
-            Name = "Gym", Price = 100_000m, PackageStatus = PackageStatus.Active,
+            Name = "Gym",
+            Price = 100_000m,
+            PackageStatus = PackageStatus.Active,
             Components = [new PackageComponent { ComponentType = ComponentType.GYM, DurationDays = 30 }]
         };
         var order = new Order
         {
-            PurchaserUserId = member.UserId, OrderNumber = "ORD-TEST-PENDING",
+            PurchaserUserId = member.UserId,
+            OrderNumber = "ORD-TEST-PENDING",
             Items = [new OrderItem { Package = package, BeneficiaryUserId = member.UserId, PackageNameSnapshot = "Gym", UnitPriceSnapshot = 100_000m }]
         };
         db.Add(order); await db.SaveChangesAsync();
@@ -1055,7 +1067,9 @@ public class TrainerWorkflowTests
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE [PTPurchases] NOCHECK CONSTRAINT ALL");
         db.Add(new PTPurchase
         {
-            MemberUserId = member.UserId, PTUserId = "manager", Status = PTPurchaseStatus.Active,
+            MemberUserId = member.UserId,
+            PTUserId = "manager",
+            Status = PTPurchaseStatus.Active,
             EndDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30)
         });
         await db.SaveChangesAsync();
@@ -1104,8 +1118,12 @@ public class TrainerWorkflowTests
         db.PhysicalProfiles.Add(new PhysicalProfile { MemberUserId = userB.UserId, Gender = "Female" });
         var coachB = new TrainerProfile
         {
-            PTUserId = userB.UserId, Specialty = "Mobility", TrainerRoleId = coachA.TrainerRoleId,
-            Level = TrainerLevel.Junior, IsActive = true, AcceptingNewMembers = true
+            PTUserId = userB.UserId,
+            Specialty = "Mobility",
+            TrainerRoleId = coachA.TrainerRoleId,
+            Level = TrainerLevel.Junior,
+            IsActive = true,
+            AcceptingNewMembers = true
         };
         db.Add(coachB);
         var member = await AddUser(db, "member", "member@example.test", "0900000060", "Member");
@@ -1116,8 +1134,13 @@ public class TrainerWorkflowTests
         await db.SaveChangesAsync();
         TrainerReview Review(string trainer, int? contract, int rating) => new()
         {
-            PTPurchaseId = contract, TrainerUserId = trainer, MemberUserId = member.UserId, Rating = rating,
-            Comment = "Review", ReviewStatus = TrainerReviewStatus.Approved, IsVisible = true
+            PTPurchaseId = contract,
+            TrainerUserId = trainer,
+            MemberUserId = member.UserId,
+            Rating = rating,
+            Comment = "Review",
+            ReviewStatus = TrainerReviewStatus.Approved,
+            IsVisible = true
         };
         db.AddRange(Review(coachA.PTUserId, contracts[0].Id, 5), Review(coachA.PTUserId, contracts[1].Id, 4),
             Review(userB.UserId, contracts[2].Id, 3),
@@ -1160,7 +1183,9 @@ public class TrainerWorkflowTests
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE [PTPurchases] NOCHECK CONSTRAINT ALL");
         var contract = new PTPurchase
         {
-            MemberUserId = member.UserId, PTUserId = profile.PTUserId, Status = PTPurchaseStatus.Frozen,
+            MemberUserId = member.UserId,
+            PTUserId = profile.PTUserId,
+            Status = PTPurchaseStatus.Frozen,
             EndDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30)
         };
         db.Add(contract);

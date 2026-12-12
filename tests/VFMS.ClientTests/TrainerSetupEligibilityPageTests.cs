@@ -34,7 +34,8 @@ public sealed class TrainerSetupEligibilityPageTests
             "/api/trainers/applications" => new(HttpStatusCode.OK) { Content = JsonContent.Create(new PagedResponse<TrainerApplicationResponse>(1, 10, 1, [application])) },
             "/api/trainers/recruitment-status" => new(HttpStatusCode.OK) { Content = JsonContent.Create(new TrainerRecruitmentStatus(true)) },
             _ => throw new InvalidOperationException(request.RequestUri.ToString())
-        })) { BaseAddress = new("https://api.example.test/") };
+        }))
+        { BaseAddress = new("https://api.example.test/") };
         var login = new LoginResponse("access", "refresh", "Bearer", 1800, "manager", "Manager", "manager@example.test", ["Manager"]);
         var storage = new Storage(JsonSerializer.Serialize(new StoredAuthSession(login, DateTimeOffset.UtcNow.AddMinutes(10), false)));
         var session = new AuthSession(storage, new AuthApiClient(http));

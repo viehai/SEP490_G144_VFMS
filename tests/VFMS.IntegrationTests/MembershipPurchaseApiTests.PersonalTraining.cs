@@ -71,6 +71,18 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(HttpStatusCode.OK, asLearner.StatusCode);
         Assert.Equal(HttpStatusCode.OK, asTrainer.StatusCode);
 
+        // Both people are busy in either role: the learner PT blocks time as a student, the trainer PT as a teacher.
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<VFMS.Application.Interfaces.IPersonalTrainingRepository>();
+            var from = contract.Sessions.Min(x => x.Date);
+            var through = contract.Sessions.Max(x => x.Date);
+            var learnerAsChosenTrainer = await repo.GetOccupyingSessionsAsync(_clock.Now.UtcDateTime, from, through, "pt-trainer", null);
+            var trainerAsBuyer = await repo.GetOccupyingSessionsAsync(_clock.Now.UtcDateTime, from, through, null, "buyer");
+            Assert.NotEmpty(learnerAsChosenTrainer);
+            Assert.NotEmpty(trainerAsBuyer);
+        }
+
         // The learner is not the trainer of this contract, and a PT cannot buy their own package.
         using var notTrainer = await learner.GetAsync($"/api/pt/contracts/{order.ContractId}/teaching-sessions/{sessionId}");
         Assert.Equal(HttpStatusCode.NotFound, notTrainer.StatusCode);
@@ -940,7 +952,7 @@ public sealed partial class MembershipPurchaseApiTests
         foreach (var day in sessions.GroupBy(s => s.Date))
         {
             var ordered = day.OrderBy(s => s.StartTime).ToArray();
-            for (var i = 1; i < ordered.Length; i++) Assert.True(ordered[i-1].EndTime <= ordered[i].StartTime);
+            for (var i = 1; i < ordered.Length; i++) Assert.True(ordered[i - 1].EndTime <= ordered[i].StartTime);
         }
         using var sameTime = await member.PostAsJsonAsync("/api/pt/purchases", evening);
         Assert.Equal(HttpStatusCode.Conflict, sameTime.StatusCode);
