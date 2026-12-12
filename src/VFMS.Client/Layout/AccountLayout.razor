@@ -1,3 +1,6 @@
 @inherits LayoutComponentBase
 
-<WorkspaceShell Variant="member" IsPreview="false">@Body</WorkspaceShell>
+<AuthorizeView Roles="PT,YogaInstructor">
+    <Authorized><WorkspaceShell Variant="pt" IsPreview="false">@Body</WorkspaceShell></Authorized>
+    <NotAuthorized><WorkspaceShell Variant="member" IsPreview="false">@Body</WorkspaceShell></NotAuthorized>
+</AuthorizeView>

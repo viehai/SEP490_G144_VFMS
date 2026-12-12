@@ -82,7 +82,7 @@
         "trainer-profile" or "profile" => "person",
         "yoga" => "yoga",
         "availability" or "teaching-schedule" => "calendar",
-        "pt-packages" => "training",
+        "pt-packages" or "my-pt-packages" => "training",
         "supplement-orders" or "supplement-products" or "membership-cash-receipt" => "orders",
         "feedback" or "consultations" => "chat",
         "business-reports" => "chart",
@@ -98,6 +98,10 @@
         var target = Navigation.ToAbsoluteUri(link.Href);
         var path = current.AbsolutePath.TrimEnd('/');
         var targetPath = target.AbsolutePath.TrimEnd('/');
+        if (link.Href == "/my-pt-packages" &&
+            path.ToLowerInvariant().Split('/') is ["", "trainers", var trainerId, "my-pt-schedule"] &&
+            int.TryParse(trainerId, out _))
+            return "location";
         if (!string.Equals(path, targetPath, StringComparison.OrdinalIgnoreCase))
             return targetPath.Length > 0 && path.StartsWith(targetPath + "/", StringComparison.OrdinalIgnoreCase)
                 ? "location" : null;
