@@ -52,8 +52,8 @@ public sealed partial class YogaBookingTests
 
         var plan = (await service.GetMyPlanAsync("m1")).Data!;
 
-        if (busy) Assert.Equal([yoga.Id], plan.BusyClassIds!);
-        else Assert.Null(plan.BusyClassIds);
+        if (busy) Assert.Equal([yoga.Id], plan.BusyClasses!.Keys);
+        else Assert.Null(plan.BusyClasses);
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed partial class YogaBookingTests
     {
         var (_, service, _) = Setup();
 
-        Assert.Null((await service.GetMyPlanAsync("m1")).Data!.BusyClassIds);
+        Assert.Null((await service.GetMyPlanAsync("m1")).Data!.BusyClasses);
     }
 
     [Theory]

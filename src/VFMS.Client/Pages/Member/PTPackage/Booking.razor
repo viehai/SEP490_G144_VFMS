@@ -1,6 +1,6 @@
 @page "/pt-booking/{TrainerProfileId:int}"
 @layout PublicLayout
-@attribute [Authorize(Roles = "Customer,Member,YogaInstructor")]
+@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 @inject TrainerApiClient Trainers
 @inject PersonalTrainingApiClient Api
 @inject NavigationManager Navigation

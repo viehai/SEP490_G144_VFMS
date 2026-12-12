@@ -36,13 +36,10 @@ public sealed record TrainerSearch(string? Search = null, string? TrainerRole = 
 /// <summary>Replaces: the published certificate (link or file name) a pending ProfileUpdate certificate would replace (UC 3.3).</summary>
 public sealed record TrainerDocumentResponse(string Id, string FileName, string ContentType, string DownloadUrl, bool IsExternalLink = false,
     string? Replaces = null);
-/// <summary>
-/// HasUnfinishedPTContract blocks hiring the matched account (UC 3.2 step 7).
-/// </summary>
 public sealed record TrainerAccountMatch(string Status, string? UserId = null, string? FullName = null,
-    IReadOnlyList<TrainerAccountCandidate>? Matches = null, bool HasUnfinishedPTContract = false);
+    IReadOnlyList<TrainerAccountCandidate>? Matches = null);
 public sealed record TrainerAccountCandidate(string UserId, string FullName, string Email, string PhoneNumber,
-    bool EmailMatches, bool PhoneMatches, bool Eligible = true, bool HasUnfinishedPTContract = false);
+    bool EmailMatches, bool PhoneMatches, bool Eligible = true);
 public sealed record TrainerApplicationResponse(int Id, string TrackingCode, string Status, string FullName,
     string Email, string PhoneNumber, DateOnly? DateOfBirth, string Gender, string Specialty,
     int ExperienceYears, string Bio, DateTime SubmittedAt, int SubmissionAttempt, string? ReviewNote,

@@ -1,6 +1,6 @@
 @page "/pt-checkout/{OrderNumber}"
 @layout PublicLayout
-@attribute [Authorize(Roles = "Customer,Member,YogaInstructor")]
+@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 @implements IDisposable
 @using VFMS.Contracts.Memberships
 @using VFMS.Client.Components.Operations

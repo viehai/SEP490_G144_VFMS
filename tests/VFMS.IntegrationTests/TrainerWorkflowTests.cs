@@ -646,7 +646,6 @@ public class TrainerWorkflowTests
                 Assert.True(match.PhoneMatches);
             });
         // UC 3.2 step 7: each eligible candidate carries the PT contract and Gym/locker checks.
-        Assert.All(ambiguous.Matches!, match => Assert.False(match.HasUnfinishedPTContract));
         var blocked = await service.Review(application.Id, new("Hire", "Verified", "Senior"), "manager", default);
         Assert.Equal("TRAINER_IDENTITY_CONFLICT", blocked.ErrorCode);
 
@@ -1042,9 +1041,9 @@ public class TrainerWorkflowTests
         TrainerTestDatabase.Success(await service.Review(application.Id, hire, "manager", default));
     }
 
-    // UC 3.2 step 8.3: a member with an unfinished PT contract cannot be hired, and nothing changes.
+    // A member who still learns under a PT contract can be hired; the contract keeps running.
     [SqlTrainerFact]
-    public async Task Hire_is_blocked_while_the_matching_member_still_has_a_PT_contract()
+    public async Task Hire_succeeds_while_the_matching_member_still_has_a_PT_contract()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
         var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
@@ -1053,7 +1052,6 @@ public class TrainerWorkflowTests
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
         var member = await AddUser(db, "member-pt", request.Email, "0900000030", "Member");
-        // Only the contract row matters for the check; skip the membership/package graph.
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE [PTPurchases] NOCHECK CONSTRAINT ALL");
         db.Add(new PTPurchase
         {
@@ -1061,15 +1059,11 @@ public class TrainerWorkflowTests
             EndDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30)
         });
         await db.SaveChangesAsync();
-        var users = await db.ApplicationUsers.CountAsync();
 
-        var blocked = await service.Review(application.Id, new("Hire", "Verified", "Senior", member.UserId), "manager", default);
-        Assert.Equal("TRAINER_MEMBER_PT_CONTRACT", blocked.ErrorCode);
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Hire", "Verified", "Senior", member.UserId), "manager", default));
         db.ChangeTracker.Clear();
-        Assert.Equal(users, await db.ApplicationUsers.CountAsync());
-        Assert.Empty(await db.TrainerProfiles.ToListAsync());
-        Assert.Equal(["Member"], await db.ApplicationUserRoles.Where(x => x.UserId == member.UserId).Select(x => x.Role.RoleName).ToListAsync());
-        Assert.Equal(TrainerApplicationStatus.UnderReview, (await db.TrainerApplications.SingleAsync()).ApplicationStatus);
+        Assert.Single(await db.TrainerProfiles.ToListAsync());
+        Assert.Equal(PTPurchaseStatus.Active, (await db.PTPurchases.SingleAsync(p => p.MemberUserId == member.UserId)).Status);
     }
 
     // UC 3.2 steps 3 and 5: date filter; the interview can be recorded only once.

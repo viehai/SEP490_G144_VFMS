@@ -165,6 +165,14 @@ public sealed partial class PersonalTrainingService
     private Task<PTPurchase?> ContractForSession(string actor, int id, bool trainer, CancellationToken ct) =>
         repo.GetContractForSessionAsync(id, actor, trainer, ct);
 
+    // A PT can both teach and learn, so the side comes from the contract, not the role: a PT never buys their own package.
+    private async Task<(PTPurchase? Contract, bool AsTrainer)> ContractOfEitherSide(string actor, int id, CancellationToken ct)
+    {
+        if (await Purchaser(actor, ct) is not null && await ContractForSession(actor, id, false, ct) is { } learning)
+            return (learning, false);
+        return (await User(actor, UserRole.PT, ct) is null ? null : await ContractForSession(actor, id, true, ct), true);
+    }
+
     private static void ClearProposal(PTSession s)
     {
         s.ProposedDate = null;
@@ -227,10 +235,7 @@ public sealed partial class PersonalTrainingService
     public Task<Result<PTSessionResponse>> ProposeMakeUp(string actor, int id, PTMakeUpRequest request, CancellationToken ct) =>
         Write(async () =>
         {
-            var asTrainer = await User(actor, UserRole.PT, ct) is not null;
-            if (!asTrainer && await Purchaser(actor, ct) is null)
-                return Forbidden<PTSessionResponse>();
-            var contract = await ContractForSession(actor, id, asTrainer, ct);
+            var (contract, asTrainer) = await ContractOfEitherSide(actor, id, ct);
             if (contract is null)
                 return Missing<PTSessionResponse>();
 
@@ -313,10 +318,7 @@ public sealed partial class PersonalTrainingService
     /// <summary>UC 4.7: either party asks to cancel an upcoming session; the other party accepts or declines.</summary>
     public Task<Result<PTSessionResponse>> RequestCancellation(string actor, int id, CancellationToken ct) => Write(async () =>
     {
-        var asTrainer = await User(actor, UserRole.PT, ct) is not null;
-        if (!asTrainer && await Purchaser(actor, ct) is null)
-            return Forbidden<PTSessionResponse>();
-        var contract = await ContractForSession(actor, id, asTrainer, ct);
+        var (contract, asTrainer) = await ContractOfEitherSide(actor, id, ct);
         if (contract is null)
             return Missing<PTSessionResponse>();
         var session = contract.Sessions.Single(s => s.Id == id);

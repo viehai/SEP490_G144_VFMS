@@ -286,10 +286,13 @@
                 </p>
                 <a href="@Pending(s).PlansHref" aria-describedby="@noteId" class="flex min-h-[44px] w-full items-center justify-center rounded-lg border border-[#B83A3A] bg-[#F8F5F2] px-2 py-1.5 text-xs font-semibold text-[#B83A3A] transition hover:bg-[#F3E4E2]">Mua gói</a>
             }
-            else if (!mine && _plan?.BusyClassIds?.Contains(s.YogaClassId) == true)
+            else if (!mine && _plan?.BusyClasses is { } busy && busy.TryGetValue(s.YogaClassId, out var clashDate))
             {
                 @* Same rule as the PT booking grid: a class that overlaps the user's own PT sessions cannot be picked. *@
-                <p class="text-[11px] font-medium leading-snug text-[#6F6966]" role="status">Bận · trùng lịch PT của bạn</p>
+                <div class="flex items-start gap-1.5 rounded-lg border border-[#F0D9A8] bg-[#FFF7E6] p-2 text-[11px] leading-snug text-[#8A5A00]" role="status">
+                    <svg class="mt-px h-3.5 w-3.5 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4" /><path d="M12 16h.01" /></svg>
+                    <span><b>Không đặt được lớp này.</b> Buổi ngày @clashDate.ToString("dd/MM") của lớp trùng lịch PT của bạn.</span>
+                </div>
                 <button type="button" disabled class="block w-full cursor-not-allowed rounded-lg border border-[#D8D1CD] bg-[#ECE8E4] px-2 py-1.5 text-xs font-semibold text-[#8A8280]">Không thể đặt</button>
             }
             else if (_isMember)

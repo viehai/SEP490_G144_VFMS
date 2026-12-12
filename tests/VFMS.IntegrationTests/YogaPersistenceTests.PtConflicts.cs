@@ -115,8 +115,8 @@ public sealed partial class YogaPersistenceTests
         Assert.Equal((409, "YOGA_MEMBER_SCHEDULE_CONFLICT"), (result.StatusCode, result.ErrorCode));
         Assert.Equal(0, await db.YogaBookings.CountAsync());
         // The timetable greys the class out for both people in the PT session: the one teaching and the one learning.
-        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-teacher")).Data!.BusyClassIds!);
-        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-client")).Data!.BusyClassIds!);
+        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-teacher")).Data!.BusyClasses!.Keys);
+        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-client")).Data!.BusyClasses!.Keys);
     }
 
     [Theory]

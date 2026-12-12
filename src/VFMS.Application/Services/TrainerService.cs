@@ -366,22 +366,6 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         {
             var matches = await FindMatchingAccounts(a, ct);
             accountMatch = DescribeAccountMatch(matches, await IneligibleAccounts(matches, ct), a);
-            if (accountMatch is { Status: "Matched", UserId: { } matchedId })
-                accountMatch = accountMatch with
-                {
-                    HasUnfinishedPTContract = await HasUnfinishedPTContract(matchedId, ct)
-                };
-            else if (accountMatch is { Status: "Ambiguous", Matches: { } candidates })
-            {
-                // UC 3.2 step 7: check the PT contract for the account the Manager picks.
-                var checkedCandidates = new List<TrainerAccountCandidate>();
-                foreach (var candidate in candidates)
-                    checkedCandidates.Add(!candidate.Eligible ? candidate : candidate with
-                    {
-                        HasUnfinishedPTContract = await HasUnfinishedPTContract(candidate.UserId, ct)
-                    });
-                accountMatch = accountMatch with { Matches = checkedCandidates };
-            }
         }
         var response = await ApplicationResponse(a, ct);
         if (a.ApplicationType == "ProfileUpdate")
@@ -436,15 +420,6 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
     }
 
     private static readonly string[] MemberRoles = ["Customer", "Member"];
-
-    // UC 3.2 step 7: a member who still trains under a PT contract cannot become a PT until that contract ends.
-    // A contract counts only while it is still running (GBR-104 rule): pending payment, or active/frozen with its end date or an unused make-up unit in the 14-day period.
-    private Task<bool> HasUnfinishedPTContract(string userId, CancellationToken ct)
-    {
-        var now = DateTime.UtcNow;
-        var today = DateOnly.FromDateTime(now.AddHours(7));
-        return repo.HasUnfinishedPTContractAsync(userId, now, today, ct);
-    }
 
     private static bool EmailMatches(ApplicationUser user, TrainerApplication application) =>
         string.Equals(user.Email, application.Email, StringComparison.OrdinalIgnoreCase) ||
@@ -565,9 +540,6 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
                 await repo.HasActiveYogaAssignmentsAsync(user.UserId, ct))
                 return Error<TrainerApplicationResponse>("TRAINER_TEACHING_ROLE_CONFLICT",
                     "Huấn luyện viên Yoga đang được phân công lớp không thể được tuyển làm PT.");
-            if (user != null && await HasUnfinishedPTContract(user.UserId, ct))
-                return Error<TrainerApplicationResponse>("TRAINER_MEMBER_PT_CONTRACT",
-                    "Ứng viên còn hợp đồng PT với tư cách hội viên. Chỉ có thể tuyển sau khi hợp đồng đó kết thúc.");
             if (user != null && await repo.HasPendingGymOrderAsync(user.UserId, ct))
                 return Error<TrainerApplicationResponse>("TRAINER_MEMBER_PENDING_ORDER",
                     "Ứng viên còn đơn gói gym chờ thanh toán. Chỉ có thể tuyển sau khi đơn được thanh toán hoặc hết hạn.");

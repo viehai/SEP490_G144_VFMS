@@ -161,7 +161,11 @@ else
                 <li>@membership.PackageName — @(membership.EndDate is { } end ? $"hết hạn {end:dd/MM/yyyy}" : "chờ kích hoạt")</li>
             }
         </ul>
-        <p>Nếu bạn được tuyển, gói gym sẽ <strong>kết thúc ngay và không được hoàn tiền</strong>. Gói yoga còn hạn vẫn được giữ để học tiếp. Hợp đồng PT chưa kết thúc sẽ chặn việc tuyển dụng cho tới khi hợp đồng kết thúc.</p>
+        <p>Nếu bạn được tuyển, gói gym sẽ <strong>kết thúc ngay và không được hoàn tiền</strong>. Gói yoga và hợp đồng PT còn hạn vẫn được giữ để học tiếp.</p>
+        <p>Khi làm huấn luyện viên, bạn được:</p>
+        <ul class="trainer-list">
+            <li>Vào tập gym miễn phí trong giờ mở cửa của phòng tập. Quản lý có thể thu hồi quyền này.</li>
+        </ul>
         <div class="trainer-row">
             <button type="button" class="trainer-button trainer-primary" @onclick="ConfirmMembershipEndAsync">Xác nhận và nộp hồ sơ</button>
             <button type="button" class="trainer-button" @onclick="CloseMembershipDialog">Quay lại</button>
