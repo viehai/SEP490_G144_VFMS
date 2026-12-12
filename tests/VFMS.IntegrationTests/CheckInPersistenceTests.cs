@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
@@ -44,6 +45,12 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
     public async Task KioskQrCheckInSavesVisitKeepsDayCodeAndBlocksSecondOpenVisit()   // SCRUM-44
     {
         await using var db = new SqliteTestContext(_options);
+        var selectedPlan = await db.MemberMemberships.Include(m => m.OrderItem).SingleAsync();
+        selectedPlan.OrderItem.PackageNameSnapshot = "Gym Classic";
+        var shorterPlan = TestSeed.Membership("m1", ComponentType.YOGA, "Beginner");
+        shorterPlan.EndDate = selectedPlan.EndDate.AddDays(-7);
+        db.MemberMemberships.Add(shorterPlan);
+        await db.SaveChangesAsync();
         var (service, qr) = Services(db);
         var token = (await qr.GetOrIssueAsync("m1")).Data!.Token;
         var scan = new KioskScanRequest(null, token);   // one code all day: in, out and back in
@@ -52,9 +59,11 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
         var again = await service.KioskCheckInAsync(scan);
 
         Assert.True(result.IsSuccess, result.ErrorMessage);
+        var endDate = selectedPlan.EndDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        Assert.EndsWith($"Gói “Gym Classic” còn hiệu lực đến {endDate}.", result.Data!.Message);
         var visit = await db.CheckIns.AsNoTracking().SingleAsync();
         Assert.Equal((CheckInMethod.QRCode, CheckInStatus.Active), (visit.CheckinMethod, visit.Status));
-        Assert.NotNull(visit.MemberMembershipId);
+        Assert.Equal(selectedPlan.Id, visit.MemberMembershipId);
         Assert.Equal("ALREADY_CHECKED_IN", again.ErrorCode);   // still inside; the code itself still works
         Assert.Equal(token, (await qr.GetOrIssueAsync("m1")).Data!.Token);   // saved, so reopening /my-qr shows it again
 
@@ -102,6 +111,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
         Assert.Equal("m1", byPhone.Data!.Single().MemberUserId);
         Assert.Equal(404, staffNotListed.StatusCode);
         Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Contains("Gói còn hiệu lực đến", result.Data!.Message);
         var visit = await db.CheckIns.AsNoTracking().SingleAsync();
         Assert.Equal((CheckInMethod.ManualStaff, "staff"), (visit.CheckinMethod, visit.HandledByUserId));
         var inside = await new ActiveCheckInService(new CheckInRepository(db), TimeProvider.System, peakThreshold: 100)
@@ -137,6 +147,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
         var kiosk = await service.KioskScanAsync(scan);
         Assert.Equal("CheckIn", kiosk.Data!.Action);
         Assert.Equal(contract.EndDate, kiosk.Data.CheckIn!.ValidThrough);
+        Assert.Contains("Gói “PT plan” còn hiệu lực đến", kiosk.Data.CheckIn.Message);
         Assert.Null((await db.CheckIns.AsNoTracking().SingleAsync()).MemberMembershipId);
         Assert.True((await service.ManualCheckOutAsync(kiosk.Data.CheckIn.CheckInId, "staff")).IsSuccess);
         Assert.True((await service.ManualCheckInAsync("m1", "staff")).IsSuccess);

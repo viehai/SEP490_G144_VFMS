@@ -74,8 +74,12 @@ internal static class GymAccessMessages
         _ => status
     };
 
-    public static string Welcome(string name, DateOnly validThrough) =>
-        string.Create(CultureInfo.InvariantCulture, $"Chào mừng trở lại, {name}! Mời bạn vào. Gói còn hiệu lực đến {validThrough:dd/MM/yyyy}.");   // MSG-35
+    public static string Welcome(string name, DateOnly validThrough, string? packageName = null)
+    {
+        var package = string.IsNullOrWhiteSpace(packageName) ? "Gói" : $"Gói “{packageName.Trim()}”";
+        return string.Create(CultureInfo.InvariantCulture,
+            $"Chào mừng trở lại, {name}! Mời bạn vào. {package} còn hiệu lực đến {validThrough:dd/MM/yyyy}.");   // MSG-35
+    }
 
 }
 
@@ -342,7 +346,8 @@ public sealed class CheckInService : ICheckInService
         await _repository.SaveChangesAsync(cancellationToken);   // Persist the visit and any stale visit closure together.
         var message = trainerAccess
             ? $"Chào mừng, {user.FullName}! Mời bạn vào tập Gym bằng Trainer Access."
-            : GymAccessMessages.Welcome(user.FullName, plan!.ValidThrough!.Value);
+            : GymAccessMessages.Welcome(user.FullName, plan!.ValidThrough!.Value,
+                method == CheckInMethod.ManualStaff ? null : plan.PackageName);
         return Result<CheckInResultResponse>.Success(new CheckInResultResponse(
             checkIn.Id, userId, user.FullName, plan?.ValidThrough, now, message), 201);
     }
