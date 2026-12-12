@@ -61,6 +61,27 @@ public sealed class AnnouncementClientTests
     }
 
     [Fact]
+    public void UnappliedPtTransferOpensItsOrderInsteadOfAnExpiredContract()
+    {
+        var notice = new DashboardNotice("PT", "m", DateTime.UtcNow, false, 1, "PTPurchase", 7)
+        {
+            PTOrderNumber = "PT-0123", TargetType = DashboardNoticeTargets.PTCheckout
+        };
+        Assert.Equal("/pt-checkout/PT-0123", NotificationLinks.For(notice, role => role == "PT"));
+        Assert.Equal("/pt-checkout/PT-0123", NotificationLinks.For(notice, role => role == "Member"));
+    }
+
+    [Fact]
+    public void YogaInstructorCanOpenBothTeachingNoticesAndExistingLearnerBookings()
+    {
+        var notice = new DashboardNotice("Yoga", "m", DateTime.UtcNow, false, 1, "YogaClassSchedule", 7);
+        Assert.Equal("/pt/yoga", NotificationLinks.For(notice, r => r == "YogaInstructor"));
+        Assert.Equal("/yoga/my-bookings", NotificationLinks.For(notice with
+            { TargetType = DashboardNoticeTargets.YogaLearner }, r => r == "YogaInstructor"));
+        Assert.Equal("/yoga/my-bookings", NotificationLinks.For(notice, r => r == "PT"));
+    }
+
+    [Fact]
     public void TrainerAccessNoticeOpensTheAccountProfile()
     {
         var notice = new DashboardNotice("Trainer Access", "m", DateTime.UtcNow, false, 1, "TrainerGymAccess", 7);

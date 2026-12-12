@@ -44,6 +44,9 @@ public interface IYogaRepository : IAuditedRepository
     /// <summary>PT sessions the user trains in as a client on a date: a Yoga Instructor cannot teach while training with a PT.</summary>
     Task<IReadOnlyList<PTSession>> GetLearningPtSessionsOnDateAsync(string userId, DateOnly date, DateTime now,
         CancellationToken cancellationToken = default);
+    /// <summary>Confirmed participants who teach or learn PT during the proposed class session.</summary>
+    Task<int> CountBookedMembersWithPtConflictAsync(int classId, DateOnly date, TimeOnly start, TimeOnly end,
+        DateTime now, CancellationToken cancellationToken = default);
     /// <summary>Exclusive lock on one date's timetable until the current transaction ends (GBR-74/75 check-then-insert).</summary>
     Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default);
     /// <summary>Sessions in a date range with class, studio and bookings loaded.</summary>

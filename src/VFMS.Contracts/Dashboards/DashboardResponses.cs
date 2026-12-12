@@ -13,12 +13,15 @@ public sealed record DashboardNotice(string Title, string Message, DateTime Sent
 {
     public string? TargetType { get; init; }
     public int? ContractId { get; init; }
+    public string? PTOrderNumber { get; init; }
 }
 
 public static class DashboardNoticeTargets
 {
     public const string PTLearner = nameof(PTLearner);
     public const string PTTrainer = nameof(PTTrainer);
+    public const string PTCheckout = nameof(PTCheckout);
+    public const string YogaLearner = nameof(YogaLearner);
 }
 
 public sealed record DashboardInbox(int Unread, IReadOnlyList<DashboardNotice> Recent);

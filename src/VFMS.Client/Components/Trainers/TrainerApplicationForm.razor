@@ -131,6 +131,10 @@ else
             {
                 <p class="recruit-summary">
                     <strong>Trainer Access</strong> cho phép HLV tập Gym miễn phí trong giờ mở cửa. Yoga và PT tính phí riêng.
+                    @if (_trainerRole == "Yoga")
+                    {
+                        <span>Khi trở thành HLV Yoga, bạn vẫn có thể xem và hủy chỗ đã đặt trong thời hạn cho phép. Tài khoản HLV Yoga không đăng ký thêm lớp Yoga.</span>
+                    }
                 </p>
             }
             <div class="trainer-stack">

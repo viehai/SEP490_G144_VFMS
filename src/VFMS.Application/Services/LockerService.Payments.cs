@@ -59,13 +59,8 @@ public sealed partial class LockerService
             ContractStatus = LockerContractStatus.PendingPayment
         };
         var charge = BuildCharge(rental, LockerPaymentPurpose.Rental, method, channel,
-            rental.RentalPrice + rental.DepositAmount, now);
+            rental.RentalPrice + rental.DepositAmount, now, chooseAtCheckout);
         charge.PaymentStartedAt = channel == OrderChannel.Counter && !chooseAtCheckout ? now : null;
-        if (chooseAtCheckout)
-        {
-            charge.HoldExpiresAt = now.Add(HoldWindow);
-            charge.GatewayName = PendingGateway;
-        }
         var qr = chooseAtCheckout ? null : Qr(charge);
         if (!chooseAtCheckout && method == PaymentMethod.VietQR && qr is null)
             return PaymentUnavailable();
@@ -207,7 +202,11 @@ public sealed partial class LockerService
     private static bool Pending(PaymentTransaction charge, DateTime now) =>
         charge.Order.OrderStatus == OrderStatus.Pending && charge.HoldExpiresAt > now;
 
-    private static DateTime PaymentDeadline(PaymentTransaction charge) => charge.PaymentExpiresAt ?? HoldDeadline(charge);
+    // Previously issued counter orders may still have the old 15-minute QR deadline alongside a 24-hour cash hold.
+    private static DateTime PaymentDeadline(PaymentTransaction charge) =>
+        charge.PaymentMethod == PaymentMethod.Cash && charge.LockerPurpose == LockerPaymentPurpose.Rental &&
+        !ChoosingPayment(charge) && charge.HoldExpiresAt is { } cashDeadline
+            ? cashDeadline : charge.PaymentExpiresAt ?? HoldDeadline(charge);
 
     private static DateTime HoldDeadline(PaymentTransaction charge) => charge.HoldExpiresAt ?? charge.Order.CreatedAt;
 
@@ -298,8 +297,20 @@ public sealed partial class LockerService
         _ => null
     };
 
+    private static void SetCashDeadline(PaymentTransaction charge, DateTime createdAt)
+    {
+        // Only a new monthly rental gets a full day to pay. A renewal uses the short quote window.
+        var monthly = Type(charge.LockerRentalContract!) == RentalType.Monthly;
+        var counterWindow = TimeSpan.FromHours(PackageOrderTiming.CounterPaymentHours);
+        var window = charge.LockerPurpose == LockerPaymentPurpose.Rental && monthly ? counterWindow : PaymentWindow;
+        charge.PaymentExpiresAt = charge.HoldExpiresAt = createdAt.Add(window);
+        // Preserve the existing counter hold for a separate monthly settlement.
+        if (charge.LockerPurpose == LockerPaymentPurpose.Settlement && monthly)
+            charge.HoldExpiresAt = createdAt.Add(counterWindow);
+    }
+
     private static PaymentTransaction BuildCharge(LockerRentalContract rental, LockerPaymentPurpose purpose,
-        PaymentMethod method, OrderChannel channel, decimal amount, DateTime now)
+        PaymentMethod method, OrderChannel channel, decimal amount, DateTime now, bool chooseAtCheckout = false)
     {
         var order = MembershipPurchaseService.NewOrder(rental.CustomerUserId, LocalDate(now), channel);
         var charge = new PaymentTransaction
@@ -307,15 +318,14 @@ public sealed partial class LockerService
             PaymentMethod = method,
             AmountDue = amount,
             Order = order,
-            GatewayName = method == PaymentMethod.VietQR ? "SePay" : "Cash",
+            GatewayName = chooseAtCheckout ? PendingGateway : method == PaymentMethod.VietQR ? "SePay" : "Cash",
             LockerRentalContract = rental,
             LockerPurpose = purpose,
             PaymentExpiresAt = now.Add(PaymentWindow),
-            // Counter cash for a Monthly rental holds 24 hours, as PT counter orders do; a Daily rental is paid at the counter at once (15 minutes).
-            HoldExpiresAt = now.Add(method == PaymentMethod.VietQR ? HoldWindow
-                : channel == OrderChannel.Counter && rental.LockerPricingPolicy.RentalType == RentalType.Monthly
-                    ? TimeSpan.FromHours(PackageOrderTiming.CounterPaymentHours) : PaymentWindow)
+            HoldExpiresAt = now.Add(HoldWindow)
         };
+        if (!chooseAtCheckout && method == PaymentMethod.Cash)
+            SetCashDeadline(charge, now);
         order.PaymentTransaction = charge;
         return charge;
     }

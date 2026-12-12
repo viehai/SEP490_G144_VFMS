@@ -614,10 +614,20 @@ public sealed class YogaClassService : IYogaClassService
             .Where(s => s.Id != existing?.Id)
             .ToArray();
         var conflict = FindConflict(request.YogaStudioId, instructorId, request.StartTime, request.EndTime, sameDay);
+        var now = _clock.GetUtcNow().UtcDateTime;
         if (conflict is null &&
-            (await _repository.GetLearningPtSessionsOnDateAsync(instructorId, request.ScheduledDate, _clock.GetUtcNow().UtcDateTime, cancellationToken))
+            (await _repository.GetLearningPtSessionsOnDateAsync(instructorId, request.ScheduledDate, now, cancellationToken))
                 .Any(s => PersonalTrainingRules.Overlaps(request.StartTime, request.EndTime, s.StartTime, s.EndTime)))
             conflict = "Huấn luyện viên đang có buổi tập PT trong khung giờ này.";
+        if (conflict is null && yogaClass.ClassStatus != YogaClassStatus.Draft &&
+            (existing is null || existing.ScheduledDate != request.ScheduledDate ||
+             existing.StartTime != request.StartTime || existing.EndTime != request.EndTime))
+        {
+            var affected = await _repository.CountBookedMembersWithPtConflictAsync(yogaClass.Id, request.ScheduledDate,
+                request.StartTime, request.EndTime, now, cancellationToken);
+            if (affected > 0)
+                conflict = $"Khung giờ này trùng lịch học hoặc dạy PT của {affected} học viên đã đăng ký lớp. Vui lòng chọn giờ khác.";
+        }
         return conflict is null
             ? null
             : Result<YogaSessionResponse>.Failure(conflict, "YOGA_SESSION_CONFLICT", 409);

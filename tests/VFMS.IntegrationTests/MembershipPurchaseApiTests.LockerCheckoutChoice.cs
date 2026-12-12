@@ -10,6 +10,53 @@ namespace VFMS.IntegrationTests;
 
 public sealed partial class MembershipPurchaseApiTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MonthlyCashAtTheCounterStaysPayableForTheFullHold(bool deferred)
+    {
+        var (lockerId, policyId) = await PrepareLocker();
+        using var staff = Client("staff", "Staff");
+        var start = _clock.Now;
+        var order = await CreateLockerCheckout(staff, "/api/lockers/staff/rentals",
+            new { memberId = "member", lockerId, policyId, paymentMethod = "Cash", chooseAtCheckout = deferred });
+        var path = $"/api/lockers/staff/orders/{order.GetProperty("orderNumber").GetString()}";
+        if (deferred)
+        {
+            Assert.Equal(start.UtcDateTime.AddMinutes(15), order.GetProperty("expiresAt").GetDateTime());
+            Assert.Equal(start.UtcDateTime.AddMinutes(20), order.GetProperty("holdExpiresAt").GetDateTime());
+            _clock.Now = start.AddMinutes(8);
+            using var chosen = await staff.PostAsJsonAsync($"{path}/payment", new { paymentMethod = "Cash" });
+            Assert.Equal(HttpStatusCode.OK, chosen.StatusCode);
+            order = await chosen.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var deadline = order.GetProperty("expiresAt").GetDateTime();
+        Assert.Equal(deadline, order.GetProperty("holdExpiresAt").GetDateTime());
+        Assert.InRange((deadline - start.UtcDateTime).TotalHours, 23.99, 24.01);
+        _clock.Now = start.AddHours(3);
+        var pending = await staff.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal("Pending", pending.GetProperty("status").GetString());
+        var handoverPath = $"/api/lockers/staff/rentals/{order.GetProperty("rentalId").GetInt32()}/handover";
+        using var handover = await staff.PostAsJsonAsync(handoverPath,
+            new { termsAccepted = true, identityVerified = true, cashAmount = 350_000 });
+        Assert.Equal(HttpStatusCode.OK, handover.StatusCode);
+    }
+
+    [Fact]
+    public async Task MonthlyCashAtTheCounterExpiresAtTheHoldBoundary()
+    {
+        var (lockerId, policyId) = await PrepareLocker();
+        using var staff = Client("staff", "Staff");
+        var order = await CreateLockerCheckout(staff, "/api/lockers/staff/rentals",
+            new { memberId = "member", lockerId, policyId, paymentMethod = "Cash" });
+        _clock.Now = _clock.Now.AddHours(24);
+        var path = $"/api/lockers/staff/orders/{order.GetProperty("orderNumber").GetString()}";
+        var expired = await staff.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal("Expired", expired.GetProperty("status").GetString());
+        using var late = await staff.PostAsJsonAsync($"{path}/cash", new { amount = 350_000 });
+        Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
+    }
+
     [Fact]
     public async Task LockerLegacyIssuedCashOrderCannotBeRequotedAndStillHandsOver()
     {
@@ -20,10 +67,15 @@ public sealed partial class MembershipPurchaseApiTests
         await using (var scope = _app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            (await db.PaymentTransactions.SingleAsync(p => p.Order.OrderNumber == number)).PaymentStartedAt = null;
+            var payment = await db.PaymentTransactions.SingleAsync(p => p.Order.OrderNumber == number);
+            payment.PaymentStartedAt = null;
+            payment.PaymentExpiresAt = _clock.Now.UtcDateTime.AddMinutes(15);
             await db.SaveChangesAsync();
         }
+        _clock.Now = _clock.Now.AddHours(3);
         var existing = await staff.GetFromJsonAsync<JsonElement>($"/api/lockers/staff/orders/{number}");
+        Assert.Equal("Pending", existing.GetProperty("status").GetString());
+        Assert.Equal(existing.GetProperty("holdExpiresAt").GetDateTime(), existing.GetProperty("expiresAt").GetDateTime());
         Assert.False(existing.GetProperty("canChoosePayment").GetBoolean());
         using var change = await staff.PostAsJsonAsync($"/api/lockers/staff/orders/{number}/payment", new { paymentMethod = "VietQR" });
         Assert.Equal(HttpStatusCode.Conflict, change.StatusCode);

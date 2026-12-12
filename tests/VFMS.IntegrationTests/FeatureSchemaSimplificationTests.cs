@@ -11,7 +11,7 @@ public class FeatureSchemaSimplificationTests
 
     // The persisted shape is an explicit requirement: a CLR-only projection must never become a duplicate column again.
     [Theory]
-    [InlineData(typeof(TrainerApplication), 28)]
+    [InlineData(typeof(TrainerApplication), 29)] // Includes the IDs of the Gym memberships confirmed by the applicant.
     [InlineData(typeof(TrainerProfile), 17)]
     [InlineData(typeof(TrainerRole), 7)]
     [InlineData(typeof(TrainerReview), 15)]
@@ -32,6 +32,17 @@ public class FeatureSchemaSimplificationTests
     {
         using var db = Context();
         Assert.Equal(expected, db.Model.FindEntityType(entity)!.GetProperties().Count());
+    }
+
+    [Fact]
+    public void Trainer_application_preserves_gym_consent_ids_and_allows_legacy_records()
+    {
+        using var db = Context();
+        var application = db.Model.FindEntityType(typeof(TrainerApplication))!;
+        var ids = application.FindProperty(nameof(TrainerApplication.AcknowledgedGymMembershipIds))!;
+        Assert.Equal(typeof(int[]), ids.ClrType);
+        Assert.True(ids.IsNullable);
+        Assert.Equal("nvarchar(max)", ids.GetColumnType());
     }
 
     [Fact]

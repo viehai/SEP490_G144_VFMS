@@ -87,6 +87,7 @@ public partial class WorkspaceNavigation
     ];
 
     private static readonly Group PersonalTraining = new("Tập luyện cá nhân",
+        new Link("Lịch học Yoga", "/yoga/my-bookings", "YogaInstructor"),
         new Link("Gói PT của tôi", "/my-pt-packages"));
 
     private static readonly Group[] TrainerGroups =

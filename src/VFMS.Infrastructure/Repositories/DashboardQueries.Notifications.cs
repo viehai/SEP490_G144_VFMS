@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using VFMS.Contracts.Common;
 using VFMS.Contracts.Dashboards;
 using VFMS.Domain.Entities;
+using VFMS.Domain.Enums;
 
 namespace VFMS.Infrastructure.Repositories;
 
@@ -41,11 +42,21 @@ public sealed partial class DashboardQueries
                 let n = item.Notice
                 let learner = contract != null && contract.MemberUserId == n.RecipientUserId
                 let teacher = contract != null && contract.PTUserId == n.RecipientUserId
+                // A transfer that could not be applied is on the expired order, outside VisibleContracts.
+                let order = contract == null ? null : contract.Order
+                let checkout = learner && n.EntityType == nameof(PTPurchase) && order != null &&
+                    order.PurchaserUserId == n.RecipientUserId && order.OrderStatus == OrderStatus.Expired
+                let yogaLearner = n.EntityType == nameof(YogaClass) &&
+                        db.YogaBookings.Any(b => b.YogaClassId == n.EntityId && b.MemberUserId == n.RecipientUserId) ||
+                    n.EntityType == nameof(YogaClassSchedule) && db.YogaClassSchedules.Any(s =>
+                        s.Id == n.EntityId && s.YogaClass.Bookings.Any(b => b.MemberUserId == n.RecipientUserId))
                 orderby n.NotifiedAt descending, n.Id descending
                 select new DashboardNotice(n.Title, n.Message, n.NotifiedAt, n.IsRead, n.Id, n.EntityType, n.EntityId)
                 {
-                    TargetType = learner ? DashboardNoticeTargets.PTLearner : teacher ? DashboardNoticeTargets.PTTrainer : null,
-                    ContractId = learner || teacher ? item.ContractId : null
+                    TargetType = yogaLearner ? DashboardNoticeTargets.YogaLearner : checkout ? DashboardNoticeTargets.PTCheckout :
+                        learner ? DashboardNoticeTargets.PTLearner : teacher ? DashboardNoticeTargets.PTTrainer : null,
+                    ContractId = !checkout && (learner || teacher) ? item.ContractId : null,
+                    PTOrderNumber = checkout ? order!.OrderNumber : null
                 }).ToListAsync(ct);
     }
 

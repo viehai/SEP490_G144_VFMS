@@ -65,7 +65,7 @@
                         {
                             <li @key="refund.Id" class="trainer-row trainer-between">
                                 <span>@Money(refund.Amount) · @LocalTime(refund.ReceivedAt)</span>
-                                <TrainerStatus Status="RefundPending" />
+                                <TrainerStatus Status="@(refund.Status switch { "Refunded" => "Refunded", "Failed" => "RefundFailed", _ => "RefundPending" })" />
                             </li>
                         }
                     </ul>

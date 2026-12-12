@@ -454,11 +454,78 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         Assert.Empty(await db.TrainerProfiles.ToListAsync());
     }
 
+    [Fact]
+    public async Task YogaHireRetainsPaidPlanAndExplainsHowToManageExistingBookings()
+    {
+        var loginRole = await db.ApplicationRoles.SingleAsync(r => r.RoleName == "YogaInstructor");
+        db.Add(new TrainerRole { RoleName = TrainerRole.Yoga, RoleId = loginRole.Id });
+        var owner = await AddUser("applicant", "owner@example.test", "0900000010", "Customer");
+        await AddPlan(owner, ComponentType.YOGA, MembershipStatus.Active);
+        var request = Request(owner.Email, owner.PhoneNumber) with { TrainerRole = TrainerRole.Yoga };
+        Success(await service.Submit(request, owner.UserId, default));
+        var application = await db.TrainerApplications.SingleAsync();
+        Success(await service.Review(application.Id, new("Interview", null), "manager", default));
+        Success(await service.Review(application.Id, new("Interview", "Interview done"), "manager", default));
+        Success(await service.Review(application.Id, new("Hire", null, "Junior", owner.UserId), "manager", default));
+
+        db.ChangeTracker.Clear();
+        var role = await db.ApplicationUserRoles.SingleAsync(r => r.UserId == owner.UserId);
+        Assert.Equal(loginRole.Id, role.RoleId);
+        Assert.Equal(MembershipStatus.Active, (await db.MemberMemberships.SingleAsync()).MembershipStatus);
+        var notice = await db.Notifications.SingleAsync(n => n.RecipientUserId == owner.UserId &&
+            n.NotificationType == "TrainerRoleGranted");
+        Assert.Contains("Lịch học Yoga", notice.Message);
+        Assert.Contains("không đăng ký thêm lớp Yoga", notice.Message);
+    }
+
+    [Fact]
+    public async Task GymConsentMustCoverExactlyThePlansShownAndSurviveReload()
+    {
+        var owner = await AddUser("applicant", "owner@example.test", "0900000010", "Customer");
+        await AddPlan(owner, ComponentType.GYM, MembershipStatus.Active);
+        var first = Assert.Single((await service.ApplicantPrefill(owner.UserId, default)).Data!.GymMemberships!).MembershipId;
+        await AddPlan(owner, ComponentType.GYM, MembershipStatus.AwaitingActivation);
+        var request = Request(owner.Email, owner.PhoneNumber) with { AcknowledgeMembershipEnd = true };
+        foreach (var ids in new int[]?[] { null, [], [first], [first, first] })
+        {
+            var rejected = await service.Submit(request with { AcknowledgedGymMembershipIds = ids }, owner.UserId, default);
+            Assert.Equal("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED", rejected.ErrorCode);
+        }
+        Assert.Empty(await db.TrainerApplications.ToListAsync());
+        var plans = (await service.ApplicantPrefill(owner.UserId, default)).Data!.GymMemberships!;
+        var confirmed = plans.Select(m => m.MembershipId).OrderDescending().ToArray();
+        Assert.Equal(2, confirmed.Length);
+        Success(await service.Submit(request with { AcknowledgedGymMembershipIds = confirmed }, owner.UserId, default));
+        db.ChangeTracker.Clear();
+        var application = await db.TrainerApplications.SingleAsync();
+        Assert.Equal(confirmed.Order(), application.AcknowledgedGymMembershipIds);
+    }
+
+    [Fact]
+    public async Task LegacyApplicationWithOnlyConsentTimeCannotCancelGymMembership()
+    {
+        var owner = await AddUser("applicant", "owner@example.test", "0900000010", "Customer");
+        await AddPlan(owner, ComponentType.GYM, MembershipStatus.Active);
+        var gym = await db.MemberMemberships.SingleAsync();
+        Success(await service.Submit(Request(owner.Email, owner.PhoneNumber) with
+            { AcknowledgeMembershipEnd = true, AcknowledgedGymMembershipIds = [gym.Id] }, owner.UserId, default));
+        var application = await db.TrainerApplications.SingleAsync();
+        application.AcknowledgedGymMembershipIds = null;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        Success(await service.Review(application.Id, new("Interview", null), "manager", default));
+        Success(await service.Review(application.Id, new("Interview", "Interview done"), "manager", default));
+        var result = await service.Review(application.Id, new("Hire", null, "Junior", owner.UserId), "manager", default);
+        Assert.Equal("TRAINER_MEMBERSHIP_RECONFIRM_REQUIRED", result.ErrorCode);
+        Assert.Equal(MembershipStatus.Active, (await db.MemberMemberships.SingleAsync()).MembershipStatus);
+        Assert.Empty(await db.TrainerProfiles.ToListAsync());
+    }
+
     private async Task AddPlan(ApplicationUser owner, ComponentType type, MembershipStatus status)
     {
         var component = new PackageComponent { ComponentType = type, DurationMonths = 1 };
         var plan = new Package { Name = type.ToString(), Components = [component], Price = 100000 };
-        var order = new Order { Purchaser = owner, OrderNumber = $"order-{type}", OrderStatus = OrderStatus.Paid };
+        var order = new Order { Purchaser = owner, OrderNumber = Guid.NewGuid().ToString("N"), OrderStatus = OrderStatus.Paid };
         var item = new OrderItem { Order = order, Package = plan, Beneficiary = owner, PackageNameSnapshot = plan.Name };
         var today = TrainerApplicantRules.Today();
         db.Add(new MemberMembership

@@ -669,6 +669,8 @@ public sealed partial class YogaTests
         public Task<IReadOnlyList<PTSession>> GetLearningPtSessionsOnDateAsync(string userId, DateOnly date, DateTime now,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<PTSession>>(LearningPtSessions.Where(s => s.SessionDate == date).ToArray());
+        public Task<int> CountBookedMembersWithPtConflictAsync(int classId, DateOnly date, TimeOnly start, TimeOnly end,
+            DateTime now, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public List<DateOnly> LockedDates { get; } = [];
         public Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default)
         {

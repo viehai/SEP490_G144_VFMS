@@ -8,6 +8,10 @@ public static class NotificationLinks
     public static string? For(DashboardNotice n, Func<string, bool> inRole)
     {
         bool manager = inRole("Manager") || inRole("Admin"), staff = inRole("Staff"), trainer = inRole("PT") || inRole("YogaInstructor");
+        if (n.EntityType == "PTPurchase" && n.TargetType == DashboardNoticeTargets.PTCheckout &&
+            !string.IsNullOrWhiteSpace(n.PTOrderNumber))
+            return $"/pt-checkout/{Uri.EscapeDataString(n.PTOrderNumber)}";
+
         if (n.ContractId is > 0 && n.EntityType is "PTSession" or "PTFreeze" or "PTPurchase")
         {
             if (n.TargetType == DashboardNoticeTargets.PTLearner)
@@ -31,7 +35,8 @@ public static class NotificationLinks
             "LockerRentalContract" => n.EntityId is { } id
                 ? manager ? $"/manager/locker-contracts/{id}" : staff ? $"/staff/locker-contracts/{id}" : "/my-locker"
                 : "/my-locker",
-            "YogaClass" or "YogaClassSchedule" => manager ? "/manager/yoga" : staff ? "/yoga/schedule" : trainer ? "/pt/yoga" : "/yoga/my-bookings",
+            "YogaClass" or "YogaClassSchedule" => manager ? "/manager/yoga" : staff ? "/yoga/schedule" :
+                inRole("YogaInstructor") && n.TargetType != DashboardNoticeTargets.YogaLearner ? "/pt/yoga" : "/yoga/my-bookings",
             "YogaClassOpeningRequest" => manager ? "/manager/yoga" : "/pt/yoga/class-requests",
             "WorkoutPlan" => "/workout",
             "TrainerApplication" => manager ? "/manager/trainer-applications" : trainer ? "/pt/trainer-profile" : "/careers/trainer/status",

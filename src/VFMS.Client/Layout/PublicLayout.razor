@@ -80,16 +80,10 @@
                                  class="@MyMembershipsClass" title="Lịch sử giao dịch">
                             Giao dịch
                         </NavLink>
-                    }
-                    @if (auth.User.IsInRole("PT"))
-                    {
                         <NavLink href="/yoga/my-bookings" Match="NavLinkMatch.All" ActiveClass="text-[#B83A3A] underline underline-offset-4"
                                  class="@MyMembershipsClass">
-                            Lớp Yoga của tôi
+                            @(auth.User.IsInRole("YogaInstructor") ? "Lịch học Yoga" : "Lớp Yoga của tôi")
                         </NavLink>
-                    }
-                    @if (auth.User.IsInRole("PT") || auth.User.IsInRole("YogaInstructor"))
-                    {
                         <NavLink href="/my-pt-packages" Match="NavLinkMatch.Prefix" ActiveClass="text-[#B83A3A] underline underline-offset-4"
                                  class="@MyMembershipsClass">
                             Gói PT của tôi

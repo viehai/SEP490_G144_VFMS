@@ -54,7 +54,7 @@
         {
             <div class="@Ui.Card space-y-3">
                 <p class="text-sm">Tổng thanh toán: <strong>@OperationsText.Money(chosen.RentalFee + chosen.Deposit)</strong> (phí thuê + cọc chìa, cọc được hoàn khi trả chìa đúng hạn).</p>
-                <p class="text-xs text-vfms-text-secondary">Tủ được giữ 20 phút. Bạn cần bấm "Tiếp tục thanh toán" và chuyển khoản trong 15 phút kể từ lúc đặt.</p>
+                <p class="text-xs text-vfms-text-secondary">Chọn phương thức thanh toán trong 15 phút kể từ lúc đặt. Nếu trả tiền mặt tại quầy, tủ tháng được giữ 24 giờ từ lúc đặt. Với VietQR, bạn có 15 phút để chuyển khoản và tủ được giữ 20 phút.</p>
                 <button type="button" class="@Ui.PrimaryButton" disabled="@(_busy || _lockerId is null)" @onclick="RentAsync">@(_busy ? "Đang giữ tủ…" : "Giữ tủ và tiếp tục")</button>
             </div>
         }

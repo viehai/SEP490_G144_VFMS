@@ -441,6 +441,8 @@ public sealed partial class PersonalTrainingService
             order.PaymentTransaction?.RefundStatus switch
             {
                 "Pending" => "RefundPending", // GBR-102: the transfer was received but not applied; the front desk settles it
+                "Refunded" => "Refunded",
+                "Failed" => "RefundFailed",
                 _ when order.OrderStatus == OrderStatus.Pending && purchase.HoldExpiresAt <= now => "Expired",
                 // Only an order that issued a payment can have a transfer to confirm after the 15-minute deadline.
                 _ when order.OrderStatus == OrderStatus.Pending && order.PaymentTransaction is not null &&

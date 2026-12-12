@@ -118,6 +118,19 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.All(original.Sessions, s => Assert.Equal(PTSessionStatus.Cancelled, s.SessionStatus));
         Assert.Equal(qr.AmountDue, (await db.PaymentTransactions.SingleAsync()).RefundAmount);
         Assert.Equal(PTPurchaseStatus.PendingPayment, (await db.PTPurchases.SingleAsync(p => p.Id == replacement.ContractId)).Status);
+
+        var inbox = (await pt.GetFromJsonAsync<DashboardInbox>(NotificationsRoute))!;
+        var history = (await pt.GetFromJsonAsync<PagedResponse<DashboardNotice>>($"{NotificationsRoute}/history?page=1"))!;
+        foreach (var notices in new[] { inbox.Recent.AsEnumerable(), history.Items.AsEnumerable() })
+        {
+            var refund = Assert.Single(notices, n => n.EntityType == nameof(PTPurchase) && n.EntityId == qr.ContractId);
+            Assert.Equal(DashboardNoticeTargets.PTCheckout, refund.TargetType);
+            Assert.Equal(qr.OrderNumber, refund.PTOrderNumber);
+            Assert.Null(refund.ContractId);
+        }
+        var checkout = (await pt.GetFromJsonAsync<PTCheckoutResponse>($"/api/pt/purchases/{qr.OrderNumber}"))!;
+        Assert.Equal("RefundPending", checkout.Status);
+        Assert.Equal(qr.AmountDue, Assert.Single(checkout.Refunds!).Amount);
     }
 
     [SqlServerMigrationFact]
@@ -177,6 +190,7 @@ public sealed partial class MembershipPurchaseApiTests
                 Assert.Contains(inbox.Recent, n => n.EntityType == entity && n.TargetType == target && n.ContractId == id);
                 Assert.Contains(history.Items, n => n.EntityType == entity && n.TargetType == target && n.ContractId == id);
             }
+            Assert.All(inbox.Recent, n => Assert.Null(n.PTOrderNumber));
         }
         var managerInbox = (await manager.GetFromJsonAsync<DashboardInbox>(NotificationsRoute))!;
         var review = Assert.Single(managerInbox.Recent, n => n.EntityType == nameof(PTFreeze));

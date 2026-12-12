@@ -3081,6 +3081,9 @@ namespace VFMS.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AcknowledgedGymMembershipIds")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("ApplicantUserId")
                         .HasColumnType("nvarchar(128)");
 

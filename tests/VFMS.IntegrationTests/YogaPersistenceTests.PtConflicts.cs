@@ -99,11 +99,9 @@ public sealed partial class YogaPersistenceTests
         Assert.True(free.IsSuccess, free.ErrorMessage);
     }
 
-    // Cách 1: a PT trainer who learns yoga is busy while teaching, not only while training as a client.
-    [Fact]
-    public async Task YogaBookingRejectsAPtTrainerWhoIsTeachingAtThatTime()
+    private static async Task<YogaClassSchedule> SeedClassAndPtSession(SqliteTestContext db, int ptHour,
+        int daysAfterYoga = 0)
     {
-        await using var db = new SqliteTestContext(_options);
         var gym = await db.Gyms.FirstAsync();
         db.AddRange(new ApplicationUser
         {
@@ -123,29 +121,38 @@ public sealed partial class YogaPersistenceTests
             PhoneNumber = "0901000097",
             PasswordHash = "x",
             AccountStatus = AccountStatus.Active
-        }, TestSeed.Membership("pt-teacher", ComponentType.YOGA));
+        }, TestSeed.Membership("pt-teacher", ComponentType.YOGA), TestSeed.Membership("pt-client", ComponentType.YOGA));
         await db.SaveChangesAsync();
         var classId = await CreatePublishedClassAsync(db, max: 2);
         var yoga = await db.YogaClassSchedules.SingleAsync(s => s.YogaClassId == classId);
+        var ptDate = yoga.ScheduledDate.AddDays(daysAfterYoga);
         db.PTSessions.Add(new PTSession
         {
             PTUserId = "pt-teacher",
-            SessionDate = yoga.ScheduledDate,
-            StartTime = yoga.StartTime,
-            EndTime = yoga.EndTime,
+            SessionDate = ptDate,
+            StartTime = new(ptHour, 0),
+            EndTime = new(ptHour + 1, 0),
             SessionStatus = PTSessionStatus.Scheduled,
             PTPurchase = new PTPurchase
             {
                 MemberUserId = "pt-client",
                 PTUserId = "pt-teacher",
-                StartDate = yoga.ScheduledDate,
-                EndDate = yoga.ScheduledDate,
+                StartDate = ptDate,
+                EndDate = ptDate,
                 Status = PTPurchaseStatus.Active,
                 HoldExpiresAt = DateTime.UtcNow.AddMinutes(10),
                 Order = TestSeed.PaidPTOrder("pt-client", 1)
             }
         });
         await db.SaveChangesAsync();
+        return yoga;
+    }
+
+    [Fact]
+    public async Task YogaBookingRejectsAPtTrainerWhoIsTeachingAtThatTime()
+    {
+        await using var db = new SqliteTestContext(_options);
+        var classId = (await SeedClassAndPtSession(db, 9)).YogaClassId;
 
         var service = new YogaBookingService(new YogaBookingRepository(db), TimeProvider.System);
         var result = await service.BookAsync("pt-teacher", new YogaBookingRequest(classId));
@@ -155,6 +162,51 @@ public sealed partial class YogaPersistenceTests
         // The timetable greys the class out for both people in the PT session: the one teaching and the one learning.
         Assert.Equal([classId], (await service.GetMyPlanAsync("pt-teacher")).Data!.BusyClasses!.Keys);
         Assert.Equal([classId], (await service.GetMyPlanAsync("pt-client")).Data!.BusyClasses!.Keys);
+    }
+
+    [Theory]
+    [InlineData("pt-teacher")]
+    [InlineData("pt-client")]
+    public async Task MovingYogaKeepsTheOriginalTimeWhenABookedParticipantHasPt(string user)
+    {
+        await using var db = new SqliteTestContext(_options);
+        var session = await SeedClassAndPtSession(db, 11);
+        var bookings = new YogaBookingService(new YogaBookingRepository(db), TimeProvider.System);
+        Assert.True((await bookings.BookAsync(user, new(session.YogaClassId))).IsSuccess);
+        db.ChangeTracker.Clear();
+        var classes = new YogaClassService(new YogaRepository(db), TimeProvider.System);
+        var clash = new YogaSessionRequest(session.YogaClassId, session.YogaStudioId, session.ScheduledDate,
+            new(11, 30), new(12, 30));
+        var blocked = await classes.UpdateSessionAsync(session.Id, clash, "manager", null);
+        Assert.Equal((409, "YOGA_SESSION_CONFLICT"), (blocked.StatusCode, blocked.ErrorCode));
+        Assert.Contains("1 học viên", blocked.ErrorMessage);
+        Assert.Equal(new TimeOnly(9, 0), (await db.YogaClassSchedules.AsNoTracking().SingleAsync()).StartTime);
+        Assert.Equal(YogaBookingStatus.Confirmed, (await db.YogaBookings.SingleAsync()).BookingStatus);
+        var adjacent = clash with { StartTime = new(10, 0), EndTime = new(11, 0) };
+        Assert.True((await classes.UpdateSessionAsync(session.Id, adjacent, "manager", null)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task AddingYogaSessionsChecksExistingBookingsAndRejectsTheWholeWeeklyBatch()
+    {
+        await using var db = new SqliteTestContext(_options);
+        var session = await SeedClassAndPtSession(db, 11, daysAfterYoga: 7);
+        var bookings = new YogaBookingService(new YogaBookingRepository(db), TimeProvider.System);
+        Assert.True((await bookings.BookAsync("pt-teacher", new(session.YogaClassId))).IsSuccess);
+        var classes = new YogaClassService(new YogaRepository(db), TimeProvider.System);
+        var date = session.ScheduledDate.AddDays(7);
+        var single = await classes.CreateSessionAsync(new(session.YogaClassId, session.YogaStudioId,
+            date, new(11, 0), new(12, 0)), "manager", null);
+        Assert.Equal("YOGA_SESSION_CONFLICT", single.ErrorCode);
+        var weekly = await classes.CreateWeeklySessionsAsync(session.YogaClassId, new(session.YogaStudioId,
+            [date.DayOfWeek, date.AddDays(1).DayOfWeek], new(11, 0)), "manager", null);
+        Assert.Equal("YOGA_SESSION_CONFLICT", weekly.ErrorCode);
+        Assert.Equal(session.Id, (await db.YogaClassSchedules.AsNoTracking().SingleAsync()).Id);
+        var booking = await db.YogaBookings.SingleAsync();
+        booking.BookingStatus = YogaBookingStatus.Cancelled;
+        await db.SaveChangesAsync();
+        Assert.True((await classes.CreateSessionAsync(new(session.YogaClassId, session.YogaStudioId,
+            date, new(11, 0), new(12, 0)), "manager", null)).IsSuccess);
     }
 
     [Theory]

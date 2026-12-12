@@ -983,7 +983,13 @@ public class TrainerWorkflowTests
             { PhoneNumber = "0900000033" }, null, default)).ErrorCode);
         Assert.Equal("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED", (await service.Submit(request, customer.UserId, default)).ErrorCode);
         Assert.Empty(await db.TrainerApplications.ToListAsync());
-        TrainerTestDatabase.Success(await service.Submit(request with { AcknowledgeMembershipEnd = true }, customer.UserId, default));
+        Assert.Equal("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED", (await service.Submit(
+            request with { AcknowledgeMembershipEnd = true }, customer.UserId, default)).ErrorCode);
+        TrainerTestDatabase.Success(await service.Submit(request with
+        {
+            AcknowledgeMembershipEnd = true,
+            AcknowledgedGymMembershipIds = [Assert.Single(prefill.GymMemberships!).MembershipId]
+        }, customer.UserId, default));
         Assert.Single(await db.TrainerApplications.ToListAsync());
     }
 
@@ -1009,8 +1015,13 @@ public class TrainerWorkflowTests
         });
         await db.SaveChangesAsync();
 
-        TrainerTestDatabase.Success(await service.Submit(request with { AcknowledgeMembershipEnd = true }, member.UserId, default));
+        TrainerTestDatabase.Success(await service.Submit(request with
+        {
+            AcknowledgeMembershipEnd = true, AcknowledgedGymMembershipIds = [gym.Id]
+        }, member.UserId, default));
+        db.ChangeTracker.Clear();
         var application = await db.TrainerApplications.SingleAsync();
+        Assert.Equal(gym.Id, Assert.Single(application.AcknowledgedGymMembershipIds!));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Hire", "Verified", "Senior", member.UserId), "manager", default));

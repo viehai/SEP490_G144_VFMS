@@ -645,6 +645,8 @@ public sealed partial class MembershipPurchaseApiTests
         var policyId = Assert.Single(tiers.EnumerateArray(), t => t.GetProperty("type").GetString() == "Daily").GetProperty("id").GetInt32();
         var checkout = await CreateLockerCheckout(staff, "/api/lockers/staff/rentals",
             new { memberId = "member", lockerId, policyId, paymentMethod = "Cash" });
+        Assert.Equal(_clock.Now.UtcDateTime.AddMinutes(15), checkout.GetProperty("expiresAt").GetDateTime());
+        Assert.Equal(_clock.Now.UtcDateTime.AddMinutes(15), checkout.GetProperty("holdExpiresAt").GetDateTime());
         var id = checkout.GetProperty("rentalId").GetInt32();
         var path = $"/api/lockers/staff/rentals/{id}";
         using var handover = await staff.PostAsJsonAsync($"{path}/handover",

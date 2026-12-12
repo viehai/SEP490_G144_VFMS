@@ -198,13 +198,15 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         if (!update && actor != null && !trainer && !await HasRole(actor, "Customer", ct) && !await HasRole(actor, "Member", ct))
             return Error<TrainerApplicationReceipt>("TRAINER_FORBIDDEN", "Cần tài khoản khách hàng hoặc hội viên để thực hiện thao tác này.", 403);
 
+        int[]? confirmedGymIds = null;
         // UC 3.1: a signed-in Customer or Member applies with their account details; the form cannot change them.
         if (!update && actor != null && !trainer)
         {
             // A plan purchased while the form was open must appear in the confirmation too.
             var livePlans = await repo.GetLiveGymMembershipsAsync(actor, GymToday(), ct);
-            if (livePlans.Count > 0 && (!r.AcknowledgeMembershipEnd ||
-                r.AcknowledgedGymMembershipIds is { } shown && !shown.ToHashSet().SetEquals(livePlans.Select(m => m.Id))))
+            confirmedGymIds = livePlans.Select(m => m.Id).Order().ToArray();
+            if (confirmedGymIds.Length > 0 && (!r.AcknowledgeMembershipEnd ||
+                r.AcknowledgedGymMembershipIds is not { } shown || !confirmedGymIds.SequenceEqual(shown.Order())))
                 return Error<TrainerApplicationReceipt>("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED",
                     "Vui lòng kiểm tra và xác nhận các gói Gym sẽ kết thúc không hoàn tiền nếu bạn được tuyển.");
 
@@ -302,6 +304,7 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             ExperienceYears = r.ExperienceYears,
             Bio = r.Bio.Trim(),
             ConsentAt = now,
+            AcknowledgedGymMembershipIds = confirmedGymIds,
             SubmittedAt = now,
             TrackingCode = "TR-" + Guid.NewGuid().ToString("N"),
             SubmissionAttempt = history.Count + 1
@@ -553,7 +556,9 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             // Recheck inside the hire transaction, including legacy guest applications and later purchases.
             IReadOnlyList<MemberMembership> gymPlans = user is null ? [] :
                 await repo.GetLiveGymMembershipsAsync(user.UserId, GymToday(), ct);
-            if (gymPlans.Any(m => a.ApplicantUserId != m.MemberUserId || a.ConsentAt is null || m.CreatedAt > a.ConsentAt))
+            // A previously disclosed plan can expire, but no newly eligible plan may be cancelled.
+            if (gymPlans.Any(m => a.ApplicantUserId != m.MemberUserId || a.ConsentAt is null ||
+                a.AcknowledgedGymMembershipIds?.Contains(m.Id) != true))
                 return Error<TrainerApplicationResponse>("TRAINER_MEMBERSHIP_RECONFIRM_REQUIRED",
                     "Ứng viên cần đăng nhập và nộp lại hồ sơ để xác nhận các gói Gym hiện tại. Chưa có gói nào bị hủy.");
             if (await BannedWords(a.Bio + " " + a.Specialty, ct) is { Count: > 0 } bannedBio) return ContentRejected<TrainerApplicationResponse>(bannedBio);
@@ -622,6 +627,8 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             var access = user.TrainerGymAccessRevoked
                 ? "Trainer Access chưa được cấp lại. Vui lòng liên hệ quản lý để biết thêm chi tiết."
                 : "Trainer Access cho phép bạn tập Gym miễn phí trong giờ mở cửa. Yoga và PT vẫn tính phí riêng.";
+            if (trainerRole.RoleName == TrainerRoleNames.Yoga)
+                access += " Bạn có thể xem và hủy chỗ đã đặt trong mục Lịch học Yoga khi còn hạn hủy. Tài khoản HLV Yoga không đăng ký thêm lớp Yoga.";
             var title = $"Chúc mừng bạn đã trở thành {position}!";
             if (isNew)
                 QueueSetup(user, a);

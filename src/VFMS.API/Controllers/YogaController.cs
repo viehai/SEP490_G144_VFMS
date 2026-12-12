@@ -189,7 +189,7 @@ public sealed class YogaInstructorController : ControllerBase
 /// <summary>UC-38 Book Yoga Class &amp; Reserve Mat (Member).</summary>
 [ApiController]
 [Route("api/yoga/bookings")]
-[Authorize(Roles = "Member,PT")]
+[Authorize(Roles = "Member,PT,YogaInstructor")]
 [Produces("application/json")]
 public sealed class YogaBookingsController : ControllerBase
 {
@@ -206,10 +206,12 @@ public sealed class YogaBookingsController : ControllerBase
 
     /// <summary>Studio floorplan: which mats are free.</summary>
     [HttpGet("classes/{classId:int}/mats")]
+    [Authorize(Roles = "Member,PT")]
     public async Task<IActionResult> GetMats(int classId, CancellationToken cancellationToken) =>
         this.ToActionResult(await _service.GetMatMapAsync(classId, cancellationToken));
 
     [HttpPost]
+    [Authorize(Roles = "Member,PT")]
     public async Task<IActionResult> Book([FromBody] YogaBookingRequest request, CancellationToken cancellationToken) =>
         User.GetUserId() is { } userId
             ? this.ToActionResult(await _service.BookAsync(userId, request, cancellationToken))

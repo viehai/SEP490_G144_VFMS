@@ -7,7 +7,7 @@ using VFMS.Infrastructure.Data;
 
 namespace VFMS.Infrastructure.Repositories;
 
-public sealed class YogaRepository : AuditedRepositoryBase, IYogaRepository
+public sealed class YogaRepository : YogaScheduleRepositoryBase, IYogaRepository
 {
     public YogaRepository(VfmsDbContext context) : base(context) { }
 
@@ -115,6 +115,19 @@ public sealed class YogaRepository : AuditedRepositoryBase, IYogaRepository
         CancellationToken cancellationToken = default) =>
         await Context.PTSessions.AsNoTracking().Where(PersonalTrainingRules.OccupiesTime(now))
             .Where(s => s.PTPurchase.MemberUserId == userId && s.SessionDate == date).ToListAsync(cancellationToken);
+
+    public Task<int> CountBookedMembersWithPtConflictAsync(int classId, DateOnly date, TimeOnly start, TimeOnly end,
+        DateTime now, CancellationToken cancellationToken = default)
+    {
+        // Read bookings inside the timetable transaction, including signups after the manager opened the form.
+        var occupied = Context.PTSessions.Where(PersonalTrainingRules.OccupiesTime(now))
+            .Where(s => s.SessionDate == date && s.StartTime < end && start < s.EndTime);
+        return Context.YogaBookings
+            .Where(b => b.YogaClassId == classId && b.BookingStatus == YogaBookingStatus.Confirmed &&
+                (b.StartDate == null || b.StartDate <= date) && (b.EndDate == null || b.EndDate >= date) &&
+                occupied.Any(s => s.PTUserId == b.MemberUserId || s.PTPurchase.MemberUserId == b.MemberUserId))
+            .Select(b => b.MemberUserId).Distinct().CountAsync(cancellationToken);
+    }
 
     public async Task<IReadOnlyList<YogaClass>> GetClassRunsAsync(int rootClassId, CancellationToken cancellationToken = default) =>
         await Context.YogaClasses.AsNoTracking()
