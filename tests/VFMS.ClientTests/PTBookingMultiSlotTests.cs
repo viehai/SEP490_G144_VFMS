@@ -29,7 +29,7 @@ public sealed class PTBookingMultiSlotTests
             object response = request.RequestUri!.AbsolutePath switch
             {
                 "/api/trainers/1" => new TrainerPublicDetail(new TrainerProfileResponse(1, "pt", "Trainer", "Senior", "Fitness", "Male", 2, null, null, 0)
-                    { IsAcceptingNewMembers = true, TrainerRole = "PT" }, [], []),
+                { IsAcceptingNewMembers = true, TrainerRole = "PT" }, [], []),
                 "/api/pt/packages" => new[] { new PTPackageResponse(7, "PT-7", "PT package", null, 4, 500000, "Senior", 7, 15, true) },
                 "/api/pt/schedule/booking-slots" => slots,
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
@@ -37,7 +37,8 @@ public sealed class PTBookingMultiSlotTests
             if (request.RequestUri.AbsolutePath.EndsWith("booking-slots"))
                 requests.Add((await request.Content!.ReadFromJsonAsync<PTBookingSlotsRequest>())!.TemplateIds);
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(response, response.GetType()) };
-        })) { BaseAddress = new Uri("https://api.example.test/") };
+        }))
+        { BaseAddress = new Uri("https://api.example.test/") };
         var login = new LoginResponse("access", "refresh", "Bearer", 1800, "member", "Member", "member@example.test", ["Member"]);
         var session = new AuthSession(new Storage(JsonSerializer.Serialize(new StoredAuthSession(login, DateTimeOffset.UtcNow.AddMinutes(10), false))), new AuthApiClient(http));
         using var api = new PersonalTrainingApiClient(http, session);

@@ -16,7 +16,9 @@ public class TrainerReadinessTests
         var day = new DateOnly(2026, 11, 23);
         var profile = new TrainerProfile
         {
-            AcceptingNewMembers = false, NotAcceptingSince = day, NotAcceptingCountFrom = day,
+            AcceptingNewMembers = false,
+            NotAcceptingSince = day,
+            NotAcceptingCountFrom = day,
             NotAcceptingAccumulatedDays = 59
         };
         TrainerReadinessRules.SetAccepting(profile, true, day, false);
@@ -31,7 +33,8 @@ public class TrainerReadinessTests
         var day = new DateOnly(2026, 11, 23);
         var profile = new TrainerProfile
         {
-            AcceptingNewMembers = false, NotAcceptingSince = day.AddDays(-59),
+            AcceptingNewMembers = false,
+            NotAcceptingSince = day.AddDays(-59),
             NotAcceptingCountFrom = day.AddDays(-59)
         };
         TrainerReadinessRules.SetAccepting(profile, true, day, false);
@@ -61,8 +64,11 @@ public class TrainerReadinessTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var profile = new TrainerProfile
         {
-            PTUserId = "trainer", IsActive = true, AcceptingNewMembers = false,
-            NotAcceptingSince = today.AddDays(-90), NotAcceptingAccumulatedDays = 7
+            PTUserId = "trainer",
+            IsActive = true,
+            AcceptingNewMembers = false,
+            NotAcceptingSince = today.AddDays(-90),
+            NotAcceptingAccumulatedDays = 7
         };
         var trainerRepo = ReadinessRepository.Create<ITrainerRepository>(profile);
         ((ReadinessRepository)(object)trainerRepo).Running = true;
@@ -78,8 +84,11 @@ public class TrainerReadinessTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var profile = new TrainerProfile
         {
-            PTUserId = "trainer", IsActive = true, AcceptingNewMembers = false,
-            NotAcceptingSince = today.AddDays(-59), NotAcceptingCountFrom = today.AddDays(-59)
+            PTUserId = "trainer",
+            IsActive = true,
+            AcceptingNewMembers = false,
+            NotAcceptingSince = today.AddDays(-59),
+            NotAcceptingCountFrom = today.AddDays(-59)
         };
         var trainerRepo = ReadinessRepository.Create<ITrainerRepository>(profile);
         var trainer = new TrainerService(trainerRepo, null!, null!);
@@ -100,8 +109,11 @@ public class TrainerReadinessTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var profile = new TrainerProfile
         {
-            PTUserId = "trainer", IsActive = true, AcceptingNewMembers = false,
-            NotAcceptingSince = today.AddDays(-59), NotAcceptingCountFrom = today.AddDays(-59)
+            PTUserId = "trainer",
+            IsActive = true,
+            AcceptingNewMembers = false,
+            NotAcceptingSince = today.AddDays(-59),
+            NotAcceptingCountFrom = today.AddDays(-59)
         };
         var trainer = new TrainerService(ReadinessRepository.Create<ITrainerRepository>(profile), null!, null!);
         Assert.True((await trainer.SetReadiness(true, "trainer", default)).IsSuccess);

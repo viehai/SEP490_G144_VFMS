@@ -178,8 +178,13 @@ public sealed class MyTrainerProfileAvatarTests
         private HtmlRootComponent _view;
         private TrainerPublicDetail _detail = new(new TrainerProfileResponse
         {
-            Id = 7, UserId = "trainer-7", FullName = "Coach", Bio = "Original biography", AvatarUrl = OldAvatar,
-            TrainerRole = "PT", IsAcceptingNewMembers = true
+            Id = 7,
+            UserId = "trainer-7",
+            FullName = "Coach",
+            Bio = "Original biography",
+            AvatarUrl = OldAvatar,
+            TrainerRole = "PT",
+            IsAcceptingNewMembers = true
         }, [], []);
         public List<UpdateTrainerProfileRequest> Updates { get; } = [];
         public ToastService Toasts { get; } = new();
@@ -195,11 +200,14 @@ public sealed class MyTrainerProfileAvatarTests
                     var update = (await request.Content!.ReadFromJsonAsync<UpdateTrainerProfileRequest>())!;
                     Updates.Add(update);
                     if (updateResponse is not null) return updateResponse();
-                    _detail = _detail with { Profile = _detail.Profile with
+                    _detail = _detail with
                     {
-                        Bio = update.Bio ?? _detail.Profile.Bio,
-                        AvatarUrl = update.Avatar is null ? _detail.Profile.AvatarUrl : NewAvatar
-                    } };
+                        Profile = _detail.Profile with
+                        {
+                            Bio = update.Bio ?? _detail.Profile.Bio,
+                            AvatarUrl = update.Avatar is null ? _detail.Profile.AvatarUrl : NewAvatar
+                        }
+                    };
                     return Json(true);
                 }
                 return request.RequestUri.AbsolutePath switch
@@ -209,7 +217,8 @@ public sealed class MyTrainerProfileAvatarTests
                     "/api/trainers/me/applications" => Json(new PagedResponse<TrainerApplicationResponse>(1, 10, 0, [])),
                     _ => throw new InvalidOperationException("Unexpected endpoint: " + request.RequestUri)
                 };
-            })) { BaseAddress = new Uri("https://api.example.test/") };
+            }))
+            { BaseAddress = new Uri("https://api.example.test/") };
             var session = new AuthSession(storage, new AuthApiClient(http));
             _services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(storage)
                 .AddSingleton(new TrainerApiClient(http, session)).AddSingleton(Toasts)

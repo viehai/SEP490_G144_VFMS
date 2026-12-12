@@ -1,6 +1,6 @@
 @page "/my-pt-packages/{ContractId:int}/freeze"
 @layout AccountLayout
-@attribute [Authorize(Roles = "Customer,Member,YogaInstructor")]
+@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 @inject PersonalTrainingApiClient Api
 @using VFMS.Client.Components.Operations
 

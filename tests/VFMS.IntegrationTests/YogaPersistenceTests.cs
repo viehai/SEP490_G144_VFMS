@@ -26,13 +26,23 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
         // A Yoga Instructor created by an Admin: no TrainerProfile row.
         var instructor = new ApplicationUser
         {
-            UserId = "yi-1", Gym = gym, Email = "yi@example.com", FullName = "Lan Yoga", PasswordHash = "x",
-            PhoneNumber = "0901000010", AccountStatus = AccountStatus.Active
+            UserId = "yi-1",
+            Gym = gym,
+            Email = "yi@example.com",
+            FullName = "Lan Yoga",
+            PasswordHash = "x",
+            PhoneNumber = "0901000010",
+            AccountStatus = AccountStatus.Active
         };
         db.AddRange(gym, role, instructor, new ApplicationUser
         {
-            UserId = "manager", Gym = gym, Email = "m@example.com", FullName = "Manager", PasswordHash = "x",
-            PhoneNumber = "0901000011", AccountStatus = AccountStatus.Active
+            UserId = "manager",
+            Gym = gym,
+            Email = "m@example.com",
+            FullName = "Manager",
+            PasswordHash = "x",
+            PhoneNumber = "0901000011",
+            AccountStatus = AccountStatus.Active
         });
         db.ApplicationUserRoles.Add(new ApplicationUserRole { User = instructor, Role = role });
         await db.SaveChangesAsync();
@@ -206,8 +216,12 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
         var late = new YogaBookingService(new YogaBookingRepository(db), new At(start.AddDays(7).AddHours(-1)));
         db.Add(new YogaClassSchedule
         {
-            YogaClassId = classId, YogaStudioId = session.YogaStudioId, InstructorUserId = session.InstructorUserId,
-            ScheduledDate = session.ScheduledDate.AddDays(7), StartTime = session.StartTime, EndTime = session.EndTime
+            YogaClassId = classId,
+            YogaStudioId = session.YogaStudioId,
+            InstructorUserId = session.InstructorUserId,
+            ScheduledDate = session.ScheduledDate.AddDays(7),
+            StartTime = session.StartTime,
+            EndTime = session.EndTime
         });
         (await db.YogaClasses.SingleAsync(c => c.Id == classId)).RegistrationDeadline = start.AddDays(8).UtcDateTime;   // still open (GBR-83)
         await db.SaveChangesAsync();

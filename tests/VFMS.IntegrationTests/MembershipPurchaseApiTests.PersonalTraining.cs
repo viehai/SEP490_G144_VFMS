@@ -47,6 +47,49 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Contains("Đã thanh toán gói PT", notices);
     }
 
+    // A PT trainer can learn with another PT; each side of the same session is told apart by the contract, not the role.
+    [Fact]
+    public async Task APTTrainerCanBuyAndManageAPTContractWithAnotherPT()
+    {
+        var booking = await PreparePTCheckout();
+        using var learner = Client("pt-trainer", "PT");
+        using var hold = await learner.PostAsJsonAsync("/api/pt/purchases", booking);
+        Assert.Equal(HttpStatusCode.Created, hold.StatusCode);
+        var order = (await hold.Content.ReadFromJsonAsync<PTCheckoutResponse>())!;
+        var checkout = await IssueQr(learner, order);
+        var transferAt = new DateTimeOffset(checkout.ExpiresAt.ToUniversalTime()).AddMinutes(-14);
+        _clock.Now = transferAt.AddSeconds(1);
+        using var paid = await NotifyTransferAsync(checkout.VietQr!.TransferContent, checkout.AmountDue, 78, transferAt);
+        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+
+        var contract = Assert.Single((await learner.GetFromJsonAsync<PTContractResponse[]>($"/api/pt/contracts/{order.ContractId}"))!);
+        Assert.Equal("Active", contract.Status);
+        var sessionId = contract.Sessions[0].Id;
+        using var asLearner = await learner.GetAsync($"/api/pt/sessions/{sessionId}/reschedule-options");
+        using var trainer = Client("buyer", "PT");
+        using var asTrainer = await trainer.GetAsync($"/api/pt/sessions/{sessionId}/reschedule-options");
+        Assert.Equal(HttpStatusCode.OK, asLearner.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, asTrainer.StatusCode);
+
+        // Both people are busy in either role: the learner PT blocks time as a student, the trainer PT as a teacher.
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<VFMS.Application.Interfaces.IPersonalTrainingRepository>();
+            var from = contract.Sessions.Min(x => x.Date);
+            var through = contract.Sessions.Max(x => x.Date);
+            var learnerAsChosenTrainer = await repo.GetOccupyingSessionsAsync(_clock.Now.UtcDateTime, from, through, "pt-trainer", null);
+            var trainerAsBuyer = await repo.GetOccupyingSessionsAsync(_clock.Now.UtcDateTime, from, through, null, "buyer");
+            Assert.NotEmpty(learnerAsChosenTrainer);
+            Assert.NotEmpty(trainerAsBuyer);
+        }
+
+        // The learner is not the trainer of this contract, and a PT cannot buy their own package.
+        using var notTrainer = await learner.GetAsync($"/api/pt/contracts/{order.ContractId}/teaching-sessions/{sessionId}");
+        Assert.Equal(HttpStatusCode.NotFound, notTrainer.StatusCode);
+        using var self = await trainer.PostAsJsonAsync("/api/pt/purchases", booking with { TrainerId = "buyer" });
+        Assert.Equal(HttpStatusCode.NotFound, self.StatusCode);
+    }
+
     [Fact]
     public async Task PTBookingUsesPublishedWeeklyTemplateAndAnyFutureStartingDate()
     {
@@ -909,7 +952,7 @@ public sealed partial class MembershipPurchaseApiTests
         foreach (var day in sessions.GroupBy(s => s.Date))
         {
             var ordered = day.OrderBy(s => s.StartTime).ToArray();
-            for (var i = 1; i < ordered.Length; i++) Assert.True(ordered[i-1].EndTime <= ordered[i].StartTime);
+            for (var i = 1; i < ordered.Length; i++) Assert.True(ordered[i - 1].EndTime <= ordered[i].StartTime);
         }
         using var sameTime = await member.PostAsJsonAsync("/api/pt/purchases", evening);
         Assert.Equal(HttpStatusCode.Conflict, sameTime.StatusCode);

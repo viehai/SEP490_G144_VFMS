@@ -550,7 +550,9 @@ public sealed partial class MembershipPurchaseApiTests
         using var terminated = await staff.PostAsJsonAsync($"{path}/terminate",
             new
             {
-                lockerEmpty = true, lockSafe = true, settlementOrderNumber = winning.GetProperty("orderNumber").GetString(),
+                lockerEmpty = true,
+                lockSafe = true,
+                settlementOrderNumber = winning.GetProperty("orderNumber").GetString(),
                 refundMethod = "Cash"
             });
         Assert.True(terminated.IsSuccessStatusCode, await terminated.Content.ReadAsStringAsync());
@@ -631,8 +633,13 @@ public sealed partial class MembershipPurchaseApiTests
         using var member = Client("member", "Member");
         using var prices = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", new
         {
-            dailyFee = 20_000, keyDeposit = 100_000, oneMonth = 200_000, threeMonths = 550_000, sixMonths = 1_000_000,
-            twelveMonths = 1_900_000, overdueDailyFee = 10_000
+            dailyFee = 20_000,
+            keyDeposit = 100_000,
+            oneMonth = 200_000,
+            threeMonths = 550_000,
+            sixMonths = 1_000_000,
+            twelveMonths = 1_900_000,
+            overdueDailyFee = 10_000
         });
         var tiers = await prices.Content.ReadFromJsonAsync<JsonElement>();
         var policyId = Assert.Single(tiers.EnumerateArray(), t => t.GetProperty("type").GetString() == "Daily").GetProperty("id").GetInt32();
@@ -685,12 +692,23 @@ public sealed partial class MembershipPurchaseApiTests
         // MSG-07: every amount is a whole VND amount greater than 0.
         var prices = new
         {
-            dailyFee = 20_000, keyDeposit = 100_000, oneMonth = 200_000, threeMonths = 550_000, sixMonths = 1_000_000,
-            twelveMonths = 1_900_000, overdueDailyFee = 10_000
+            dailyFee = 20_000,
+            keyDeposit = 100_000,
+            oneMonth = 200_000,
+            threeMonths = 550_000,
+            sixMonths = 1_000_000,
+            twelveMonths = 1_900_000,
+            overdueDailyFee = 10_000
         };
         using var invalid = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", new
         {
-            prices.dailyFee, keyDeposit = 0, prices.oneMonth, prices.threeMonths, prices.sixMonths, prices.twelveMonths, prices.overdueDailyFee
+            prices.dailyFee,
+            keyDeposit = 0,
+            prices.oneMonth,
+            prices.threeMonths,
+            prices.sixMonths,
+            prices.twelveMonths,
+            prices.overdueDailyFee
         });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var saved = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", prices);

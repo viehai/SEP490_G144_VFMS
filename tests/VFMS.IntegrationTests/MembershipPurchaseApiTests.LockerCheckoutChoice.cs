@@ -101,7 +101,11 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(50_000, checkout.GetProperty("discountAmount").GetDecimal());
         Assert.Equal(method, checkout.GetProperty("paymentMethod").GetString());
         Assert.False(checkout.GetProperty("canChoosePayment").GetBoolean());
-        Assert.Equal(order.GetProperty("expiresAt").GetDateTime(), checkout.GetProperty("expiresAt").GetDateTime());
+        // Monthly cash is held 24 hours from order creation (the order starts with the 15-minute online window); VietQR keeps that window.
+        var expected = order.GetProperty("expiresAt").GetDateTime();
+        var wanted = method == "Cash" ? expected.AddHours(24).AddMinutes(-15) : expected;
+        // The order and its payment row are stamped a moment apart, so compare to the second.
+        Assert.True(Math.Abs((checkout.GetProperty("expiresAt").GetDateTime() - wanted).TotalSeconds) < 5);
         Assert.Equal(method == "Cash", checkout.GetProperty("vietQr").ValueKind == JsonValueKind.Null);
         using var repeated = await member.PostAsJsonAsync($"/api/lockers/orders/{number}/payment", new { paymentMethod = method, voucherCode = "SAVE20" });
         Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);

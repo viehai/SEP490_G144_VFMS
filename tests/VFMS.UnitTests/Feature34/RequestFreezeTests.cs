@@ -16,10 +16,17 @@ public sealed class RequestFreezeTests
     {
         var p = new PTPurchase
         {
-            Id = 10, MemberUserId = "m1", PTUserId = "pt1", Status = status, StartDate = new DateOnly(2026, 6, 1), EndDate = ContractEnd,
-            FreezeMinimumDaysSnapshot = 3, FreezeMaxTotalDaysSnapshot = 14,
+            Id = 10,
+            MemberUserId = "m1",
+            PTUserId = "pt1",
+            Status = status,
+            StartDate = new DateOnly(2026, 6, 1),
+            EndDate = ContractEnd,
+            FreezeMinimumDaysSnapshot = 3,
+            FreezeMaxTotalDaysSnapshot = 14,
             WeeklyPatternJson = System.Text.Json.JsonSerializer.Serialize(new[] { new PTSlotInput(DayOfWeek.Wednesday, new TimeOnly(6, 0)) }),
-            PTUser = PtKit.User("pt1"), Member = PtKit.User("m1")
+            PTUser = PtKit.User("pt1"),
+            Member = PtKit.User("m1")
         };
         // one scheduled session inside the freeze window (Wed 2026-06-17)
         p.Sessions.Add(new PTSession { Id = 100, PTUserId = "pt1", SessionDate = new DateOnly(2026, 6, 17), StartTime = new TimeOnly(6, 0), EndTime = new TimeOnly(7, 0), SessionStatus = PTSessionStatus.Scheduled, PTPurchase = p });
@@ -52,7 +59,8 @@ public sealed class RequestFreezeTests
     private static void Ok(Result<PTFreezeResponse> x) { Assert.True(x.IsSuccess, x.ErrorCode); Assert.Equal(201, x.StatusCode); Assert.Equal("Pending", x.Data!.Status); }
     private static void Fail(Result<PTFreezeResponse> x, string code) { Assert.False(x.IsSuccess); Assert.Equal(code, x.ErrorCode); }
 
-    [Fact] public async Task UTCID01()
+    [Fact]
+    public async Task UTCID01()
     {
         var c = Contract(); var (s, r) = Setup(c);
         Ok(await Submit(s, "m1", 10, Rq(), default));

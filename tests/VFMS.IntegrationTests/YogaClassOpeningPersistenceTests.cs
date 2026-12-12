@@ -42,8 +42,13 @@ public sealed class YogaClassOpeningPersistenceTests : IAsyncLifetime
 
     private static ApplicationUser User(string id, Gym gym, string phone) => new()
     {
-        UserId = id, Gym = gym, Email = id + "@example.com", FullName = id == "yi-1" ? "Lan Yoga" : "Manager", PasswordHash = "x",
-        PhoneNumber = phone, AccountStatus = AccountStatus.Active
+        UserId = id,
+        Gym = gym,
+        Email = id + "@example.com",
+        FullName = id == "yi-1" ? "Lan Yoga" : "Manager",
+        PasswordHash = "x",
+        PhoneNumber = phone,
+        AccountStatus = AccountStatus.Active
     };
 
     private static YogaClassOpeningService Service(VfmsDbContext db)

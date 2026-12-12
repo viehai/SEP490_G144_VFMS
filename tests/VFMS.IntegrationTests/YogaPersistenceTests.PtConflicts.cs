@@ -17,16 +17,25 @@ public sealed partial class YogaPersistenceTests
         var gym = await db.Gyms.FirstAsync();
         db.AddRange(new ApplicationUser
         {
-            UserId = "pt-learner", Gym = gym, Email = "pt-learner@example.test", FullName = "PT Learner",
-            PhoneNumber = "0901000096", PasswordHash = "x", AccountStatus = AccountStatus.Active
+            UserId = "pt-learner",
+            Gym = gym,
+            Email = "pt-learner@example.test",
+            FullName = "PT Learner",
+            PhoneNumber = "0901000096",
+            PasswordHash = "x",
+            AccountStatus = AccountStatus.Active
         }, TestSeed.Membership("pt-learner", ComponentType.YOGA));
         await db.SaveChangesAsync();
         var classId = await CreatePublishedClassAsync(db, max: 2);
         var membership = await db.MemberMemberships.SingleAsync(m => m.MemberUserId == "pt-learner");
         db.YogaBookings.Add(new YogaBooking
         {
-            YogaClassId = classId, OrderItemId = membership.OrderItemId, MemberUserId = "pt-learner", MatNumber = 1,
-            BookedAt = DateTime.UtcNow, BookingStatus = YogaBookingStatus.Confirmed
+            YogaClassId = classId,
+            OrderItemId = membership.OrderItemId,
+            MemberUserId = "pt-learner",
+            MatNumber = 1,
+            BookedAt = DateTime.UtcNow,
+            BookingStatus = YogaBookingStatus.Confirmed
         });
         await db.SaveChangesAsync();
         var repo = new PersonalTrainingRepository(db);
@@ -49,8 +58,13 @@ public sealed partial class YogaPersistenceTests
         var gym = await db.Gyms.FirstAsync();
         db.Add(new ApplicationUser
         {
-            UserId = "pt-coach", Gym = gym, Email = "pt-coach@example.test", FullName = "PT Coach",
-            PhoneNumber = "0901000095", PasswordHash = "x", AccountStatus = AccountStatus.Active
+            UserId = "pt-coach",
+            Gym = gym,
+            Email = "pt-coach@example.test",
+            FullName = "PT Coach",
+            PhoneNumber = "0901000095",
+            PasswordHash = "x",
+            AccountStatus = AccountStatus.Active
         });
         await db.SaveChangesAsync();
         var classId = await CreatePublishedClassAsync(db, max: 2);
@@ -58,12 +72,19 @@ public sealed partial class YogaPersistenceTests
         var date = existing.ScheduledDate.AddDays(1);
         db.PTSessions.Add(new PTSession
         {
-            PTUserId = "pt-coach", SessionDate = date, StartTime = new(9, 0), EndTime = new(10, 0),
+            PTUserId = "pt-coach",
+            SessionDate = date,
+            StartTime = new(9, 0),
+            EndTime = new(10, 0),
             SessionStatus = PTSessionStatus.Scheduled,
             PTPurchase = new PTPurchase
             {
-                MemberUserId = "yi-1", PTUserId = "pt-coach", StartDate = date, EndDate = date,
-                Status = PTPurchaseStatus.Active, Order = TestSeed.PaidPTOrder("yi-1", 1)
+                MemberUserId = "yi-1",
+                PTUserId = "pt-coach",
+                StartDate = date,
+                EndDate = date,
+                Status = PTPurchaseStatus.Active,
+                Order = TestSeed.PaidPTOrder("yi-1", 1)
             }
         });
         await db.SaveChangesAsync();
@@ -86,24 +107,41 @@ public sealed partial class YogaPersistenceTests
         var gym = await db.Gyms.FirstAsync();
         db.AddRange(new ApplicationUser
         {
-            UserId = "pt-teacher", Gym = gym, Email = "pt-teacher@example.test", FullName = "PT Teacher",
-            PhoneNumber = "0901000098", PasswordHash = "x", AccountStatus = AccountStatus.Active
+            UserId = "pt-teacher",
+            Gym = gym,
+            Email = "pt-teacher@example.test",
+            FullName = "PT Teacher",
+            PhoneNumber = "0901000098",
+            PasswordHash = "x",
+            AccountStatus = AccountStatus.Active
         }, new ApplicationUser
         {
-            UserId = "pt-client", Gym = gym, Email = "pt-client@example.test", FullName = "PT Client",
-            PhoneNumber = "0901000097", PasswordHash = "x", AccountStatus = AccountStatus.Active
+            UserId = "pt-client",
+            Gym = gym,
+            Email = "pt-client@example.test",
+            FullName = "PT Client",
+            PhoneNumber = "0901000097",
+            PasswordHash = "x",
+            AccountStatus = AccountStatus.Active
         }, TestSeed.Membership("pt-teacher", ComponentType.YOGA));
         await db.SaveChangesAsync();
         var classId = await CreatePublishedClassAsync(db, max: 2);
         var yoga = await db.YogaClassSchedules.SingleAsync(s => s.YogaClassId == classId);
         db.PTSessions.Add(new PTSession
         {
-            PTUserId = "pt-teacher", SessionDate = yoga.ScheduledDate, StartTime = yoga.StartTime, EndTime = yoga.EndTime,
+            PTUserId = "pt-teacher",
+            SessionDate = yoga.ScheduledDate,
+            StartTime = yoga.StartTime,
+            EndTime = yoga.EndTime,
             SessionStatus = PTSessionStatus.Scheduled,
             PTPurchase = new PTPurchase
             {
-                MemberUserId = "pt-client", PTUserId = "pt-teacher", StartDate = yoga.ScheduledDate, EndDate = yoga.ScheduledDate,
-                Status = PTPurchaseStatus.Active, HoldExpiresAt = DateTime.UtcNow.AddMinutes(10),
+                MemberUserId = "pt-client",
+                PTUserId = "pt-teacher",
+                StartDate = yoga.ScheduledDate,
+                EndDate = yoga.ScheduledDate,
+                Status = PTPurchaseStatus.Active,
+                HoldExpiresAt = DateTime.UtcNow.AddMinutes(10),
                 Order = TestSeed.PaidPTOrder("pt-client", 1)
             }
         });
@@ -115,8 +153,8 @@ public sealed partial class YogaPersistenceTests
         Assert.Equal((409, "YOGA_MEMBER_SCHEDULE_CONFLICT"), (result.StatusCode, result.ErrorCode));
         Assert.Equal(0, await db.YogaBookings.CountAsync());
         // The timetable greys the class out for both people in the PT session: the one teaching and the one learning.
-        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-teacher")).Data!.BusyClassIds!);
-        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-client")).Data!.BusyClassIds!);
+        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-teacher")).Data!.BusyClasses!.Keys);
+        Assert.Equal([classId], (await service.GetMyPlanAsync("pt-client")).Data!.BusyClasses!.Keys);
     }
 
     [Theory]
@@ -132,20 +170,30 @@ public sealed partial class YogaPersistenceTests
         var gym = await db.Gyms.FirstAsync();
         db.AddRange(new ApplicationUser
         {
-            UserId = "pt-yoga-member", Gym = gym, Email = "pt-yoga@example.test", FullName = "Member",
-            PhoneNumber = "0901000099", PasswordHash = "x", AccountStatus = AccountStatus.Active
+            UserId = "pt-yoga-member",
+            Gym = gym,
+            Email = "pt-yoga@example.test",
+            FullName = "Member",
+            PhoneNumber = "0901000099",
+            PasswordHash = "x",
+            AccountStatus = AccountStatus.Active
         }, TestSeed.Membership("pt-yoga-member", ComponentType.YOGA));
         await db.SaveChangesAsync();
         var classId = await CreatePublishedClassAsync(db, max: 2);
         var yoga = await db.YogaClassSchedules.SingleAsync(s => s.YogaClassId == classId);
         db.PTSessions.Add(new PTSession
         {
-            PTUserId = "yi-1", SessionDate = yoga.ScheduledDate, StartTime = yoga.StartTime, EndTime = yoga.EndTime,
+            PTUserId = "yi-1",
+            SessionDate = yoga.ScheduledDate,
+            StartTime = yoga.StartTime,
+            EndTime = yoga.EndTime,
             SessionStatus = status,
             PTPurchase = new PTPurchase
             {
-                MemberUserId = "pt-yoga-member", PTUserId = "yi-1",
-                StartDate = yoga.ScheduledDate, EndDate = yoga.ScheduledDate,
+                MemberUserId = "pt-yoga-member",
+                PTUserId = "yi-1",
+                StartDate = yoga.ScheduledDate,
+                EndDate = yoga.ScheduledDate,
                 Status = status == PTSessionStatus.CheckoutHold ? PTPurchaseStatus.PendingPayment : PTPurchaseStatus.Active,
                 HoldExpiresAt = DateTime.UtcNow.AddMinutes(holdMinutes),
                 Order = TestSeed.PaidPTOrder("pt-yoga-member", 1)

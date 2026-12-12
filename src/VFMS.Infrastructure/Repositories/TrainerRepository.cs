@@ -247,16 +247,6 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
         await Context.ApplicationUserRoles.Where(ur => userIds.Contains(ur.UserId) && roleNames.Contains(ur.Role.RoleName))
             .Select(ur => ur.UserId).Distinct().ToListAsync(cancellationToken);
 
-    public async Task<bool> HasUnfinishedPTContractAsync(string userId, DateTime now, DateOnly today,
-        CancellationToken cancellationToken = default)
-    {
-        if (await Context.PTPurchases.AnyAsync(p => p.MemberUserId == userId && p.Status == PTPurchaseStatus.PendingPayment &&
-            p.HoldExpiresAt > now, cancellationToken))
-            return true;
-        return await Context.PTPurchases.Where(p => p.MemberUserId == userId)
-            .Where(PersonalTrainingRules.StillRunning(today)).AnyAsync(cancellationToken);
-    }
-
     public Task<bool> HasPendingGymOrderAsync(string userId, CancellationToken cancellationToken = default) =>
         Context.OrderItems.AnyAsync(i => i.BeneficiaryUserId == userId && i.Order.OrderStatus == OrderStatus.Pending &&
             i.Package.Components.Any(c => c.ComponentType == ComponentType.GYM), cancellationToken);

@@ -10,10 +10,7 @@ public sealed partial class PersonalTrainingService
     public async Task<Result<IReadOnlyList<PTRescheduleSlot>>> RescheduleOptions(
         string actor, int id, DateOnly? from, CancellationToken ct)
     {
-        var asTrainer = await User(actor, UserRole.PT, ct) is not null;
-        if (!asTrainer && await Purchaser(actor, ct) is null)
-            return Forbidden<IReadOnlyList<PTRescheduleSlot>>();
-        var contract = await ContractForSession(actor, id, asTrainer, ct);
+        var (contract, asTrainer) = await ContractOfEitherSide(actor, id, ct);
         if (contract is null)
             return Missing<IReadOnlyList<PTRescheduleSlot>>();
         var session = contract.Sessions.Single(s => s.Id == id);

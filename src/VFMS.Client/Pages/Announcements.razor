@@ -53,7 +53,6 @@
     private readonly CancellationTokenSource _lifetime = new();
     private IReadOnlyList<AnnouncementResponse> _allItems = [];
     private string _category = string.Empty;
-    private int? _openId;
     private bool _loading;
     private string? _error;
 
@@ -84,8 +83,6 @@
         finally { _loading = false; }
     }
 
-    private void Toggle(int id) => _openId = _openId == id ? null : id;
-
     private RenderFragment Card(AnnouncementResponse item) => @<article class="overflow-hidden rounded-2xl border border-[#D8DED2] bg-white shadow-sm">
         @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
         {
@@ -93,15 +90,11 @@
         }
         <div class="space-y-3 p-5 sm:p-6">
             <p class="text-xs text-[#69706A]">@AnnouncementText.Category(item.Category) · Đăng ngày @AnnouncementText.Date(item.PublishedAt)@(item.ExpiresAt is null ? null : $" · Đến {AnnouncementText.Date(item.ExpiresAt)}")</p>
-            <h3 class="text-lg font-bold">@item.Title</h3>
-            <p class="whitespace-pre-line text-sm leading-6 text-[#383E43]">@(_openId == item.Id ? item.Content : Preview(item.Content))</p>
-            @if (item.Content.Length > PreviewLength)
-            {
-                <button type="button" class="min-h-[44px] rounded-lg border border-[#D8D1CD] bg-white px-4 py-2 text-xs font-bold hover:border-[#B83A3A] hover:text-[#B83A3A]"
-                        aria-expanded="@(_openId == item.Id ? "true" : "false")" @onclick="() => Toggle(item.Id)">
-                    @(_openId == item.Id ? "Thu gọn" : "Đọc tiếp")<span class="sr-only"> @item.Title</span>
-                </button>
-            }
+            <h3 class="text-lg font-bold"><a href="@($"/announcements/{item.Id}")" class="hover:text-[#B83A3A] hover:underline">@item.Title</a></h3>
+            <p class="whitespace-pre-line text-sm leading-6 text-[#383E43]">@Preview(item.Content)</p>
+            <a href="@($"/announcements/{item.Id}")" class="inline-flex min-h-[44px] items-center rounded-lg border border-[#D8D1CD] bg-white px-4 py-2 text-xs font-bold hover:border-[#B83A3A] hover:text-[#B83A3A]">
+                Đọc bài<span class="sr-only"> @item.Title</span>
+            </a>
         </div>
     </article>;
 

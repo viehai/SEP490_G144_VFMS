@@ -88,7 +88,7 @@
                             Lớp Yoga của tôi
                         </NavLink>
                     }
-                    @if (auth.User.IsInRole("YogaInstructor"))
+                    @if (auth.User.IsInRole("PT") || auth.User.IsInRole("YogaInstructor"))
                     {
                         <NavLink href="/my-pt-packages" Match="NavLinkMatch.Prefix" ActiveClass="text-[#B83A3A] underline underline-offset-4"
                                  class="@MyMembershipsClass">

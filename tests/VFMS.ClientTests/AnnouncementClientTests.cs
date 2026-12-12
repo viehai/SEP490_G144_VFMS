@@ -18,6 +18,19 @@ public sealed class AnnouncementClientTests
         Assert.Equal(new DateTime(2027, 1, 29), live.MaxExpiryDate);
     }
 
+    // MSG-02 / MSG-06: each bad field gets its own message so the page can show it under that field.
+    [Fact]
+    public void ValidateReportsEmptyAndTooLongFieldsPerField()
+    {
+        var empty = new AnnouncementForm { Title = " ", Content = null }.Validate();
+        Assert.Equal(["Content", "Title"], empty.Keys.Order());
+
+        var tooLong = new AnnouncementForm { Title = new string('a', 257), Content = new string('b', 8001), ImageUrl = new string('c', 513) }.Validate();
+        Assert.Equal(["Content", "ImageUrl", "Title"], tooLong.Keys.Order());
+
+        Assert.Empty(new AnnouncementForm { Title = "t", Content = "c" }.Validate());
+    }
+
     [Fact]
     public void ScheduledFormRoundTripsVietnamPublicationTimeAndCanSwitchToImmediate()
     {

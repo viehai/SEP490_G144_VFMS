@@ -18,8 +18,8 @@ public sealed partial class PersonalTrainingService
         order.CreatedAt.Add(order.Channel == OrderChannel.Counter ? CounterHold : PaymentDuration);
     private async Task<ApplicationUser?> Purchaser(string actor, CancellationToken ct) =>
         await User(actor, UserRole.Member, ct) ?? await User(actor, UserRole.Customer, ct) ??
-        // A Yoga Instructor may train with a PT; a PT trainer may not buy PT packages (Cách 1).
-        await repo.GetActiveUserInRoleAsync(actor, "YogaInstructor", ct);
+        // A PT or Yoga Instructor may also train with a PT (never their own: BuildBooking rejects actor == trainer).
+        await User(actor, UserRole.PT, ct) ?? await repo.GetActiveUserInRoleAsync(actor, "YogaInstructor", ct);
     private sealed record Booking(PTBookingPreview Preview, Package Package, TrainerProfile Trainer,
         ApplicationUser TrainerUser, PTAvailability[] Pattern);
 

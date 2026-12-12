@@ -73,16 +73,28 @@ public sealed partial class YogaPersistenceTests
         var first = await db.YogaClasses.AsNoTracking().SingleAsync(c => c.Id == classId);
         var run2 = new YogaClass
         {
-            YogaClassTypeId = first.YogaClassTypeId, ClassName = first.ClassName, InstructorUserId = "yi-1", MinParticipants = 1,
-            MaxParticipants = 2, DurationMinutes = 60, ClassStatus = YogaClassStatus.Open, StartDate = first.StartDate, EndDate = first.EndDate,
-            RegistrationDeadline = first.RegistrationDeadline, OriginalClassId = classId
+            YogaClassTypeId = first.YogaClassTypeId,
+            ClassName = first.ClassName,
+            InstructorUserId = "yi-1",
+            MinParticipants = 1,
+            MaxParticipants = 2,
+            DurationMinutes = 60,
+            ClassStatus = YogaClassStatus.Open,
+            StartDate = first.StartDate,
+            EndDate = first.EndDate,
+            RegistrationDeadline = first.RegistrationDeadline,
+            OriginalClassId = classId
         };
         db.YogaClasses.Add(run2);
         await db.SaveChangesAsync();
         var run2Session = new YogaClassSchedule
         {
-            YogaClassId = run2.Id, YogaStudioId = session.YogaStudioId, ScheduledDate = session.ScheduledDate.AddDays(1),
-            StartTime = session.StartTime, EndTime = session.EndTime, ScheduleStatus = YogaScheduleStatus.Scheduled
+            YogaClassId = run2.Id,
+            YogaStudioId = session.YogaStudioId,
+            ScheduledDate = session.ScheduledDate.AddDays(1),
+            StartTime = session.StartTime,
+            EndTime = session.EndTime,
+            ScheduleStatus = YogaScheduleStatus.Scheduled
         };
         db.YogaClassSchedules.Add(run2Session);
         await db.SaveChangesAsync();
