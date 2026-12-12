@@ -63,6 +63,8 @@ public interface ITrainerRepository : IAuditedRepository
         CancellationToken cancellationToken = default);
     /// <summary>An unpaid order with a gym plan for this user: paying it after the hire would create a gym membership nobody can use.</summary>
     Task<bool> HasPendingGymOrderAsync(string userId, CancellationToken cancellationToken = default);
+    Task<bool> HasLiveGymMembershipByContactAsync(string email, string phoneNumber, DateOnly today,
+        CancellationToken cancellationToken = default);
     /// <summary>Gym memberships the user owns (as beneficiary, not as purchaser) that have not ended, with freezes loaded for tracking.</summary>
     Task<IReadOnlyList<MemberMembership>> GetLiveGymMembershipsAsync(string userId, DateOnly today, CancellationToken cancellationToken = default);
     Task<TrainerProfile?> FindProfileForHireAsync(string userId, CancellationToken cancellationToken = default);

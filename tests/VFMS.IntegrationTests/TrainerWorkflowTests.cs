@@ -977,6 +977,10 @@ public class TrainerWorkflowTests
 
         var prefill = TrainerTestDatabase.Success(await service.ApplicantPrefill(customer.UserId, default));
         Assert.Equal("GYM plan", Assert.Single(prefill.GymMemberships!).PackageName);
+        Assert.Equal("TRAINER_LOGIN_REQUIRED", (await service.Submit(request with
+            { Email = "different@example.test", AcknowledgeMembershipEnd = true }, null, default)).ErrorCode);
+        Assert.Equal("TRAINER_LOGIN_REQUIRED", (await service.Submit(request with
+            { PhoneNumber = "0900000033" }, null, default)).ErrorCode);
         Assert.Equal("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED", (await service.Submit(request, customer.UserId, default)).ErrorCode);
         Assert.Empty(await db.TrainerApplications.ToListAsync());
         TrainerTestDatabase.Success(await service.Submit(request with { AcknowledgeMembershipEnd = true }, customer.UserId, default));
@@ -1016,6 +1020,9 @@ public class TrainerWorkflowTests
         Assert.Equal(FreezeRequestStatus.Cancelled, (await db.MembershipFreezes.SingleAsync(f => f.MemberMembershipId == gym.Id)).RequestStatus);
         Assert.Equal(MembershipStatus.Active, (await db.MemberMemberships.SingleAsync(m => m.Id == yoga.Id)).MembershipStatus);
         Assert.Equal(MembershipStatus.Active, (await db.MemberMemberships.SingleAsync(m => m.Id == others.Id)).MembershipStatus);
+        var notice = await db.Notifications.SingleAsync(n => n.RecipientUserId == member.UserId && n.NotificationType == "TrainerRoleGranted");
+        Assert.Contains("Trainer Access", notice.Message);
+        Assert.Contains("Yoga và PT vẫn tính phí riêng", notice.Message);
     }
 
     // An unpaid gym order for the applicant blocks the hire: paying it afterwards would create a gym membership nobody can use.

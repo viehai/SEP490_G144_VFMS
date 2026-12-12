@@ -40,6 +40,46 @@
 .trainer-button:disabled { opacity: .55; cursor: not-allowed; }
 .trainer-button[aria-pressed="true"] { background: #F3E4E2; border-color: #B83A3A; color: #7F2929; }
 
+/* Recruitment confirmation shares WorkspaceModal with the other dashboards. */
+.trainer-page .workspace-modal-panel:has(.recruit-dialog, .trainer-application-terms) { max-width: 680px; }
+.trainer-page .workspace-modal-panel:has(.recruit-login) { max-width: 490px; }
+.trainer-page .workspace-modal-panel:has(.recruit-dialog, .trainer-application-terms) .workspace-modal-header {
+    padding: 20px 24px; background: #FCFAF9; border-color: #E6DFDB;
+}
+.trainer-page .workspace-modal-header h2 { white-space: normal; text-wrap: balance; line-height: 1.25; font-size: clamp(1rem, 4vw, 1.25rem); }
+.trainer-page .workspace-modal-header button { border-color: #D8D1CD; border-radius: 8px; min-height: 36px; }
+.recruit-dialog, .trainer-application-terms {
+    display: grid; gap: 16px; padding: 22px 24px; font-size: .91rem; line-height: 1.5; overflow-wrap: anywhere;
+}
+.recruit-summary { border-left: 3px solid #39715A; padding: 3px 12px; color: #335849; font-size: .91rem; }
+.recruit-access { display: flex; gap: 14px; border: 1px solid #C7E0D4; background: #EFF8F3; border-radius: 12px; padding: 16px; color: #23513F; }
+.recruit-access-icon { display: grid; place-items: center; flex: 0 0 40px; height: 40px; border-radius: 50%; background: #D8EDE1; }
+.recruit-access-icon .dash-icon { width: 22px; height: 22px; }
+.recruit-access-label { display: block; font-weight: 800; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; }
+.trainer-page .recruit-access h3 { margin: 3px 0 6px; color: #154533; font-size: 1.08rem; }
+.recruit-plans { margin-top: 9px; border: 1px solid #E1DAD5; border-radius: 10px; list-style: none; padding: 0; }
+.recruit-plans li { padding: 11px 14px; display: flex; justify-content: space-between; gap: 3px 12px; flex-wrap: wrap; }
+.recruit-plans li + li { border-top: 1px solid #EAE5E1; }
+.recruit-plans span { color: #635953; font-size: .86rem; }
+.recruit-caution { padding: 12px 15px; border-radius: 10px; border: 1px solid #F0D6AC; background: #FFFAEE; color: #79420C; }
+.recruit-accept { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.recruit-accept input { margin-top: 2px; width: 18px; height: 18px; flex: none; accent-color: #B83A3A; }
+.recruit-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding-top: 16px; border-top: 1px solid #E6DFDB; }
+.recruit-actions .trainer-button { min-height: 44px; }
+.recruit-actions .trainer-primary:disabled { background: #EAE5E1; border-color: #EAE5E1; color: #655C57; opacity: 1; }
+.trainer-access-heading { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; font-size: .93rem; font-weight: 700; }
+.trainer-access-status { color: #784414; background: #FAEACF; border-radius: 99px; font-size: .75rem; padding: 4px 10px; }
+.trainer-access-status.is-enabled { color: #20533C; background: #DCEFE3; }
+@media (max-width: 540px) {
+    .recruit-dialog, .trainer-application-terms { padding: 16px; gap: 12px; }
+    .trainer-page .workspace-modal-panel:has(.recruit-dialog, .trainer-application-terms) .workspace-modal-header { padding: 16px; gap: 8px; }
+    .recruit-access { display: block; padding: 13px; }
+    .recruit-access-icon { display: none; }
+    .recruit-access h3 { text-wrap: balance; }
+    .recruit-plans li { flex-direction: column; }
+    .recruit-actions .trainer-button { width: 100%; }
+}
+
 /* Links: muted red, underline only on hover; buttons styled as links lose button chrome */
 .trainer-link { padding: 0; background: none; border: 0; color: #B83A3A; font-weight: 600; text-decoration: none; cursor: pointer; }
 .trainer-link:hover { color: #9F3030; text-decoration: underline; text-underline-offset: 3px; }

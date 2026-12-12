@@ -36,6 +36,7 @@ public static class NotificationLinks
             "WorkoutPlan" => "/workout",
             "TrainerApplication" => manager ? "/manager/trainer-applications" : trainer ? "/pt/trainer-profile" : "/careers/trainer/status",
             "TrainerProfile" => "/pt/trainer-profile",
+            "TrainerGymAccess" => "/profile",
             _ => null
         };
     }

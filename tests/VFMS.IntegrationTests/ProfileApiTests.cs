@@ -85,6 +85,8 @@ public sealed class ProfileApiTests : IAsyncLifetime
         var gym = new Gym { GymName = "Profile test gym" };
         db.Gyms.Add(gym);
         db.ApplicationRoles.AddRange(
+            new ApplicationRole { RoleName = "PT" },
+            new ApplicationRole { RoleName = "YogaInstructor" },
             new ApplicationRole { RoleName = "Customer" },
             new ApplicationRole { RoleName = "Member" },
             new ApplicationRole { RoleName = "Staff" },
@@ -171,6 +173,26 @@ public sealed class ProfileApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("PT")]
+    [InlineData("YogaInstructor")]
+    public async Task GetMyProfile_ReflectsTrainerAccessChanges(string role)
+    {
+        await SeedUserAsync("trainer", "Trainer", "trainer@example.test", "0909000010", [role]);
+        using var trainer = CreateClient("trainer", role);
+        foreach (var revoked in new[] { false, true, false })
+        {
+            await using var scope = _app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            var account = await db.ApplicationUsers.SingleAsync(u => u.UserId == "trainer");
+            account.TrainerGymAccessRevoked = revoked;
+            await db.SaveChangesAsync();
+
+            var profile = await ReadJsonAsync<UserProfileResponse>(await trainer.GetAsync(ProfileRoute), HttpStatusCode.OK);
+            Assert.Equal(!revoked, profile.TrainerGymAccessEnabled);
+        }
+    }
+
     [Fact]
     public async Task GetMyProfile_AuthenticatedStaffUser_ReturnsRealDatabaseValues()
     {
@@ -189,6 +211,7 @@ public sealed class ProfileApiTests : IAsyncLifetime
 
         Assert.Equal("linh-staff-id", profile.UserId);
         Assert.Equal("Linh Staff", profile.FullName);
+        Assert.False(profile.TrainerGymAccessEnabled);
         Assert.Equal("linh.staff@vfms.test", profile.Email);
         Assert.Equal("0909123456", profile.PhoneNumber);
         Assert.Equal(new[] { "Staff" }, profile.Roles);

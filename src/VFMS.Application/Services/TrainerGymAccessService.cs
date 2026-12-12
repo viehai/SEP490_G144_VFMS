@@ -24,6 +24,19 @@ public sealed class TrainerGymAccessService(ICheckInRepository repository, TimeP
             {
                 trainer.TrainerGymAccessRevoked = !enabled;
                 Audit(managerId, trainer, "TrainerGymAccess", wasEnabled.ToString(), enabled.ToString());
+                repository.Add(new Notification
+                {
+                    RecipientUserId = trainer.UserId,
+                    SenderUserId = managerId,
+                    NotificationType = enabled ? "TrainerAccessRestored" : "TrainerAccessRevoked",
+                    EntityType = "TrainerGymAccess",
+                    EntityId = trainer.Id,
+                    Title = enabled ? "Trainer Access đã được khôi phục" : "Trainer Access đã bị thu hồi",
+                    Message = enabled
+                        ? "Bạn được tập Gym miễn phí trong giờ mở cửa. Yoga và PT vẫn tính phí riêng."
+                        : "Quyền tập Gym miễn phí của bạn đã kết thúc. Liên hệ quản lý nếu bạn cần hỗ trợ.",
+                    NotifiedAt = clock.GetUtcNow().UtcDateTime
+                });
                 await repository.SaveChangesAsync(ct);
             }
             return Result<TrainerGymAccessResponse>.Success(ToResponse(trainer));

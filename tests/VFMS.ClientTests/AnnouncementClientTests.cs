@@ -61,6 +61,14 @@ public sealed class AnnouncementClientTests
     }
 
     [Fact]
+    public void TrainerAccessNoticeOpensTheAccountProfile()
+    {
+        var notice = new DashboardNotice("Trainer Access", "m", DateTime.UtcNow, false, 1, "TrainerGymAccess", 7);
+        Assert.Equal("/profile", NotificationLinks.For(notice, role => role == "PT"));
+        Assert.Equal("/profile", NotificationLinks.For(notice, role => role == "YogaInstructor"));
+    }
+
+    [Fact]
     public void ManagerOpensTheAttendanceDisputesFromAPtSessionNotification()
     {
         var notice = new DashboardNotice("Tranh chấp điểm danh PT", "m", DateTime.UtcNow, false, 1, "PTSession", 7);

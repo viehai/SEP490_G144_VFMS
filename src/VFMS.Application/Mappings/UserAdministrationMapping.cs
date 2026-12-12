@@ -1,4 +1,5 @@
 using Mapster;
+using VFMS.Application.Services;
 using VFMS.Contracts.Users;
 using VFMS.Domain.Entities;
 
@@ -21,6 +22,7 @@ public sealed class UserAdministrationMapping : IRegister
                     .ToArray());
 
         config.NewConfig<ApplicationUser, UserProfileResponse>()
+            .Map(destination => destination.TrainerGymAccessEnabled, source => TrainerGymAccessRules.CanTrainForFree(source))
             .Map(destination => destination.Email, source => source.Email.EndsWith("@walkin.invalid")
                 ? null
                 : source.Email)

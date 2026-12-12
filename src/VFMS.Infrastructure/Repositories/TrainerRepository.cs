@@ -251,14 +251,24 @@ public sealed class TrainerRepository(VfmsDbContext db, IDataProtectionProvider 
         Context.OrderItems.AnyAsync(i => i.BeneficiaryUserId == userId && i.Order.OrderStatus == OrderStatus.Pending &&
             i.Package.Components.Any(c => c.ComponentType == ComponentType.GYM), cancellationToken);
 
-    public async Task<IReadOnlyList<MemberMembership>> GetLiveGymMembershipsAsync(string userId, DateOnly today,
-        CancellationToken cancellationToken = default) =>
-        await Context.MemberMemberships.Include(m => m.OrderItem).Include(m => m.MembershipFreezes)
-            .Where(m => m.MemberUserId == userId && m.PackageComponent.ComponentType == ComponentType.GYM &&
+    private IQueryable<MemberMembership> LiveGymMemberships(DateOnly today) =>
+        Context.MemberMemberships.Where(m => m.PackageComponent.ComponentType == ComponentType.GYM &&
                 (m.MembershipStatus == MembershipStatus.AwaitingActivation ||
                  (m.MembershipStatus == MembershipStatus.Scheduled || m.MembershipStatus == MembershipStatus.Active ||
                   m.MembershipStatus == MembershipStatus.Frozen || m.MembershipStatus == MembershipStatus.Suspended) &&
-                 m.EndDate >= today))
+                 m.EndDate >= today));
+
+    public Task<bool> HasLiveGymMembershipByContactAsync(string email, string phoneNumber, DateOnly today,
+        CancellationToken cancellationToken = default)
+    {
+        var owners = AccountsWithContacts(email, phoneNumber).Select(u => u.UserId);
+        return LiveGymMemberships(today).AnyAsync(m => owners.Contains(m.MemberUserId), cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MemberMembership>> GetLiveGymMembershipsAsync(string userId, DateOnly today,
+        CancellationToken cancellationToken = default) =>
+        await LiveGymMemberships(today).Where(m => m.MemberUserId == userId)
+            .Include(m => m.OrderItem).Include(m => m.MembershipFreezes)
             .OrderBy(m => m.EndDate).ToListAsync(cancellationToken);
 
     public Task<TrainerProfile?> FindProfileForHireAsync(string userId, CancellationToken cancellationToken = default) =>

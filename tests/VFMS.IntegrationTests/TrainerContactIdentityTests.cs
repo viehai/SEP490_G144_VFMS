@@ -362,6 +362,7 @@ public class TrainerContactIdentityTests : IAsyncLifetime
     public async Task RehireUsesTheSameUserIdWhenAccountContactsChangeAfterSubmission()
     {
         var user = await AddUser("former", "first@example.test", "0900000010", "Customer");
+        user.TrainerGymAccessRevoked = true;
         var profile = new TrainerProfile { PTUserId = user.UserId, IsActive = false };
         db.Add(profile);
         await db.SaveChangesAsync();
@@ -376,6 +377,8 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         Success(await service.Review(application.Id, new("Hire", null, "Junior", user.UserId), "manager", default));
         var reactivated = await db.TrainerProfiles.SingleAsync();
         Assert.Equal((profileId, user.UserId, true), (reactivated.Id, reactivated.PTUserId, reactivated.IsActive));
+        Assert.True((await db.ApplicationUsers.AsNoTracking().SingleAsync(u => u.UserId == user.UserId)).TrainerGymAccessRevoked);
+        Assert.Contains("chưa được cấp lại", (await db.Notifications.SingleAsync(n => n.NotificationType == "TrainerRoleGranted")).Message);
         Assert.Equal(2, await db.ApplicationUsers.CountAsync());
     }
 
@@ -393,6 +396,77 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         Success(await service.Review(second.Id, new("Interview", "Interview done"), "manager", default));
         Success(await service.Review(second.Id, new("Hire", null, "Junior"), "manager", default));
         Assert.Equal(TrainerApplicationStatus.Rejected, (await db.TrainerApplications.AsNoTracking().SingleAsync(a => a.Id == first.Id)).ApplicationStatus);
+    }
+
+    [Theory]
+    [InlineData("GYM.OWNER@gmail.com", "0900000012", MembershipStatus.Active)]
+    [InlineData("other@example.test", "+84 900 000 010", MembershipStatus.AwaitingActivation)]
+    [InlineData("other@example.test", "0900-000-010", MembershipStatus.Frozen)]
+    [InlineData("gymowner@gmail.com", "0900000012", MembershipStatus.Scheduled)]
+    [InlineData("gymowner@gmail.com", "0900000012", MembershipStatus.Suspended)]
+    public async Task GuestMustSignInForEitherContactEvenWhenSendingAcknowledgement(
+        string email, string phone, MembershipStatus status)
+    {
+        var owner = await AddUser("applicant", "gymowner@gmail.com", "0900000010", "Customer");
+        await AddPlan(owner, ComponentType.GYM, status);
+        var request = Request(email, phone) with { AcknowledgeMembershipEnd = true };
+        var result = await service.Submit(request, null, default);
+        Assert.Equal("TRAINER_LOGIN_REQUIRED", result.ErrorCode);
+        Assert.DoesNotContain("Gym", result.ErrorMessage!);
+        Assert.Empty(await db.TrainerApplications.ToListAsync());
+        Assert.Empty(await db.Notifications.ToListAsync());
+        Assert.Equal("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED",
+            (await service.Submit(request with { AcknowledgeMembershipEnd = false }, owner.UserId, default)).ErrorCode);
+        var prefill = (await service.ApplicantPrefill(owner.UserId, default)).Data!;
+        Assert.Equal("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED",
+            (await service.Submit(request with { AcknowledgedGymMembershipIds = [0] }, owner.UserId, default)).ErrorCode);
+        Success(await service.Submit(request with
+            { AcknowledgedGymMembershipIds = [Assert.Single(prefill.GymMemberships!).MembershipId] }, owner.UserId, default));
+        Assert.Equal(owner.UserId, (await db.TrainerApplications.SingleAsync()).ApplicantUserId);
+        Assert.Equal(status, (await db.MemberMemberships.SingleAsync()).MembershipStatus);
+    }
+
+    [Fact]
+    public async Task YogaAndExpiredGymPlansDoNotPromptGuestForGymConsent()
+    {
+        var owner = await AddUser("applicant", "owner@example.test", "0900000010", "Customer");
+        await AddPlan(owner, ComponentType.YOGA, MembershipStatus.Active);
+        await AddPlan(owner, ComponentType.GYM, MembershipStatus.Expired);
+        Success(await service.Submit(Request(owner.Email, owner.PhoneNumber), null, default));
+        Assert.Null((await db.TrainerApplications.SingleAsync()).ApplicantUserId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HireCannotCancelGymPlansAcquiredAfterSubmission(bool guest)
+    {
+        var owner = await AddUser("applicant", "owner@example.test", "0900000010", "Customer");
+        Success(await service.Submit(Request(owner.Email, owner.PhoneNumber), guest ? null : owner.UserId, default));
+        var application = await db.TrainerApplications.SingleAsync();
+        application.ConsentAt = DateTime.UtcNow.AddMinutes(-1);
+        await AddPlan(owner, ComponentType.GYM, MembershipStatus.Active);
+        Success(await service.Review(application.Id, new("Interview", null), "manager", default));
+        Success(await service.Review(application.Id, new("Interview", "Interview done"), "manager", default));
+        var result = await service.Review(application.Id, new("Hire", null, "Junior", owner.UserId), "manager", default);
+        Assert.Equal("TRAINER_MEMBERSHIP_RECONFIRM_REQUIRED", result.ErrorCode);
+        Assert.Equal(MembershipStatus.Active, (await db.MemberMemberships.SingleAsync()).MembershipStatus);
+        Assert.Empty(await db.TrainerProfiles.ToListAsync());
+    }
+
+    private async Task AddPlan(ApplicationUser owner, ComponentType type, MembershipStatus status)
+    {
+        var component = new PackageComponent { ComponentType = type, DurationMonths = 1 };
+        var plan = new Package { Name = type.ToString(), Components = [component], Price = 100000 };
+        var order = new Order { Purchaser = owner, OrderNumber = $"order-{type}", OrderStatus = OrderStatus.Paid };
+        var item = new OrderItem { Order = order, Package = plan, Beneficiary = owner, PackageNameSnapshot = plan.Name };
+        var today = TrainerApplicantRules.Today();
+        db.Add(new MemberMembership
+        {
+            Member = owner, OrderItem = item, PackageComponent = component, MembershipStatus = status,
+            StartDate = today.AddDays(-7), EndDate = status == MembershipStatus.Expired ? today.AddDays(-1) : today.AddDays(23)
+        });
+        await db.SaveChangesAsync();
     }
 
     private async Task<ApplicationUser> AddUser(string id, string email, string phone, string role)

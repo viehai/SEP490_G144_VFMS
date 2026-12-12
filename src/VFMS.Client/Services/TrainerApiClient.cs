@@ -14,6 +14,26 @@ public sealed class TrainerApiClient(HttpClient http, AuthSession session) : IDi
 {
     private const string Root = "api/trainers";
 
+    // Keep an interrupted application in this tab only. Never put personal data or files in the login URL.
+    private (SubmitTrainerApplicationRequest Request, DateTimeOffset Until)? _loginDraft;
+
+    internal void SaveLoginDraft(SubmitTrainerApplicationRequest request) =>
+        _loginDraft = (request, DateTimeOffset.UtcNow.AddMinutes(10));
+
+    internal SubmitTrainerApplicationRequest? TakeLoginDraft(TrainerApplicantPrefill account)
+    {
+        var draft = _loginDraft;
+        _loginDraft = null;
+        if (draft is not { } saved || saved.Until <= DateTimeOffset.UtcNow) return null;
+        var request = saved.Request;
+        var email = UserIdentityRules.NormalizeEmail(request.Email);
+        var matchesEmail = email == account.Email || email.EndsWith("@gmail.com", StringComparison.Ordinal)
+            && account.Email.EndsWith("@gmail.com", StringComparison.Ordinal) && email.Replace(".", "") == account.Email.Replace(".", "");
+        var matchesPhone = TrainerApplicantRules.TryNormalizePhone(request.PhoneNumber, out var phone)
+            && TrainerApplicantRules.TryNormalizePhone(account.PhoneNumber, out var existing) && phone == existing;
+        return matchesEmail || matchesPhone ? request : null;
+    }
+
     public Task<PagedResponse<TrainerProfileResponse>> SearchAsync(TrainerSearch filter) =>
         Send<PagedResponse<TrainerProfileResponse>>(HttpMethod.Get, Root + Query(
             ("Search", filter.Search), ("TrainerRole", filter.TrainerRole), ("Gender", filter.Gender),
