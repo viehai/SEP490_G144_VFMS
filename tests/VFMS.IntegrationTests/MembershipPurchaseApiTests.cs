@@ -151,7 +151,7 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         Assert.Equal(expected, response.StatusCode);
     }
 
-    // Cách 1: a PT trainer learns yoga only. A Yoga Instructor trains with a PT through the PT checkout, so no plan sold here is theirs.
+    // This route sells yoga and gym plans: a PT trainer learns yoga only. A Yoga Instructor trains with a PT through the PT checkout, so no plan sold here is theirs.
     [Fact]
     public async Task TrainersBuyOnlyThePlansOfTheOtherTrade()
     {
