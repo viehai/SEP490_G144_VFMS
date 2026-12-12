@@ -5,6 +5,7 @@ using MapsterMapper;
 using VFMS.Application.Interfaces;
 using VFMS.Application.Settings;
 using VFMS.Contracts.Common;
+using VFMS.Contracts.PersonalTraining;
 using VFMS.Contracts.Trainers;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
@@ -569,7 +570,7 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             // UC 3.2 step 7: a hired account holds only its trainer login role; its member history stays.
             foreach (var memberRole in await repo.GetRoleAssignmentsAsync(user.UserId, MemberRoles, ct))
                 repo.Remove(memberRole);
-            // The applicant confirmed on the form that gym membership ends on hire; yoga plans stay, PT contracts blocked above.
+            // Only the gym membership ends on hire. Yoga and PT contracts stay with the same account.
             if (!isNew)
                 await EndGymMemberships(user.UserId, actor, ct);
             var profile = previous ?? new TrainerProfile { PTUserId = user!.UserId };
@@ -743,10 +744,9 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         var stored = await repo.GetProfileAsync(id, ct);
         var certificates = Docs(stored!.CertificatesJson, $"/api/trainers/{id}", true);
         // UC 3.4 step 7: a frozen contract is still the member's package, so its schedule stays reachable.
-        var isMember = actor is not null && (await HasRole(actor, "Member", ct) || await HasRole(actor, "Customer", ct));
-        var hasActiveContract = isMember && await repo.HasRunningContractWithTrainerAsync(actor!, p.UserId, today, ct);
-        // One PT at a time: a Member learning with another PT sees that PT instead of the purchase button.
-        var other = isMember && !hasActiveContract ? await repo.RunningPTTrainerAsync(actor!, today, DateTime.UtcNow, ct) : null;
+        var canLearn = actor is not null && await CanLearnPT(actor, ct);
+        var hasActiveContract = canLearn && await repo.HasRunningContractWithTrainerAsync(actor!, p.UserId, today, ct);
+        var other = canLearn && !hasActiveContract ? await repo.RunningPTTrainerAsync(actor!, today, DateTime.UtcNow, ct) : null;
         const int pageSize = 10;
         // GBR-108: only PT contract reviews (UC 4.10) belong to a trainer.
         var reviewTotal = await repo.CountPublishedReviewsAsync(p.UserId, ct);
@@ -755,6 +755,14 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         return Result<TrainerPublicDetail>.Success(new(p, certificates, page,
             hasActiveContract, actor == p.UserId, reviewPage, reviewTotal, other?.ProfileId, other?.Name));
     }
+
+    private async Task<bool> CanLearnPT(string actor, CancellationToken ct)
+    {
+        foreach (var role in PTBookingAccess.LearnerRoleNames)
+            if (await HasRole(actor, role, ct)) return true;
+        return false;
+    }
+
     public async Task<Result<TrainerPublicDetail>> Mine(string actor, CancellationToken ct)
     {
         if (!await IsTrainer(actor, ct)) return Error<TrainerPublicDetail>("TRAINER_FORBIDDEN", "Cần quyền huấn luyện viên để thực hiện thao tác này.", 403);

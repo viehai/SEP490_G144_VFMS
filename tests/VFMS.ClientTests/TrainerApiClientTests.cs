@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -11,6 +13,7 @@ using VFMS.Client.Auth;
 using VFMS.Client.Services;
 using VFMS.Contracts.Auth;
 using VFMS.Contracts.Common;
+using VFMS.Contracts.PersonalTraining;
 using VFMS.Contracts.Trainers;
 using Xunit;
 
@@ -18,6 +21,36 @@ namespace VFMS.ClientTests;
 
 public sealed class TrainerApiClientTests
 {
+    [Theory]
+    [InlineData("PT", true)]
+    [InlineData("Customer", true)]
+    [InlineData("Member", true)]
+    [InlineData("YogaInstructor", true)]
+    [InlineData("Staff", false)]
+    public async Task PackageCatalogOffersBookingOnlyToEligibleLearners(string role, bool allowed)
+    {
+        var detail = new TrainerPublicDetail(new TrainerProfileResponse(7, "other-trainer", "Coach", "Senior", "Fitness", "Male", 4, null, null, 0)
+            { IsAcceptingNewMembers = true, TrainerRole = "PT" }, [], []);
+        var offers = new[] { new PTPackageResponse(9, "PT-9", "Example package", null, 4, 500000, "Senior", 7, 15, true) };
+        using var api = CreateClient(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/api/trainers/7"
+            ? Json(detail) : Json(offers)));
+        await using var provider = new ServiceCollection().AddLogging().AddAuthorizationCore().AddSingleton(api).BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim(ClaimTypes.NameIdentifier, "learner")], "test");
+        var state = Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+        RenderFragment contents = builder =>
+        {
+            builder.OpenComponent<TrainerPackageCatalog>(0);
+            builder.AddAttribute(1, nameof(TrainerPackageCatalog.Id), 7);
+            builder.CloseComponent();
+        };
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+            (await renderer.RenderComponentAsync<CascadingValue<Task<AuthenticationState>>>(ParameterView.FromDictionary(
+                new Dictionary<string, object?> { ["Value"] = state, ["ChildContent"] = contents }))).ToHtmlString());
+        Assert.Contains("Example package", html);
+        Assert.Equal(allowed, html.Contains("/pt-booking/7?package=9"));
+    }
+
     [Theory]
     [InlineData(null, null, "")]
     [InlineData("Senior", true, "&Level=Senior&AcceptingNewMembers=True")]

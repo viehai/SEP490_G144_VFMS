@@ -647,7 +647,6 @@ public class TrainerWorkflowTests
                 Assert.False(match.EmailMatches);
                 Assert.True(match.PhoneMatches);
             });
-        // UC 3.2 step 7: each eligible candidate carries the PT contract and Gym/locker checks.
         var blocked = await service.Review(application.Id, new("Hire", "Verified", "Senior"), "manager", default);
         Assert.Equal("TRAINER_IDENTITY_CONFLICT", blocked.ErrorCode);
 
@@ -1077,6 +1076,8 @@ public class TrainerWorkflowTests
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Hire", "Verified", "Senior", member.UserId), "manager", default));
         db.ChangeTracker.Clear();
         Assert.Single(await db.TrainerProfiles.ToListAsync());
+        Assert.Equal(["PT"], await db.ApplicationUserRoles.Where(r => r.UserId == member.UserId)
+            .Select(r => r.Role.RoleName).ToListAsync());
         Assert.Equal(PTPurchaseStatus.Active, (await db.PTPurchases.SingleAsync(p => p.MemberUserId == member.UserId)).Status);
     }
 

@@ -106,8 +106,8 @@
             _session = null;
             try
             {
-                _contract = (await Api.ContractsAsync(ContractId)).SingleOrDefault();
-                _session = _contract?.Sessions.SingleOrDefault(s => s.Id == SessionId);
+                _contract = await Api.ContractAsync(ContractId, asTrainer: true);
+                _session = _contract.Sessions.SingleOrDefault(s => s.Id == SessionId);
             }
             catch (AuthApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
             {

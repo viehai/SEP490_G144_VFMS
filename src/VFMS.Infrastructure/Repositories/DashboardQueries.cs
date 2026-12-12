@@ -23,8 +23,7 @@ public sealed partial class DashboardQueries(VfmsDbContext db, IMembershipPurcha
     public async Task<DashboardInbox> InboxAsync(string user, DateTime since, CancellationToken ct)
     {
         var rows = db.Notifications.Where(n => n.RecipientUserId == user && n.NotifiedAt >= since);
-        return new(await rows.CountAsync(n => !n.IsRead, ct), await rows.OrderByDescending(n => n.NotifiedAt)
-            .ThenByDescending(n => n.Id).Take(8).Select(n => new DashboardNotice(n.Title, n.Message, n.NotifiedAt, n.IsRead, n.Id, n.EntityType, n.EntityId)).ToListAsync(ct));
+        return new(await rows.CountAsync(n => !n.IsRead, ct), await ReadNoticesAsync(rows, 0, 8, ct));
     }
 
     public async Task<AdminOverview> AdminAsync(DateTime now, int days, CancellationToken ct)

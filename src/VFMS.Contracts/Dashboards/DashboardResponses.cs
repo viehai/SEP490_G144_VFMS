@@ -9,7 +9,18 @@ public sealed record GymVisit(string Member, DateTime ArrivedAt, bool CheckedOut
 public sealed record TrainingSlot(TimeOnly Start, TimeOnly End, string Type, string Name, string Place, string Status);
 public sealed record MemberProgress(int ContractId, string Member, string Package, int Total, int Remaining);
 public sealed record DashboardNotice(string Title, string Message, DateTime SentAt, bool Read, int? Id = null,
-    string? EntityType = null, int? EntityId = null);
+    string? EntityType = null, int? EntityId = null)
+{
+    public string? TargetType { get; init; }
+    public int? ContractId { get; init; }
+}
+
+public static class DashboardNoticeTargets
+{
+    public const string PTLearner = nameof(PTLearner);
+    public const string PTTrainer = nameof(PTTrainer);
+}
+
 public sealed record DashboardInbox(int Unread, IReadOnlyList<DashboardNotice> Recent);
 
 public sealed record AdminOverview(DateOnly Today, int Accounts, int Active, int NewAccounts, int Locked,

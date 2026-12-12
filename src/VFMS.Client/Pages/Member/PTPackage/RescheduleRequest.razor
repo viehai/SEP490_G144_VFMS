@@ -1,6 +1,6 @@
 @page "/my-pt-packages/{ContractId:int}/reschedule"
 @layout AccountLayout
-@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+@attribute [Authorize(Roles = PTBookingAccess.LearnerRoles)]
 @inject PersonalTrainingApiClient Api
 @using VFMS.Client.Components.Operations
 
@@ -29,7 +29,8 @@
     {
         _loading = true;
         _error = null;
-        try { _contract = (await Api.ContractsAsync(ContractId)).SingleOrDefault(); }
+        _contract = null;
+        try { _contract = await Api.ContractAsync(ContractId, asTrainer: false); }
         catch (AuthApiException ex) { _error = ex.Message; }
         finally { _loading = false; }
     }

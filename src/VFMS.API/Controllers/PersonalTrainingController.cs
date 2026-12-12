@@ -67,22 +67,22 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.DeletePackage(actor, id, ct));
 
     [HttpPost("schedule/preview")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> Preview(PTBookingRequest request, CancellationToken ct) =>
         AsUser(actor => service.Preview(actor, request, ct));
 
     [HttpPost("schedule/booking-slots")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> BookingSlots(PTBookingSlotsRequest request, CancellationToken ct) =>
         AsUser(actor => service.BookingSlots(actor, request, ct));
 
     [HttpPost("purchases")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> Checkout(PTBookingRequest request, CancellationToken ct) =>
         AsUser(actor => service.Checkout(actor, request, ct));
 
     [HttpPost("purchases/{orderNumber}/payment")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> StartPayment(string orderNumber, PTPaymentRequest request, CancellationToken ct) =>
         AsUser(actor => service.StartPayment(actor, orderNumber, request, ct));
 
@@ -92,21 +92,21 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.ConfirmCash(actor, orderNumber.Trim().ToUpperInvariant(), request.AmountReceived, ct));
 
     [HttpGet("purchases/{orderNumber}")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> CheckoutStatus(string orderNumber, CancellationToken ct) =>
         AsUser(actor => service.CheckoutStatus(actor, orderNumber, ct));
 
     [HttpGet("contracts")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> Contracts(CancellationToken ct) => AsUser(actor => service.MyContracts(actor, null, ct));
 
     [HttpGet("contracts/page")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> ContractPage([FromQuery] int page, [FromQuery] string? trainerId, [FromQuery] bool? completed,
         CancellationToken ct) => AsUser(actor => service.ContractPage(actor, page, trainerId, ct, completed));
 
     [HttpGet("contracts/{id:int}")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> Contract(int id, CancellationToken ct) => AsUser(actor => service.MyContracts(actor, id, ct));
 
     [HttpGet("assigned-members/page")]
@@ -120,7 +120,7 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.TeachingSchedule(actor, from, ct));
 
     [HttpGet("member-schedule")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> MemberSchedule([FromQuery, BindRequired] DateOnly from, CancellationToken ct) =>
         AsUser(actor => service.MemberSchedule(actor, from, ct));
 
@@ -130,17 +130,17 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.Propose(actor, id, request, ct));
 
     [HttpPost("sessions/{id:int}/proposal/decision")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> DecideProposal(int id, PTProposalDecision request, CancellationToken ct) =>
         AsUser(actor => service.DecideProposal(actor, id, request, ct));
 
     [HttpGet("sessions/{id:int}/reschedule-options")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> RescheduleOptions(int id, [FromQuery] DateOnly? from, CancellationToken ct) =>
         AsUser(actor => service.RescheduleOptions(actor, id, from, ct));
 
     [HttpPost("sessions/{id:int}/reschedule-request")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> RequestReschedule(int id, PTRescheduleRequest request, CancellationToken ct) =>
         AsUser(actor => service.RequestReschedule(actor, id, request, ct));
 
@@ -160,7 +160,7 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.RecordAttendance(actor, id, attended, ct));
 
     [HttpPost("sessions/{id:int}/trainer-absence")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> ReportTrainerAbsence(int id, PTTrainerAbsenceReportRequest request, CancellationToken ct) =>
         AsUser(actor => service.ReportTrainerAbsence(actor, id, request, ct));
 
@@ -185,12 +185,12 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.Note(actor, id, request, ct));
 
     [HttpPost("contracts/{id:int}/freezes")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> RequestFreeze(int id, PTFreezeRequest request, CancellationToken ct) =>
         AsUser(actor => service.RequestFreeze(actor, id, request, ct));
 
     [HttpGet("freezes/{id:int}/document")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor,Manager")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles + ",Manager")]
     public async Task<IActionResult> FreezeDocument(int id, CancellationToken ct)
     {
         if (User.GetUserId() is not { } actor)
@@ -202,32 +202,32 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
     }
 
     [HttpPost("contracts/{id:int}/freezes/preview")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> PreviewFreezeRequest(int id, PTFreezeRequest request, CancellationToken ct) =>
         AsUser(actor => service.PreviewFreezeRequest(actor, id, request, ct));
 
     [HttpPost("freezes/{id:int}/withdraw")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> WithdrawFreeze(int id, CancellationToken ct) =>
         AsUser(actor => service.WithdrawFreeze(actor, id, ct));
 
     [HttpGet("freezes/{id:int}/slots")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> FreezeSlots(int id, CancellationToken ct) =>
         AsUser(actor => service.FreezeSlots(actor, id, ct));
 
     [HttpPut("freezes/{id:int}/slots")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> ChangeFreezeSlots(int id, PTFreezeSlotChange request, CancellationToken ct) =>
         AsUser(actor => service.ChangeFreezeSlots(actor, id, request, ct));
 
     [HttpPost("contracts/{id:int}/freeze-slot-options")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> FreezeSlotOptions(int id, PTFreezeSlotOptionsRequest request, CancellationToken ct) =>
         AsUser(actor => service.FreezeSlotOptions(actor, id, request, ct));
 
     [HttpGet("freezes/{id:int}/withdraw-preview")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> PreviewWithdraw(int id, CancellationToken ct) =>
         AsUser(actor => service.PreviewWithdraw(actor, id, ct));
 
@@ -242,12 +242,12 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.DecideFreezeChange(actor, id, request, ct));
 
     [HttpPost("freezes/{id:int}/early-resume/preview")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> PreviewEarlyResume(int id, PTEarlyResumeRequest request, CancellationToken ct) =>
         AsUser(actor => service.PreviewEarlyResume(actor, id, request, ct));
 
     [HttpPost("freezes/{id:int}/early-resume/confirm")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> ConfirmEarlyResume(int id, PTEarlyResumeConfirmation request, CancellationToken ct) =>
         AsUser(actor => service.ConfirmEarlyResume(actor, id, request, ct));
 
@@ -257,7 +257,7 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.FreezePage(actor, true, processed, page, null, ct));
 
     [HttpGet("contracts/{id:int}/freezes")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> MemberFreezePage(int id, [FromQuery] int page, CancellationToken ct) =>
         AsUser(actor => service.FreezePage(actor, false, false, page, id, ct));
 
@@ -272,7 +272,7 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.DecideFreeze(actor, id, request, ct));
 
     [HttpPost("sessions/{id:int}/make-up")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> ProposeMakeUp(int id, PTMakeUpRequest request, CancellationToken ct) =>
         AsUser(actor => service.ProposeMakeUp(actor, id, request, ct));
 
@@ -282,12 +282,12 @@ public sealed class PersonalTrainingController(IPersonalTrainingService service)
         AsUser(actor => service.DecideMakeUpRequest(actor, id, request, ct));
 
     [HttpPost("sessions/{id:int}/cancellation-request")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> RequestCancellation(int id, CancellationToken ct) =>
         AsUser(actor => service.RequestCancellation(actor, id, ct));
 
     [HttpPost("contracts/{id:int}/review")]
-    [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+    [Authorize(Roles = PTBookingAccess.LearnerRoles)]
     public Task<IActionResult> Review(int id, PTReviewRequest request, CancellationToken ct) =>
         AsUser(actor => service.Review(actor, id, request, ct));
 }

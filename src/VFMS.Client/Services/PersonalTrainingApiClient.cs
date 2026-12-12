@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using VFMS.Client.Auth;
 using VFMS.Contracts.Common;
 using VFMS.Contracts.PersonalTraining;
@@ -42,6 +43,17 @@ public sealed class PersonalTrainingApiClient(HttpClient http, AuthSession sessi
 
     public Task<PTContractResponse[]> ContractsAsync(int? id = null) =>
         Send<PTContractResponse[]>(HttpMethod.Get, id is { } contract ? $"contracts/{contract}" : "contracts");
+
+    // The detail endpoint is shared by both sides. Only open the controls for the signed-in user's side.
+    public async Task<PTContractResponse> ContractAsync(int id, bool asTrainer)
+    {
+        var contract = (await ContractsAsync(id)).SingleOrDefault();
+        var actor = (await session.GetAuthenticationStateAsync()).User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (contract is null || actor is null || (asTrainer ? contract.TrainerId : contract.MemberId) != actor)
+            throw new AuthApiException("Không tìm thấy hợp đồng PT.", HttpStatusCode.NotFound);
+        return contract;
+    }
+
     public Task<PagedResponse<PTAssignedMember>> AssignedPageAsync(string search, bool historical, int page) =>
         Send<PagedResponse<PTAssignedMember>>(HttpMethod.Get,
             $"assigned-members/page?search={Uri.EscapeDataString(search)}&historical={(historical ? "true" : "false")}&page={page}");

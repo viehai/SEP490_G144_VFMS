@@ -8,12 +8,20 @@ public static class NotificationLinks
     public static string? For(DashboardNotice n, Func<string, bool> inRole)
     {
         bool manager = inRole("Manager") || inRole("Admin"), staff = inRole("Staff"), trainer = inRole("PT") || inRole("YogaInstructor");
+        if (n.ContractId is > 0 && n.EntityType is "PTSession" or "PTFreeze" or "PTPurchase")
+        {
+            if (n.TargetType == DashboardNoticeTargets.PTLearner)
+                return $"/my-pt-packages?contract={n.ContractId}";
+            if (n.TargetType == DashboardNoticeTargets.PTTrainer && inRole("PT"))
+                return $"/pt/assigned-members/{n.ContractId}";
+        }
+
         return n.EntityType switch
         {
             "MembershipFreeze" => manager ? "/manager/membership-freeze-requests" : "/my-freeze-requests",
-            "PTFreeze" => manager ? "/manager/pt-freeze-requests" : trainer ? "/pt/assigned-members" : "/my-pt-packages",
+            "PTFreeze" => manager ? "/manager/pt-freeze-requests" : "/my-pt-packages",
             "PTPurchase" => staff ? "/staff/pt-cash-receipt" : "/my-pt-packages",
-            "PTSession" => manager ? "/manager/pt-attendance-disputes" : trainer ? "/pt/assigned-members" : "/my-pt-packages",
+            "PTSession" => manager ? "/manager/pt-attendance-disputes" : "/my-pt-packages",
             "PaymentTransaction" or "Order" => "/my-transactions",
             "GymAnnouncement" => "/announcements",
             "SupplementOrder" => manager ? "/manager/supplement-orders" : staff ? "/staff/supplement-orders" : "/my-supplement-orders",

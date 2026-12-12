@@ -1,6 +1,6 @@
 @page "/pt-booking/{TrainerProfileId:int}"
 @layout PublicLayout
-@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
+@attribute [Authorize(Roles = PTBookingAccess.LearnerRoles)]
 @inject TrainerApiClient Trainers
 @inject PersonalTrainingApiClient Api
 @inject NavigationManager Navigation
@@ -126,14 +126,16 @@
         try
         {
             var trainer = await Trainers.DetailAsync(TrainerProfileId);
-            if (trainer.IsOwnProfile)
+            if (!PTBookingAccess.CanBookWith(trainer))
             {
-                _error = "Bạn không thể mua gói PT của chính mình.";
+                _error = trainer.IsOwnProfile ? "Bạn không thể mua gói PT của chính mình." :
+                    PTBookingAccess.HasOpenContract(trainer)
+                        ? "Bạn đã có hợp đồng PT hoặc đang giữ chỗ chờ thanh toán."
+                        : "Huấn luyện viên này hiện không nhận đăng ký gói PT.";
                 return;
             }
             _packages = (await Trainers.PackagesAsync()).Where(p => p.IsActive && p.TrainerLevel == trainer.Profile.Level).ToArray();
-            if (PackageId is { } packageId && (!trainer.Profile.IsAcceptingNewMembers || trainer.Profile.TrainerRole != "PT" ||
-                !_packages.Any(package => package.Id == packageId)))
+            if (PackageId is { } packageId && !_packages.Any(package => package.Id == packageId))
             {
                 _error = "Gói PT đã chọn hiện không thể đặt với huấn luyện viên này.";
                 return;

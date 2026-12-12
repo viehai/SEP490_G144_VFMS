@@ -45,6 +45,21 @@ public sealed class AnnouncementClientTests
         Assert.Null(form.ToRequest().PublishAt);
     }
 
+    [Theory]
+    [InlineData("PTSession")]
+    [InlineData("PTFreeze")]
+    [InlineData("PTPurchase")]
+    public void PTNoticeOpensTheCorrectSideOfTheContractWithOnlyThePTRole(string entity)
+    {
+        var notice = new DashboardNotice("PT", "m", DateTime.UtcNow, false, 1, entity, 7)
+        {
+            ContractId = 42, TargetType = DashboardNoticeTargets.PTLearner
+        };
+        Assert.Equal("/my-pt-packages?contract=42", NotificationLinks.For(notice, role => role == "PT"));
+        var teaching = notice with { TargetType = DashboardNoticeTargets.PTTrainer };
+        Assert.Equal("/pt/assigned-members/42", NotificationLinks.For(teaching, role => role == "PT"));
+    }
+
     [Fact]
     public void ManagerOpensTheAttendanceDisputesFromAPtSessionNotification()
     {

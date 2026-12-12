@@ -22,7 +22,7 @@ public sealed partial class PersonalTrainingService
         // 'from' is kept for API compatibility; the window is always the session's week and the next one.
         var (start, through) = RescheduleWindow(session);
         var duration = session.EndTime - session.StartTime;
-        // UC 4.7: the Member and the PT both pick the trainer's published slots; the PT also sees the Member's busy times.
+        // UC 4.7: each side picks the trainer's published slots and sees conflicts for both people.
         var candidates = PersonalTrainingRules.Occurrences(start, through,
                 await Templates(contract.PTUserId, ct), int.MaxValue)
             .Select(x => new PTCalendarSlot(x.Slot.Id, x.Date, x.Slot.StartTime, x.Slot.StartTime.Add(duration), "Available"))
@@ -30,7 +30,7 @@ public sealed partial class PersonalTrainingService
         var conflicts = await ConflictingSlots(contract.PTUserId, contract.MemberUserId, candidates, now, ct,
             ignoreSession: id);
         var occupying = await repo.GetOccupyingSessionsAsync(now, start, through, contract.PTUserId,
-            asTrainer ? contract.MemberUserId : null, cancellationToken: ct);
+            contract.MemberUserId, cancellationToken: ct);
         var yoga = await repo.GetYogaSessionsAsync(contract.PTUserId, asTrainer ? contract.MemberUserId : null,
             start, through, ct);
         // The PT may see the names of the Members they teach; a Member never learns who else the PT teaches.
@@ -39,11 +39,13 @@ public sealed partial class PersonalTrainingService
             foreach (var memberId in occupying.Where(s => s.PTUserId == contract.PTUserId && s.MemberUserId != contract.MemberUserId)
                 .Select(s => s.MemberUserId).Distinct())
                 names[memberId] = await repo.GetUserNameAsync(memberId, ct) ?? "hội viên";
-        string BusyReason(PTSession s) =>
-            s.Id == id ? "Lịch hiện tại của buổi này" :
-            s.PTUserId != contract.PTUserId ? (asTrainer ? "Hội viên tập với PT khác" : "Bạn tập với PT khác") :
-            s.MemberUserId == contract.MemberUserId ? (asTrainer ? "Hội viên đã có buổi tập khác" : "Bạn đã có buổi tập khác") :
-            asTrainer ? $"Bạn dạy {names[s.MemberUserId]}" : "PT đã có lịch dạy";
+        string BusyReason(PTSession s)
+        {
+            if (s.Id == id) return "Lịch hiện tại của buổi này";
+            if (asTrainer && s.PTUserId == actor && names.TryGetValue(s.MemberUserId, out var name))
+                return $"Bạn dạy {name}";
+            return PTConflictReason(s, contract, asTrainer);
+        }
         var bookings = occupying.Select(s => new PTRescheduleSlot(s.SessionDate, s.StartTime, s.EndTime, "Busy", BusyReason(s))).ToList();
         bookings.AddRange(yoga.Select(s => new PTRescheduleSlot(s.ScheduledDate, s.StartTime, s.EndTime, "Busy",
             asTrainer ? "Lớp Yoga" : "PT dạy lớp Yoga")));
@@ -58,6 +60,19 @@ public sealed partial class PersonalTrainingService
             return new PTRescheduleSlot(slot.Date, slot.StartTime, slot.EndTime, blocked is null ? "Available" : "Unavailable", blocked);
         }).Union(bookings).OrderBy(s => s.Date).ThenBy(s => s.StartTime).ThenBy(s => s.EndTime).ToArray();
         return Result<IReadOnlyList<PTRescheduleSlot>>.Success(slots);
+    }
+
+    private static string PTConflictReason(PTSession other, PTPurchase contract, bool asTrainer)
+    {
+        if (other.PTUserId == contract.MemberUserId)
+            return asTrainer ? "Hội viên đã có lịch dạy PT" : "Bạn đã có lịch dạy PT";
+        if (other.MemberUserId == contract.PTUserId)
+            return asTrainer ? "Bạn đã có lịch học PT" : "PT đã bận";
+        if (other.PTUserId != contract.PTUserId)
+            return asTrainer ? "Hội viên tập với PT khác" : "Bạn tập với PT khác";
+        if (other.MemberUserId == contract.MemberUserId)
+            return asTrainer ? "Hội viên đã có buổi tập khác" : "Bạn đã có buổi tập khác";
+        return "PT đã có lịch dạy";
     }
 
     /// <summary>A session can move only within its own week (Monday to Sunday) or the week after.</summary>

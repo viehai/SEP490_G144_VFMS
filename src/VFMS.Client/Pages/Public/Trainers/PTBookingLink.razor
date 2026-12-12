@@ -1,0 +1,23 @@
+<AuthorizeView Roles="@PTBookingAccess.LearnerRoles">
+    <Authorized>
+        <a class="trainer-button trainer-primary @Class" href="@BookingUrl">@ChildContent</a>
+    </Authorized>
+    <NotAuthorized Context="auth">
+        @if (auth.User.Identity?.IsAuthenticated == true)
+        {
+            <p class="trainer-muted">Tài khoản này không có quyền đăng ký gói PT.</p>
+        }
+        else
+        {
+            <a class="trainer-button trainer-primary @Class" href="@($"/auth/login?returnUrl={Uri.EscapeDataString(BookingUrl)}")">Đăng nhập để đăng ký</a>
+        }
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    [Parameter, EditorRequired] public int TrainerId { get; set; }
+    [Parameter, EditorRequired] public int PackageId { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? Class { get; set; }
+    private string BookingUrl => $"/pt-booking/{TrainerId}?package={PackageId}";
+}

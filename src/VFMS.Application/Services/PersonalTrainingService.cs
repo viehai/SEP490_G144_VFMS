@@ -46,7 +46,7 @@ public sealed partial class PersonalTrainingService(IPersonalTrainingRepository 
         int? ignorePurchase = null) =>
         (await ConflictingSlots(trainerId, memberId, dates, now, ct, ignoreSession, ignorePurchase)).Count != 0;
 
-    private async Task<HashSet<PTCalendarSlot>> ConflictingSlots(string trainerId, string memberId,
+    private async Task<HashSet<PTCalendarSlot>> ConflictingSlots(string? trainerId, string memberId,
         IReadOnlyList<PTCalendarSlot> dates, DateTime now, CancellationToken ct, int? ignoreSession = null,
         int? ignorePurchase = null)
     {

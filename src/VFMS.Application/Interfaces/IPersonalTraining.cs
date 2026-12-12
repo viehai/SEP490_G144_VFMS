@@ -44,7 +44,7 @@ public interface IPersonalTrainingRepository : IAuditedRepository
         CancellationToken cancellationToken = default);
     /// <summary>The trainer's published weekly slots.</summary>
     Task<IReadOnlyList<PTAvailability>> GetPublishedSlotsAsync(string trainerUserId, CancellationToken cancellationToken = default);
-    /// <summary>Sessions that occupy time between the dates for the trainer or the member (live checkout holds included).</summary>
+    /// <summary>Sessions and live holds involving either user as a trainer or learner, regardless of their side in this booking.</summary>
     Task<IReadOnlyList<PTSession>> GetOccupyingSessionsAsync(DateTime now, DateOnly from, DateOnly through,
         string? trainerUserId, string? memberUserId, int? ignoreSessionId = null, int? ignorePurchaseId = null,
         CancellationToken cancellationToken = default);

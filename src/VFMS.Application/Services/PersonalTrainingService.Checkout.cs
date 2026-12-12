@@ -16,10 +16,14 @@ public sealed partial class PersonalTrainingService
     private static readonly TimeSpan CounterHold = TimeSpan.FromHours(PackageOrderTiming.CounterPaymentHours);
     private static DateTime PaymentDeadline(Order order) =>
         order.CreatedAt.Add(order.Channel == OrderChannel.Counter ? CounterHold : PaymentDuration);
-    private async Task<ApplicationUser?> Purchaser(string actor, CancellationToken ct) =>
-        await User(actor, UserRole.Member, ct) ?? await User(actor, UserRole.Customer, ct) ??
-        // A PT or Yoga Instructor may also train with a PT (never their own: BuildBooking rejects actor == trainer).
-        await User(actor, UserRole.PT, ct) ?? await repo.GetActiveUserInRoleAsync(actor, "YogaInstructor", ct);
+    private async Task<ApplicationUser?> Purchaser(string actor, CancellationToken ct)
+    {
+        foreach (var role in PTBookingAccess.LearnerRoleNames)
+            if (await repo.GetActiveUserInRoleAsync(actor, role, ct) is { } user)
+                return user;
+        return null;
+    }
+
     private sealed record Booking(PTBookingPreview Preview, Package Package, TrainerProfile Trainer,
         ApplicationUser TrainerUser, PTAvailability[] Pattern);
 
@@ -43,7 +47,7 @@ public sealed partial class PersonalTrainingService
         if (await repo.HasOpenPTContractAsync(actor, today, now, ct))
             return Conflict<Booking>("Bạn đang học PT hoặc đang thanh toán gói PT khác. Chỉ học một PT tại một thời điểm.");
         var trainer = await User(request.TrainerId, UserRole.PT, ct);
-        if (trainer is null || actor == request.TrainerId)
+        if (trainer is null || actor == trainer.UserId)
             return Missing<Booking>();
         var profile = await repo.GetPTProfileAsync(request.TrainerId, ct);
         var package = await repo.GetPTPackageAsync(request.PackageId, activeOnly: true, ct);
@@ -132,23 +136,7 @@ public sealed partial class PersonalTrainingService
 
     private async Task<bool> HasMemberBookingConflict(string actor, IReadOnlyList<PTCalendarSlot> slots, DateTime now,
         CancellationToken ct, int? ignoreSession = null) =>
-        (await MemberConflicts(actor, slots, now, ct, ignoreSession)).Count != 0;
-
-    /// <summary>MSG-32: the slots that overlap the Member's own PT or Yoga bookings.</summary>
-    private async Task<HashSet<PTCalendarSlot>> MemberConflicts(string actor, IReadOnlyList<PTCalendarSlot> slots, DateTime now,
-        CancellationToken ct, int? ignoreSession = null)
-    {
-        if (slots.Count == 0)
-            return [];
-        var dates = slots.Select(s => s.Date).Distinct().ToArray();
-        var pt = (await repo.GetOccupyingSessionsAsync(now, dates.Min(), dates.Max(), null, actor, ignoreSession, cancellationToken: ct))
-            .Where(s => dates.Contains(s.SessionDate)).ToList();
-        var yoga = await repo.GetYogaSessionsAsync(null, actor, dates.Min(), dates.Max(), ct);
-        return slots.Where(slot => pt.Any(s => s.SessionDate == slot.Date &&
-                PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime)) ||
-            yoga.Any(s => s.ScheduledDate == slot.Date &&
-                PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime))).ToHashSet();
-    }
+        (await ConflictingSlots(null, actor, slots, now, ct, ignoreSession)).Count != 0;
 
     public async Task<Result<PTBookingPreview>> Preview(string actor, PTBookingRequest request, CancellationToken ct)
     {
@@ -168,10 +156,13 @@ public sealed partial class PersonalTrainingService
         if (await repo.HasOpenPTContractAsync(actor, Today, Now, ct))
             return Conflict<PTWeeklySlot[]>("Bạn đang học PT hoặc đang thanh toán gói PT khác. Chỉ học một PT tại một thời điểm.");
         var trainer = await User(request.TrainerId, UserRole.PT, ct);
-        if (trainer is null || actor == request.TrainerId)
+        if (trainer is null || actor == trainer.UserId)
             return Missing<PTWeeklySlot[]>();
 
-        var level = (await repo.GetPTProfileAsync(request.TrainerId, ct))?.Level;
+        var profile = await repo.GetPTProfileAsync(request.TrainerId, ct);
+        if (profile is { AcceptingNewMembers: false })
+            return Conflict<PTWeeklySlot[]>("Huấn luyện viên hiện không nhận học viên mới.");
+        var level = profile?.Level;
         var package = await repo.GetPTPackageAsync(request.PackageId, activeOnly: true, ct);
         var component = package?.Components.Single();
         if (level is null || component is null || component.ApplicableTrainerLevel != level)
@@ -189,7 +180,7 @@ public sealed partial class PersonalTrainingService
         var conflicts = await ConflictingSlots(request.TrainerId, actor, dates, now, ct);
         // GBR-12: busy dates move to the end, so a slot is blocked only when the schedule cannot be completed.
         var patterns = candidates.ToDictionary(item => item.Key, item => Schedule(request.StartDate, item.Value, conflicts, count).Dates);
-        var memberConflicts = await MemberConflicts(actor, dates, now, ct);
+        var memberConflicts = await ConflictingSlots(null, actor, dates, now, ct);
         var through = dates.Length == 0 ? request.StartDate : dates.Max(s => s.Date);
         var trainerBusy = await repo.GetOccupyingSessionsAsync(now, request.StartDate, through, request.TrainerId, null,
             cancellationToken: ct);
@@ -507,7 +498,10 @@ public sealed partial class PersonalTrainingService
             slots.Length != contract.TotalSessions || slots.Length == 0 ||
             trainer is null || slots.Any(s => Utc(s.Date, s.StartTime) <= now.UtcDateTime ||
                 !InHours(trainer.Gym, s.StartTime, s.EndTime)) ||
-            (contract.HoldExpiresAt <= now.UtcDateTime && !await OriginalTemplatesAvailable(contract.PTUserId, slots, ct)) ||
+            // A timely transfer can reach us after the hold expired and the learner booked a different package.
+            (contract.HoldExpiresAt <= now.UtcDateTime &&
+                (await repo.HasOpenPTContractAsync(contract.MemberUserId, Today, now.UtcDateTime, ct) ||
+                 !await OriginalTemplatesAvailable(contract.PTUserId, slots, ct))) ||
             await HasConflict(contract.PTUserId, contract.MemberUserId, slots, now.UtcDateTime, ct, ignorePurchase: contract.Id) ||
             (redemption?.RedemptionStatus == VoucherRedemptionStatus.Released &&
                 !await RestoreReleasedVoucher(order, redemption, now.UtcDateTime, ct)))
