@@ -17,7 +17,7 @@ public static class TransactionDisplay
         _ => "Gói dịch vụ"
     };
 
-    public static string PurchaseLabel(MembershipTransactionSummaryResponse transaction)
+    public static string PurchaseType(MembershipTransactionSummaryResponse transaction)
     {
         if (transaction.IsLocker) return "Thuê tủ đồ";
         var name = transaction.Categories switch
@@ -27,7 +27,13 @@ public static class TransactionDisplay
             TransactionCategory.Membership or TransactionCategory.None => "gói hội viên",
             _ => "gói kết hợp"
         };
-        return (transaction.IsRenewal ? "Gia hạn " : "Mua ") + name + " · " + transaction.PurchaseSummary +
+        return (transaction.IsRenewal ? "Gia hạn " : "Mua ") + name;
+    }
+
+    public static string PurchaseLabel(MembershipTransactionSummaryResponse transaction)
+    {
+        var type = PurchaseType(transaction);
+        return transaction.IsLocker ? type : type + " · " + transaction.PurchaseSummary +
             (transaction.ItemCount > 1 ? $" (+{transaction.ItemCount - 1} gói khác)" : "");
     }
 

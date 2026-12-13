@@ -59,6 +59,7 @@ public static class LockerText
         "Expired" => "Hết hạn",
         "Cancelled" => "Đã hủy",
         "RefundPending" => "Chờ lễ tân xử lý",
+        "TransferResolved" => "Đã xử lý",
         "Refunded" => "Đã hoàn tiền",
         "RefundFailed" => "Hoàn tiền thất bại",
         _ => status
@@ -66,7 +67,7 @@ public static class LockerText
 
     public static string OrderTone(string status) => status switch
     {
-        "Paid" => "Paid",
+        "Paid" or "TransferResolved" => "Paid",
         "Pending" or "AwaitingConfirmation" or "RefundPending" => "Pending",
         "Expired" or "RefundFailed" => "Expired",
         _ => "Inactive"

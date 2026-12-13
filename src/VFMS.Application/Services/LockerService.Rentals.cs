@@ -90,14 +90,10 @@ public sealed partial class LockerService
             return Invalid<LockerCheckout>("Chọn một gói thuê theo tháng.");
         var overdue = OverdueFees(rental, now);
         var charge = BuildCharge(rental, LockerPaymentPurpose.Renewal, method.Value,
-            role == UserRole.Member ? OrderChannel.Online : OrderChannel.Counter, policy.RentalPrice + overdue, now);
+            role == UserRole.Member ? OrderChannel.Online : OrderChannel.Counter, policy.RentalPrice + overdue, now,
+            request.ChooseAtCheckout);
         charge.RenewalMonths = Months(policy);
         charge.PaymentStartedAt = request.ChooseAtCheckout ? null : now;
-        if (request.ChooseAtCheckout)
-        {
-            charge.HoldExpiresAt = now.Add(HoldWindow);
-            charge.GatewayName = PendingGateway;
-        }
         charge.RentalExpiryAtQuote = RentalExpiry(rental);
         charge.OverdueFees = overdue;
         var qr = ChoosingPayment(charge) ? null : Qr(charge);

@@ -364,8 +364,13 @@ public sealed partial class YogaTests
         var repo = Seeded(out var yogaClass, out var studio);
         yogaClass.Schedules.Add(Session(10, studio, yogaClass, Today.AddDays(9), new(9, 0), new(10, 0)));
         var service = new YogaClassService(repo, Clock);
-        var request = ClassRequest() with { InstructorUserId = "pt-2", StartDate = Today, EndDate = Today.AddDays(30),
-            RegistrationDeadline = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc) };
+        var request = ClassRequest() with
+        {
+            InstructorUserId = "pt-2",
+            StartDate = Today,
+            EndDate = Today.AddDays(30),
+            RegistrationDeadline = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
 
         var result = await service.UpdateClassAsync(yogaClass.Id, request, "manager", null);
 
@@ -664,6 +669,8 @@ public sealed partial class YogaTests
         public Task<IReadOnlyList<PTSession>> GetLearningPtSessionsOnDateAsync(string userId, DateOnly date, DateTime now,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<PTSession>>(LearningPtSessions.Where(s => s.SessionDate == date).ToArray());
+        public Task<int> CountBookedMembersWithPtConflictAsync(int classId, DateOnly date, TimeOnly start, TimeOnly end,
+            DateTime now, CancellationToken cancellationToken = default) => Task.FromResult(0);
         public List<DateOnly> LockedDates { get; } = [];
         public Task LockScheduleDateAsync(DateOnly date, CancellationToken cancellationToken = default)
         {

@@ -216,6 +216,9 @@ public sealed class MembershipVoucherTests
         var result = await fixture.Service.ConfirmSepayAsync("", "", "", [], default);
 
         Assert.False(result.IsSuccess);
+        var review = Assert.Single(fixture.Repository.Reviews);
+        Assert.Equal(("AmountMismatch", 500000m), (review.Reason, review.Amount));
+        Assert.Null(review.ResolvedAt);
         Assert.Equal(OrderStatus.Pending, fixture.Order.OrderStatus);
         Assert.Equal(VoucherRedemptionStatus.Reserved, fixture.Order.VoucherRedemption!.RedemptionStatus);
     }
@@ -260,19 +263,53 @@ public sealed class MembershipVoucherTests
         Assert.Single(fixture.Order.Items.Single().MemberMemberships);
     }
 
-    [Fact]
-    public async Task TimeoutReleasesOnceAndLateCallbackCannotConsumeReleasedCapacity()
+    [Theory]
+    [InlineData("eligible", true)]
+    [InlineData("sold-out", false)]
+    [InlineData("reserved-elsewhere", false)]
+    [InlineData("new-price", false)]
+    [InlineData("expired", false)]
+    [InlineData("deleted", false)]
+    [InlineData("paid-at-deadline", false)]
+    public async Task TimeoutReleasesOnceAndOnlyTimelyEligiblePaymentsCanReclaimTheDiscount(string scenario, bool eligible)
     {
         var fixture = new Fixture();
         await fixture.Apply();
         fixture.Clock.Value = Now.AddMinutes(15);
         await fixture.Service.ExpireOrdersAsync(default);
         await fixture.Service.ExpireOrdersAsync(default);
-        fixture.Gateway.Transfer = new(fixture.Order.OrderNumber, "late-payment", 400000, Now.AddMinutes(1));
+        Assert.Equal(VoucherRedemptionStatus.Released, fixture.Order.VoucherRedemption!.RedemptionStatus);
+        Assert.Equal(2, fixture.Repository.SaveCount);
+        switch (scenario)
+        {
+            case "sold-out": fixture.Repository.Confirmed = 10; break;
+            case "reserved-elsewhere": fixture.Repository.Reserved = 10; break;
+            case "new-price": fixture.Voucher.DiscountValue = 10; break;
+            case "expired": fixture.Voucher.EndAt = fixture.Clock.Value.UtcDateTime; break;
+            case "deleted": fixture.Voucher.IsDeleted = true; break;
+        }
+        var paidAt = Now.AddMinutes(scenario == "paid-at-deadline" ? 15 : 1);
+        fixture.Gateway.Transfer = new(fixture.Order.OrderNumber, "late-payment", 400000, paidAt);
 
         var callback = await fixture.Service.ConfirmSepayAsync("", "", "", [], default);
+        var duplicate = await fixture.Service.ConfirmSepayAsync("", "", "", [], default);
 
-        Assert.False(callback.IsSuccess);
+        Assert.Equal(eligible, callback.IsSuccess);
+        Assert.Equal(eligible, duplicate.IsSuccess);
+        Assert.Equal(3, fixture.Repository.SaveCount);
+        if (eligible)
+        {
+            Assert.Equal(OrderStatus.Paid, fixture.Order.OrderStatus);
+            Assert.Equal(VoucherRedemptionStatus.Confirmed, fixture.Order.VoucherRedemption.RedemptionStatus);
+            Assert.Equal(paidAt.UtcDateTime, fixture.Order.PaymentTransaction!.PaidAt);
+            Assert.NotNull(fixture.Order.PaymentTransaction.Invoice);
+            Assert.Single(fixture.Order.Items.Single().MemberMemberships);
+            Assert.Empty(fixture.Repository.Reviews);
+            return;
+        }
+        Assert.Equal(scenario == "paid-at-deadline" ? "LateTransfer" : "VoucherUnavailable",
+            Assert.Single(fixture.Repository.Reviews).Reason);
+        Assert.Null(fixture.Order.PaymentTransaction!.Invoice);
         Assert.Equal(OrderStatus.Expired, fixture.Order.OrderStatus);
         Assert.Equal(PaymentStatus.Cancelled, fixture.Order.PaymentTransaction!.PaymentStatus);
         Assert.Equal(VoucherRedemptionStatus.Released, fixture.Order.VoucherRedemption!.RedemptionStatus);
@@ -391,26 +428,40 @@ public sealed class MembershipVoucherTests
             };
         }
 
-        public async Task<T> ExecuteInSerializableTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct)
+        public async Task<T> ExecuteInSerializableTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct, bool retryDeadlocks = false)
         { Transactions++; return await work(); }
         public Task<List<ApplicationUser>> LoadCheckoutUsersAsync(string purchaserId, string[] emails, CancellationToken ct) =>
             Task.FromResult(new[] { Buyer, Staff }.Where(user => user.UserId == purchaserId).ToList());
         public Task<Voucher?> FindVoucherForUpdateAsync(string normalizedCode, CancellationToken ct) =>
             Task.FromResult(Vouchers.SingleOrDefault(voucher => voucher.Code.Equals(normalizedCode, StringComparison.OrdinalIgnoreCase)));
-        public Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct) => Task.FromResult(new VoucherCapacity(Confirmed, Reserved));
+        public Task<Voucher?> LockVoucherAsync(int id, CancellationToken ct) =>
+            Task.FromResult(Vouchers.SingleOrDefault(v => v.Id == id && !v.IsDeleted));
+        public Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct, int? requiredGrantId = null) => Task.FromResult(new VoucherCapacity(Confirmed, Reserved));
         public Task<Order?> FindOrderAsync(string orderNumber, string? purchaserId, bool forUpdate, CancellationToken ct, bool membershipOnly = false) =>
             Task.FromResult(orderNumber == Order.OrderNumber && (purchaserId is null || purchaserId == Order.PurchaserUserId) ? Order : null);
-        public Task<PagedResponse<StaffPackageOrderResponse>> ListStaffOrdersAsync(int gymId, StaffPackageOrderFilter filter,
+        public Task<StaffPackageOrderPage> ListStaffOrdersAsync(int gymId, StaffPackageOrderFilter filter,
             DateTime nowUtc, CancellationToken ct) => throw new NotSupportedException();
         public Task SaveChangesAsync(CancellationToken ct) { SaveCount++; return Task.CompletedTask; }
         public Task<List<ApplicationUser>> LockUsersAsync(string[] userIds, CancellationToken ct) => Task.FromResult(new List<ApplicationUser> { Buyer });
         public Task<ApplicationRole?> GetMemberRoleAsync(CancellationToken ct) => Task.FromResult<ApplicationRole?>(new() { Id = 2, RoleName = "Member" });
         public Task<List<MemberMembership>> LoadCurrentMembershipsAsync(string[] userIds, DateOnly today, CancellationToken ct) => Task.FromResult(new List<MemberMembership>());
-        public Task<string?> FindRenewalPurchaserAsync(string orderNumber, CancellationToken ct) => Task.FromResult<string?>(null);
+        public Task<OrderSettlementKeys?> FindSettlementKeysAsync(string orderNumber, CancellationToken ct) =>
+            Task.FromResult<OrderSettlementKeys?>(new(null, Order.VoucherRedemption?.VoucherId));
         public Task<bool> SepayReferenceUsedAsync(string reference, CancellationToken ct) => Task.FromResult(false);
-        public Task<List<Order>> LoadExpiredOrdersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct) =>
-            Task.FromResult(Order.OrderStatus == OrderStatus.Pending && Order.PaymentTransaction!.PaymentStatus == PaymentStatus.Pending &&
-                Order.CreatedAt <= (Order.Channel == OrderChannel.Online ? onlineCutoff : cashCutoff) ? new List<Order> { Order } : []);
+        public List<TransferReview> Reviews { get; } = [];
+        public void Add(TransferReview review) => Reviews.Add(review);
+        public Task<TransferReview?> FindTransferReviewAsync(string reference, CancellationToken ct) =>
+            Task.FromResult(Reviews.SingleOrDefault(r => !r.IsDeleted && r.GatewayReference == reference));
+        public Task<TransferReview?> LockTransferReviewAsync(int gymId, string number, int id, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task CloseTransferFlagAsync(TransferReview review, CancellationToken ct) => throw new NotSupportedException();
+        private bool Due(DateTime onlineCutoff, DateTime cashCutoff) =>
+            Order.OrderStatus == OrderStatus.Pending && Order.PaymentTransaction!.PaymentStatus == PaymentStatus.Pending &&
+            Order.CreatedAt <= (Order.Channel == OrderChannel.Online ? onlineCutoff : cashCutoff);
+        public Task<List<string>> ListExpiredOrderNumbersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct) =>
+            Task.FromResult<List<string>>(Due(onlineCutoff, cashCutoff) ? [Order.OrderNumber] : []);
+        public Task<Order?> FindExpiredOrderForUpdateAsync(string number, DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct) =>
+            Task.FromResult(number == Order.OrderNumber && Due(onlineCutoff, cashCutoff) ? Order : null);
         public void Add(AuditLog audit) => Audits.Add(audit);
         public List<Notification> Notices { get; } = [];
         public void Add(Notification notification) => Notices.Add(notification);

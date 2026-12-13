@@ -47,7 +47,7 @@
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#6F6966]" aria-label="Chú thích">
             <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm border border-[#D8D1CD] bg-white"></span>Còn chỗ</span>
             <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm border border-amber-200 bg-amber-50"></span>Hết chỗ (đăng ký hàng chờ)</span>
-            @if (_isMember)
+            @if (_isMember || _instructorOnly)
             {
                 <span class="flex items-center gap-1.5"><span class="h-3 w-3 rounded-sm border border-[#B83A3A] bg-[#F3E4E2]"></span>Lớp bạn đã đặt hoặc đang chờ: không đặt lại được</span>
             }
@@ -241,7 +241,7 @@
     // The member's own classes, by class id. A booking is per class (GBR-79), so every session of a booked class is taken.
     private Dictionary<int, MyYogaBookingResponse> _booked = [];
     private Dictionary<int, MyYogaWaitlistResponse> _waiting = [];
-    private bool _isMember;
+    private bool _isMember, _instructorOnly;
     private YogaMyPlanResponse? _plan;   // null when signed out
 
     private static PendingYogaClass Pending(YogaSessionResponse s) => new(s.YogaClassId, s.ClassName, s.DifficultyLevel, s.ScheduledDate);
@@ -273,11 +273,15 @@
             }
             <p class="text-[11px] leading-snug text-[#6F6966]">@s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm") · @VFMS.Client.Components.Memberships.YogaClassCard.LevelName(s.DifficultyLevel)<br />@s.StudioName (tầng @s.FloorNumber) · @s.InstructorName</p>
             <StatusBadge Status="@status" Label="@label" />
-            @if (!mine && action == YogaCardAction.BuyAndBook)
+            @if (mine)
+            {
+                <a href="/yoga/my-bookings" class="block text-[11px] font-semibold text-[#B83A3A] underline underline-offset-2">Xem trong lịch của tôi</a>
+            }
+            else if (!_instructorOnly && action == YogaCardAction.BuyAndBook)
             {
                 <a href="@Pending(s).PlansHref" class="flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[#B83A3A] px-2 py-1.5 text-center text-xs font-semibold text-white transition hover:bg-[#9F3030]">Mua gói và đăng ký</a>
             }
-            else if (!mine && action == YogaCardAction.Upgrade)
+            else if (!_instructorOnly && action == YogaCardAction.Upgrade)
             {
                 @* Not greyed out: the member can act by buying a higher-level plan. Icon + text, not colour alone. *@
                 <p id="@noteId" class="flex items-start gap-1.5 text-[11px] font-medium leading-snug text-[#B45309]">
@@ -286,24 +290,20 @@
                 </p>
                 <a href="@Pending(s).PlansHref" aria-describedby="@noteId" class="flex min-h-[44px] w-full items-center justify-center rounded-lg border border-[#B83A3A] bg-[#F8F5F2] px-2 py-1.5 text-xs font-semibold text-[#B83A3A] transition hover:bg-[#F3E4E2]">Mua gói</a>
             }
-            else if (!mine && _plan?.BusyClassIds?.Contains(s.YogaClassId) == true)
+            else if (_isMember && _plan?.BusyClasses is { } busy && busy.TryGetValue(s.YogaClassId, out var clashDate))
             {
                 @* Same rule as the PT booking grid: a class that overlaps the user's own PT sessions cannot be picked. *@
-                <p class="text-[11px] font-medium leading-snug text-[#6F6966]" role="status">Bận · trùng lịch PT của bạn</p>
+                <div class="flex items-start gap-1.5 rounded-lg border border-[#F0D9A8] bg-[#FFF7E6] p-2 text-[11px] leading-snug text-[#8A5A00]" role="status">
+                    <svg class="mt-px h-3.5 w-3.5 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4" /><path d="M12 16h.01" /></svg>
+                    <span><b>Không đặt được lớp này.</b> Buổi ngày @clashDate.ToString("dd/MM") của lớp trùng lịch PT của bạn.</span>
+                </div>
                 <button type="button" disabled class="block w-full cursor-not-allowed rounded-lg border border-[#D8D1CD] bg-[#ECE8E4] px-2 py-1.5 text-xs font-semibold text-[#8A8280]">Không thể đặt</button>
             }
-            else if (_isMember)
+            else if (_isMember && canBook)
             {
-                @if (canBook)
-                {
-                    <button type="button" class="@($"block w-full rounded-lg px-2 py-1.5 text-xs font-semibold transition {(s.FreeSeats > 0 || mine ? "bg-[#B83A3A] text-white hover:bg-[#9F3030]" : "border border-[#C9C0BB] bg-[#F8F5F2] text-[#242424] hover:bg-[#ECE8E4]")}")" @onclick="() => OpenBooking(s)">
-                        @(mine || s.FreeSeats > 0 ? "Đặt chỗ" : "Đăng ký hàng chờ")
-                    </button>
-                }
-                else
-                {
-                    <a href="/yoga/my-bookings" class="block text-[11px] font-semibold text-[#B83A3A] underline underline-offset-2">Xem trong lịch của tôi</a>
-                }
+                <button type="button" class="@($"block w-full rounded-lg px-2 py-1.5 text-xs font-semibold transition {(s.FreeSeats > 0 ? "bg-[#B83A3A] text-white hover:bg-[#9F3030]" : "border border-[#C9C0BB] bg-[#F8F5F2] text-[#242424] hover:bg-[#ECE8E4]")}")" @onclick="() => OpenBooking(s)">
+                    @(s.FreeSeats > 0 ? "Đặt chỗ" : "Đăng ký hàng chờ")
+                </button>
             }
         </article>;
     }
@@ -314,7 +314,9 @@
 
     private async Task LoadMine()
     {
-        if (!_isMember) return;
+        _booked.Clear();
+        _waiting.Clear();
+        if (!_isMember && !_instructorOnly) return;
         try
         {
             var mine = await Api.GetAsync<MyYogaBookingsResponse>("api/yoga/bookings/mine");
@@ -356,6 +358,7 @@
         _authSeen = AuthState;
         var user = AuthState is null ? null : (await AuthState).User;
         _isMember = user?.IsInRole("Member") == true || user?.IsInRole("PT") == true;
+        _instructorOnly = !_isMember && user?.IsInRole("YogaInstructor") == true;
         _plan = null;
         if (user?.Identity?.IsAuthenticated == true)
         {

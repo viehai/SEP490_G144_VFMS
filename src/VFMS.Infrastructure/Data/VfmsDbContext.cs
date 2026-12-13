@@ -34,6 +34,7 @@ public class VfmsDbContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<PaymentTransaction> PaymentTransactions { get; set; }
+    public DbSet<TransferReview> TransferReviews { get; set; }
     public DbSet<Invoice> Invoices { get; set; }
     public DbSet<MemberMembership> MemberMemberships { get; set; }
     public DbSet<Voucher> Vouchers { get; set; }
@@ -344,6 +345,18 @@ public class VfmsDbContext : DbContext
                 .WithOne(o => o.PaymentTransaction)
                 .HasForeignKey<PaymentTransaction>(e => e.OrderId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TransferReview>(entity =>
+        {
+            entity.Property(r => r.GatewayReference).HasMaxLength(100);
+            entity.HasIndex(r => r.GatewayReference).IsUnique();
+            entity.HasIndex(r => new { r.OrderId, r.ResolvedAt });
+            entity.Property(r => r.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(r => r.Reason).HasMaxLength(60);
+            entity.Property(r => r.ResolutionNote).HasMaxLength(1000);
+            entity.HasOne(r => r.Order).WithMany().HasForeignKey(r => r.OrderId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(r => r.ResolvedBy).WithMany().HasForeignKey(r => r.ResolvedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // ── Invoice ───────────────────────────────────────────────

@@ -68,7 +68,9 @@ public sealed partial class MembershipPurchaseApiTests
 
         using var optionsResponse = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freeze-slot-options", new
         {
-            From = freeze.ResumeDate, FreezeId = freeze.Id, OriginalSessionId = selected.OriginalSessionId
+            From = freeze.ResumeDate,
+            FreezeId = freeze.Id,
+            OriginalSessionId = selected.OriginalSessionId
         });
         Assert.True(optionsResponse.IsSuccessStatusCode, await optionsResponse.Content.ReadAsStringAsync());
         var options = (await optionsResponse.Content.ReadFromJsonAsync<PTRescheduleSlot[]>())!;
@@ -139,8 +141,13 @@ public sealed partial class MembershipPurchaseApiTests
             var gym = await db.Gyms.SingleAsync(g => g.GymName == "VFMS");
             var role = await db.ApplicationRoles.SingleAsync(r => r.RoleName == "PT");
             db.ApplicationUsers.Add(User("pt2", gym, role));
-            db.TrainerProfiles.Add(new TrainerProfile { PTUserId = "pt2", Level = TrainerLevel.Senior,
-                AcceptingNewMembers = true, TrainerRoleId = _ptTrainerRole });
+            db.TrainerProfiles.Add(new TrainerProfile
+            {
+                PTUserId = "pt2",
+                Level = TrainerLevel.Senior,
+                AcceptingNewMembers = true,
+                TrainerRoleId = _ptTrainerRole
+            });
             await db.SaveChangesAsync();
         }
         using var trainer = Client("pt2", "PT");

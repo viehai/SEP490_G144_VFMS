@@ -42,6 +42,22 @@ public sealed class AnnouncementForm
         CanSchedule = row.Status == "Scheduled"
     };
 
+    /// <summary>MSG-02 / MSG-06: the message to show under each field, keyed by field name. Empty when the form can be sent.</summary>
+    public Dictionary<string, string> Validate()
+    {
+        var errors = new Dictionary<string, string>();
+        Check(errors, nameof(Title), "Tiêu đề", Title, 256);
+        Check(errors, nameof(Content), "Nội dung", Content, 8000);
+        if (ImageUrl is { Length: > 512 }) errors[nameof(ImageUrl)] = "Vượt quá độ dài tối đa 512 ký tự.";
+        return errors;
+    }
+
+    private static void Check(Dictionary<string, string> errors, string key, string label, string? value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value)) errors[key] = $"Vui lòng nhập {label.ToLowerInvariant()}.";
+        else if (value.Length > max) errors[key] = $"Vượt quá độ dài tối đa {max} ký tự.";
+    }
+
     public AnnouncementRequest ToRequest() => new(
         Title, Content, Category, Audience,
         DateTime.SpecifyKind(ExpiryDate.Date.AddHours(23).AddMinutes(59) - GymOffset, DateTimeKind.Utc), ImageUrl,

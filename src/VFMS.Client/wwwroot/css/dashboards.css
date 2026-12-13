@@ -42,6 +42,7 @@
 .dash-notice.is-read strong, .dash-notice.is-read span, .dash-notice.is-read small { color: #9a9294; font-weight: 400; }
 .dash-notice.is-read { background: #fafafa; }
 .dash-notice-row { display: grid; gap: 2px; width: 100%; text-align: left; padding: 12px 16px 12px 28px; border: 0; border-bottom: 1px solid #eee8e7; background: #fff; position: relative; cursor: pointer; font: inherit; }
+.dash-panel > button.dash-notice-row { padding-inline-start: 28px; }
 .dash-notice-row:hover:not(:disabled) { background: #f8f3f2; }
 .dash-notice-row.is-unread::before { left: 12px; top: 18px; }
 .dash-inbox .dash-viewall { position: sticky; bottom: 0; text-align: center; margin: 0; width: 100%; border-radius: 0 0 11px 11px; background: #a92830; color: #fff; font-weight: 600; text-decoration: none; }

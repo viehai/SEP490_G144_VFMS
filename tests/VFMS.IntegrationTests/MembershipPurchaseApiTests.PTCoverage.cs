@@ -143,8 +143,11 @@ public sealed partial class MembershipPurchaseApiTests
     {
         var body = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            id, transactionDate = at.ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-            accountNumber = BankAccount, content = $"BANK {order.VietQr!.TransferContent} PAYMENT", transferType = "in",
+            id,
+            transactionDate = at.ToOffset(TimeSpan.FromHours(7)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            accountNumber = BankAccount,
+            content = $"BANK {order.VietQr!.TransferContent} PAYMENT",
+            transferType = "in",
             transferAmount = order.AmountDue
         });
         var timestamp = _clock.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);

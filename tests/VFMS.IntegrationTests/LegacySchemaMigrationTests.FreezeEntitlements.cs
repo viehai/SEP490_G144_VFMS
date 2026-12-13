@@ -78,6 +78,23 @@ public sealed partial class LegacySchemaMigrationTests
     }
 
     [SqlServerMigrationFact]
+    public async Task UnparseableLegacyTermsDoNotGrantAnUnverifiedFreezeAllowance()
+    {
+        await using var database = await DisposableMigrationDatabase.CreateAsync();
+        await SeedLegacyDatabaseAsync(database);
+        await using var context = database.Context();
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync(BeforeFreezeEntitlements);
+        await SeedFreezeEntitlementLegacyPolicyAsync(database);
+        await database.ExecuteAsync("UPDATE dbo.OrderItems SET ComponentTermsSnapshot = N'Legacy purchased terms'");
+
+        await migrator.MigrateAsync(FreezeEntitlements);
+
+        Assert.Null(await context.MemberMemberships.Select(m => m.GrantedFreezeAllowanceDays).SingleAsync());
+        Assert.Equal("Legacy purchased terms", await database.ScalarAsync<string>("SELECT ComponentTermsSnapshot FROM dbo.OrderItems"));
+    }
+
+    [SqlServerMigrationFact]
     public async Task CompositePlanWithConflictingLegacyRightsStopsTheUpgradeBeforeChangingData()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();

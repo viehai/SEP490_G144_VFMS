@@ -47,7 +47,7 @@
                 <TransactionStatusBadge Status="@transaction.OrderStatus" />
             </div>
             <dl class="grid min-w-0 gap-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                <div class="min-w-0"><dt class="text-xs text-vfms-text-secondary">Loại giao dịch</dt><dd class="m-0 mt-1 font-semibold text-vfms-text">@(transaction.IsLocker ? "Thuê tủ đồ" : (transaction.IsRenewal ? "Gia hạn gói hội viên" : "Mua gói hội viên"))</dd></div>
+                <div class="min-w-0"><dt class="text-xs text-vfms-text-secondary">Loại giao dịch</dt><dd class="m-0 mt-1 font-semibold text-vfms-text">@TransactionDisplay.PurchaseType(transaction)</dd></div>
                 <div class="min-w-0"><dt class="text-xs text-vfms-text-secondary">Ngày tạo (UTC+7)</dt><dd class="m-0 mt-1 text-vfms-text"><time datetime="@transaction.CreatedAt.ToString("O")">@TransactionDisplay.Date(transaction.CreatedAt)</time></dd></div>
                 <div class="min-w-0"><dt class="text-xs text-vfms-text-secondary">Phương thức</dt><dd class="m-0 mt-1 break-words text-vfms-text">@TransactionDisplay.Method(transaction.PaymentMethod)</dd></div>
                 <div class="min-w-0"><dt class="mb-1 text-xs text-vfms-text-secondary">Trạng thái thanh toán</dt><dd class="m-0"><TransactionStatusBadge Status="@transaction.PaymentStatus" /></dd></div>
@@ -65,6 +65,35 @@
                 <p class="rounded-lg bg-vfms-muted p-3 text-sm text-vfms-text-secondary">Đơn hàng hoàn tất không thu tiền; không phát sinh chuyển khoản hay thanh toán tiền mặt.</p>
             }
         </section>
+
+        @if (detail.Transfers is { Count: > 0 } transfers)
+        {
+            <section class="min-w-0 space-y-4 rounded-xl border border-vfms-border bg-vfms-surface p-[20px] sm:p-6" aria-labelledby="transfer-title">
+                <h2 id="transfer-title" class="font-heading text-xl font-bold text-vfms-text">Lịch sử xác minh giao dịch</h2>
+                <ul class="m-0 list-none divide-y divide-vfms-border p-0">
+                    @foreach (var transfer in transfers)
+                    {
+                        <li class="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                            <div><strong>@TransactionDisplay.Money(transfer.Amount)</strong>
+                                <p class="text-xs text-vfms-text-secondary">Nhận lúc @TransactionDisplay.Date(transfer.ReceivedAt)</p>
+                            </div>
+                            @if (transfer.ResolvedAt is { } resolved)
+                            {
+                                <span class="font-semibold text-emerald-800">Đã xử lý · @TransactionDisplay.Date(resolved)</span>
+                            }
+                            else
+                            {
+                                <span class="font-semibold text-amber-800">Chờ lễ tân xử lý</span>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (transfers.Any(t => t.ResolvedAt is null))
+                {
+                    <p class="text-sm">Vui lòng cung cấp mã đơn @transaction.OrderNumber cho lễ tân để được hỗ trợ.</p>
+                }
+            </section>
+        }
 
         <section class="min-w-0 space-y-4 rounded-xl border border-vfms-border bg-vfms-surface p-[20px] sm:p-6" aria-labelledby="items-title">
             <h2 id="items-title" class="font-heading text-xl font-bold text-vfms-text">@(transaction.IsLocker ? "Dịch vụ đã mua" : "Gói đã mua")</h2>

@@ -22,8 +22,13 @@ public sealed partial class YogaPersistenceTests
         for (var i = 0; i < ids.Length; i++)
             db.AddRange(new ApplicationUser
             {
-                UserId = ids[i], Gym = gym, Email = ids[i] + "@example.com", FullName = ids[i], PasswordHash = "x",
-                PhoneNumber = $"09020000{i:D2}", AccountStatus = AccountStatus.Active
+                UserId = ids[i],
+                Gym = gym,
+                Email = ids[i] + "@example.com",
+                FullName = ids[i],
+                PasswordHash = "x",
+                PhoneNumber = $"09020000{i:D2}",
+                AccountStatus = AccountStatus.Active
             }, TestSeed.Membership(ids[i], ComponentType.YOGA));
         await db.SaveChangesAsync();
     }

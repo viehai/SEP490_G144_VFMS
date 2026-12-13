@@ -236,9 +236,13 @@ public sealed partial class MembershipPurchaseApiTests
         var membership = await db.MemberMemberships.SingleAsync();
         db.PTPurchases.Add(new PTPurchase
         {
-            MemberUserId = "gift", PTUserId = "buyer", MemberMembershipId = membership.Id,
+            MemberUserId = "gift",
+            PTUserId = "buyer",
+            MemberMembershipId = membership.Id,
             Order = TestSeed.PaidPTOrder("gift", 1),
-            StartDate = slot.Date, EndDate = slot.Date, Status = PTPurchaseStatus.Active,
+            StartDate = slot.Date,
+            EndDate = slot.Date,
+            Status = PTPurchaseStatus.Active,
             Sessions = [new PTSession { PTUserId = "buyer", SessionDate = slot.Date,
                 StartTime = slot.StartTime, EndTime = slot.EndTime }]
         });

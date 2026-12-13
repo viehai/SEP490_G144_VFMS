@@ -370,11 +370,7 @@
 
     private string? AccountMatchError(TrainerApplicationResponse app) => app.AccountMatch?.Status switch
     {
-        "Matched" when app.AccountMatch.HasUnfinishedPTContract =>
-            "Ứng viên còn hợp đồng PT với tư cách hội viên. Chỉ tuyển được sau khi hợp đồng đó kết thúc.",
         "Matched" or "None" => null,
-        "Ambiguous" when ChosenCandidate(app) is { HasUnfinishedPTContract: true } =>
-            "Ứng viên còn hợp đồng PT với tư cách hội viên. Chỉ tuyển được sau khi hợp đồng đó kết thúc.",
         "Ambiguous" when _chosenAccount is not null => null,
         "Ambiguous" => "Xác minh danh tính rồi chọn tài khoản khớp đủ điều kiện ở danh sách trên.",
         "Ineligible" => "Tài khoản khớp không phải tài khoản khách hàng/hội viên đang hoạt động nên không thể liên kết.",
@@ -387,7 +383,6 @@
     private static string ErrorText(AuthApiException ex) => ex.ErrorCode switch
     {
         "TRAINER_VALIDATION" => "Thông tin quyết định chưa hợp lệ. Kiểm tra ghi chú, cấp huấn luyện viên và xác nhận danh tính.",
-        "TRAINER_MEMBER_PT_CONTRACT" => "Ứng viên còn hợp đồng PT với tư cách hội viên. Chỉ tuyển được sau khi hợp đồng đó kết thúc.",
         "TRAINER_IDENTITY_CONFLICT" => "Tài khoản khớp với hồ sơ đã thay đổi hoặc không đủ điều kiện. Mở lại hồ sơ, xác minh và chọn lại tài khoản.",
         "TRAINER_INVALID_STATE" => "Hồ sơ không còn ở trạng thái cho phép thao tác này (hoặc tài khoản đã kích hoạt). Mở lại hồ sơ để tải trạng thái mới nhất.",
         "TRAINER_INTERVIEW_REQUIRED" => "Cần ghi nhận phỏng vấn trước khi tuyển.",

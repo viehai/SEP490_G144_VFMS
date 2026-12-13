@@ -84,6 +84,7 @@ public sealed partial class LegacySchemaMigrationTests
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();
         var original = await SeedLegacyDatabaseAsync(database);
+        var purchasedTerms = await database.ScalarAsync<string>("SELECT ComponentTermsSnapshot FROM dbo.OrderItems");
         await using var context = database.Context();
         Assert.Contains(LegacyHistory, await context.Database.GetAppliedMigrationsAsync());
         Assert.DoesNotContain(Lifecycle, await context.Database.GetAppliedMigrationsAsync());
@@ -114,7 +115,9 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.Equal(500000m, payment.AmountDue);
         Assert.Equal(500000m, payment.AmountReceived);
         Assert.Equal(PaymentStatus.Paid, payment.PaymentStatus);
-        Assert.Equal("Legacy order snapshot", (await context.OrderItems.AsNoTracking().SingleAsync()).PackageNameSnapshot);
+        var item = await context.OrderItems.AsNoTracking().SingleAsync();
+        Assert.Equal("Legacy order snapshot", item.PackageNameSnapshot);
+        Assert.Equal(purchasedTerms, item.ComponentTermsSnapshot);
         Assert.Equal("Existing audit must remain", (await context.AuditLogs.AsNoTracking().SingleAsync()).NewValue);
         Assert.Equal(InvoiceStatus.Issued, (await context.Invoices.AsNoTracking().SingleAsync()).InvoiceStatus);
 

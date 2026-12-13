@@ -54,9 +54,29 @@ public static class CheckoutRefunds
         payment.RefundAmount = payment.AmountReceived;
         payment.RefundReason = reason;
         payment.RefundStatus = "Pending";
+        var order = payment.SourcePaymentTransaction?.Order ?? payment.Order;
+        if (payment.GatewayName == "SePay" && payment.GatewayTransactionReference is { } reference &&
+            payment.PaidAt is { } received && payment.AmountReceived > 0)
+        {
+            db.TransferReviews.Add(new TransferReview
+            {
+                OrderId = order.Id, GatewayReference = reference, Amount = payment.AmountReceived, ReceivedAt = received,
+                Reason = reason == "KeyNotCollected" ? reason :
+                    payment.SourcePaymentTransaction is not null ? "ExtraTransfer" :
+                    payment.AmountReceived != payment.AmountDue ? "AmountMismatch" :
+                    received >= (payment.PaymentExpiresAt ?? order.CreatedAt.AddMinutes(PackageOrderTiming.OnlinePaymentMinutes))
+                        ? "LateTransfer" : reason
+            });
+        }
         if (!notify)
             return;
-        var order = payment.SourcePaymentTransaction?.Order ?? payment.Order;
+        if (payment.SourcePaymentTransaction is not null)
+        {
+            Notify(db, order, "Khoản chuyển thêm cần xác minh",
+                $"Đã nhận thêm {payment.RefundAmount:N0} VND cho đơn {order.OrderNumber}. " +
+                "Trạng thái đơn không thay đổi. Vui lòng liên hệ lễ tân để xử lý khoản chuyển thêm.", now);
+            return;
+        }
         if (reason == "KeyNotCollected")
         {
             // Outside the spec: say that the rental was cancelled, not only that a payment is unapplied.

@@ -94,9 +94,13 @@ public sealed class TrainerSetupEligibilityTests
         var customerRole = await fixture.Db.ApplicationRoles.SingleAsync(x => x.RoleName == "Customer");
         var customer = new ApplicationUser
         {
-            UserId = "linked-customer", FullName = "Existing customer", Email = request.Email,
-            PhoneNumber = request.PhoneNumber, AccountStatus = AccountStatus.Active,
-            GymId = await fixture.Db.Gyms.Select(x => x.Id).SingleAsync(), PasswordHash = "existing-password-hash"
+            UserId = "linked-customer",
+            FullName = "Existing customer",
+            Email = request.Email,
+            PhoneNumber = request.PhoneNumber,
+            AccountStatus = AccountStatus.Active,
+            GymId = await fixture.Db.Gyms.Select(x => x.Id).SingleAsync(),
+            PasswordHash = "existing-password-hash"
         };
         fixture.Db.Add(customer);
         await fixture.Db.SaveChangesAsync();
@@ -141,7 +145,8 @@ public sealed class TrainerSetupEligibilityTests
         public TrainerService Service { get; private set; } = null!;
         public static SubmitTrainerApplicationRequest Request => TrainerTestDatabase.Request with
         {
-            Certificates = [], CertificateLinks = [new("https://certificates.example.test/verified")]
+            Certificates = [],
+            CertificateLinks = [new("https://certificates.example.test/verified")]
         };
 
         public async Task Initialize()

@@ -15,20 +15,26 @@ public class TrainerSharedIdentityTests
         var db = fixture.Db;
         var user = new ApplicationUser
         {
-            UserId = "existing-applicant", GymId = await db.Gyms.Select(g => g.Id).SingleAsync(),
-            FullName = "Existing customer", Email = TrainerTestDatabase.Request.Email,
+            UserId = "existing-applicant",
+            GymId = await db.Gyms.Select(g => g.Id).SingleAsync(),
+            FullName = "Existing customer",
+            Email = TrainerTestDatabase.Request.Email,
             PhoneNumber = TrainerTestDatabase.Request.PhoneNumber,
             AccountStatus = AccountStatus.Active,
             PhysicalProfile = new PhysicalProfile
             {
-                MemberUserId = "existing-applicant", Gender = "Other", WeightKg = 65,
-                HealthConditions = "Existing survey", AiConsentGrantedAt = new DateTime(2026, 1, 1)
+                MemberUserId = "existing-applicant",
+                Gender = "Other",
+                WeightKg = 65,
+                HealthConditions = "Existing survey",
+                AiConsentGrantedAt = new DateTime(2026, 1, 1)
             }
         };
         db.Add(user);
         db.Add(new ApplicationUserRole
         {
-            UserId = user.UserId, Role = new ApplicationRole { RoleName = "Customer" }
+            UserId = user.UserId,
+            Role = new ApplicationRole { RoleName = "Customer" }
         });
         await db.SaveChangesAsync();
         TrainerTestDatabase.Success(await fixture.Service.Submit(TrainerTestDatabase.Request, null, default));

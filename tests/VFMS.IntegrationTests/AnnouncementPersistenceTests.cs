@@ -21,9 +21,15 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
         var service = Service(db);
         var now = _clock.GetUtcNow().UtcDateTime;
         var request = System.Text.Json.JsonSerializer.Deserialize<AnnouncementRequest>(
-            System.Text.Json.JsonSerializer.Serialize(new {
-                Title = "Scheduled", Content = "Later", Category = 0, TargetAudience = 0,
-                PublishAt = now.AddDays(2), ExpiresAt = now.AddDays(62), ImageUrl = (string?)null
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Title = "Scheduled",
+                Content = "Later",
+                Category = 0,
+                TargetAudience = 0,
+                PublishAt = now.AddDays(2),
+                ExpiresAt = now.AddDays(62),
+                ImageUrl = (string?)null
             }))!;
         var created = await service.CreateAsync(request, "manager", null);
         Assert.True(created.IsSuccess, created.ErrorMessage);
@@ -43,9 +49,15 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
         await using var db = new SqliteTestContext(_options);
         var now = _clock.GetUtcNow().UtcDateTime;
         var request = System.Text.Json.JsonSerializer.Deserialize<AnnouncementRequest>(
-            System.Text.Json.JsonSerializer.Serialize(new {
-                Title = "Scheduled", Content = "Later", Category = 0, TargetAudience = 0,
-                PublishAt = now.AddDays(2), ExpiresAt = now.AddDays(1), ImageUrl = (string?)null
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Title = "Scheduled",
+                Content = "Later",
+                Category = 0,
+                TargetAudience = 0,
+                PublishAt = now.AddDays(2),
+                ExpiresAt = now.AddDays(1),
+                ImageUrl = (string?)null
             }))!;
         Assert.Equal("ANNOUNCEMENT_EXPIRY_INVALID", (await Service(db).CreateAsync(request, "manager", null)).ErrorCode);
         Assert.Empty(await db.GymAnnouncements.ToListAsync());
@@ -68,8 +80,13 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
         {
             var user = new ApplicationUser
             {
-                UserId = id, Gym = gym, Email = $"{id}@example.com", FullName = id, PasswordHash = "x",
-                PhoneNumber = $"090100{++phone:D4}", AccountStatus = AccountStatus.Active
+                UserId = id,
+                Gym = gym,
+                Email = $"{id}@example.com",
+                FullName = id,
+                PasswordHash = "x",
+                PhoneNumber = $"090100{++phone:D4}",
+                AccountStatus = AccountStatus.Active
             };
             var roleRow = new ApplicationRole { RoleName = role };
             db.AddRange(user, roleRow);
@@ -132,7 +149,7 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
         var tooLong = await service.CreateAsync(Request(days: 61), "manager", null);
         Assert.Equal("ANNOUNCEMENT_EXPIRY_INVALID", tooLong.ErrorCode);
         Assert.True((await service.CreateAsync(Request(days: 60), "manager", null)).IsSuccess);
-        Assert.Equal("ANNOUNCEMENT_VALIDATION_FAILED", (await service.CreateAsync(Request("") , "manager", null)).ErrorCode);
+        Assert.Equal("ANNOUNCEMENT_VALIDATION_FAILED", (await service.CreateAsync(Request(""), "manager", null)).ErrorCode);
     }
 
     [Fact]

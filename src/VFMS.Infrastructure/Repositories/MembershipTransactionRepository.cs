@@ -55,7 +55,10 @@ public sealed class MembershipTransactionRepository(VfmsDbContext context) : IMe
                     row.Order.VoucherRedemption.DiscountAmount, row.Order.VoucherRedemption.RedemptionStatus),
                 row.Order.PaymentTransaction.Invoice == null ? null : new OwnedMembershipTransactionInvoice(
                     row.Order.PaymentTransaction.Invoice.InvoiceNumber, row.Order.PaymentTransaction.Invoice.IssuedAt,
-                    row.Order.PaymentTransaction.Invoice.InvoiceStatus), row.Order.Purchaser.FullName))
+                    row.Order.PaymentTransaction.Invoice.InvoiceStatus), row.Order.Purchaser.FullName,
+                context.TransferReviews.Where(r => r.OrderId == row.Order.Id)
+                    .OrderByDescending(r => r.ReceivedAt).ThenByDescending(r => r.Id)
+                    .Select(r => new OwnedTransferReview(r.Amount, r.ReceivedAt, r.ResolvedAt)).ToList()))
             .SingleOrDefaultAsync(ct);
 
     // Use immutable checkout terms for category matching; only pre-snapshot orders use catalog components.

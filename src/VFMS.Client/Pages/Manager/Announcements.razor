@@ -44,9 +44,11 @@
                     <legend class="sr-only">Nội dung thông báo</legend>
                     <label class="@Ui.Label sm:col-span-2" for="ann-title">Tiêu đề <span aria-hidden="true" class="text-vfms-primary">*</span>
                         <InputText id="ann-title" class="@Ui.Field" @bind-Value="_form.Title" maxlength="256" required />
+                        @if (_fieldErrors.TryGetValue("Title", out var titleError)) { <p role="alert" class="mt-1 text-xs font-medium text-red-700">@titleError</p> }
                     </label>
                     <label class="@Ui.Label sm:col-span-2" for="ann-content">Nội dung <span aria-hidden="true" class="text-vfms-primary">*</span>
                         <InputTextArea id="ann-content" class="@Ui.Field" rows="6" @bind-Value="_form.Content" maxlength="8000" required />
+                        @if (_fieldErrors.TryGetValue("Content", out var contentError)) { <p role="alert" class="mt-1 text-xs font-medium text-red-700">@contentError</p> }
                     </label>
                     <label class="@Ui.Label" for="ann-category">Danh mục <span aria-hidden="true" class="text-vfms-primary">*</span>
                         <InputSelect id="ann-category" class="@Ui.Field" @bind-Value="_form.Category">
@@ -84,6 +86,7 @@
                     </label>
                     <label class="@Ui.Label" for="ann-image">Liên kết ảnh (HTTPS, không bắt buộc)
                         <InputText id="ann-image" class="@Ui.Field" @bind-Value="_form.ImageUrl" maxlength="512" inputmode="url" autocomplete="off" />
+                        @if (_fieldErrors.TryGetValue("ImageUrl", out var imageError)) { <p role="alert" class="mt-1 text-xs font-medium text-red-700">@imageError</p> }
                     </label>
                     <div class="flex flex-wrap gap-3 sm:col-span-2">
                         <button type="submit" class="@Ui.PrimaryButton">@(_editingId is not null ? "Lưu thay đổi" : _form.SchedulePublication ? "Hẹn giờ đăng" : "Đăng thông báo")</button>
@@ -161,6 +164,7 @@
     private int? _editingId;
     private bool _loading, _working, _focusForm;
     private string? _error, _formError;
+    private Dictionary<string, string> _fieldErrors = [];
     private string _statusFilter = string.Empty;
     private ElementReference _formTitle;
     private bool Busy => _loading || _working;
@@ -196,6 +200,7 @@
         _form = new() { ExpiryDate = AnnouncementText.Today().AddDays(14) };
         _editingId = null;
         _formError = null;
+        _fieldErrors = [];
         _focusForm = true;
     }
 
@@ -204,14 +209,17 @@
         _form = AnnouncementForm.From(row);
         _editingId = row.Id;
         _formError = null;
+        _fieldErrors = [];
         _focusForm = true;
     }
 
-    private void CancelForm() { _form = null; _editingId = null; _formError = null; }
+    private void CancelForm() { _form = null; _editingId = null; _formError = null; _fieldErrors = []; }
 
     private async Task SaveAsync()
     {
         if (_working || _form is null) return;
+        _fieldErrors = _form.Validate();
+        if (_fieldErrors.Count > 0) return;
         _working = true;
         _formError = null;
         try

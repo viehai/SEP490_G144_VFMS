@@ -32,8 +32,15 @@ public sealed class YogaClassReviewTests
     {
         var c = new YogaClass
         {
-            Id = id, ClassName = "Hatha Morning", InstructorUserId = "yi-1", ClassStatus = status, MaxParticipants = 10, MinParticipants = 2,
-            DifficultyLevel = "Beginner", StartDate = Today.AddDays(-14), EndDate = Today.AddDays(14),
+            Id = id,
+            ClassName = "Hatha Morning",
+            InstructorUserId = "yi-1",
+            ClassStatus = status,
+            MaxParticipants = 10,
+            MinParticipants = 2,
+            DifficultyLevel = "Beginner",
+            StartDate = Today.AddDays(-14),
+            EndDate = Today.AddDays(14),
             RegistrationDeadline = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc),
             Instructor = new ApplicationUser { UserId = "yi-1", FullName = "Hương", AccountStatus = AccountStatus.Active },
             YogaClassType = new YogaClassType { TypeName = "Hatha" },
@@ -42,7 +49,12 @@ public sealed class YogaClassReviewTests
         foreach (var (date, st) in sessions)
             c.Schedules.Add(new YogaClassSchedule
             {
-                Id = n++, YogaClassId = id, ScheduledDate = date, StartTime = new TimeOnly(7, 0), EndTime = new TimeOnly(8, 0), ScheduleStatus = st,
+                Id = n++,
+                YogaClassId = id,
+                ScheduledDate = date,
+                StartTime = new TimeOnly(7, 0),
+                EndTime = new TimeOnly(8, 0),
+                ScheduleStatus = st,
                 YogaStudio = new YogaStudio { StudioName = "Lotus", FloorNumber = 3 },
             });
         return c;

@@ -235,6 +235,14 @@ public sealed partial class MembershipPurchaseApiTests
         {
             using var late = await NotifyAsync(applied, id: 19111, at: original.CreatedAt.AddMinutes(3));
             Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
+            using var staff = Client("staff", "Staff");
+            var pending = Assert.Single((await StaffOrdersAsync(staff, "?reviewStatus=Pending")).Items);
+            Assert.Equal(original.OrderNumber, pending.OrderNumber);
+            Assert.Equal("VoucherUnavailable", Assert.Single(pending.Transfers).Reason);
+            await using var scope = _app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            Assert.Equal(1, await db.VoucherRedemptions.CountAsync(r => r.RedemptionStatus == VoucherRedemptionStatus.Reserved));
+            Assert.False(await db.Invoices.AnyAsync());
         }
         else
         {

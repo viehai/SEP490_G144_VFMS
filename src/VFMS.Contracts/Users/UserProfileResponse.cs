@@ -9,5 +9,6 @@ public sealed record UserProfileResponse(
     string AccountStatus,
     IReadOnlyCollection<string> Roles,
     DateTime CreatedAt,
-    DateOnly? DateOfBirth = null
+    DateOnly? DateOfBirth = null,
+    bool TrainerGymAccessEnabled = false
 );

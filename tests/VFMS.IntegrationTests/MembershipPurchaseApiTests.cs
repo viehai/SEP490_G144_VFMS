@@ -75,6 +75,8 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         builder.Services.AddSystemAdministrationModule();
         builder.Services.AddSingleton<MapsterMapper.IMapper>(new MapsterMapper.Mapper());
         builder.Services.AddPersonalTrainingModule();
+        builder.Services.AddScoped<IYogaBookingRepository, VFMS.Infrastructure.Repositories.YogaBookingRepository>();
+        builder.Services.AddScoped<IYogaBookingService, VFMS.Application.Services.YogaBookingService>();
         builder.Services.AddCheckInModule(builder.Configuration, builder.Environment);
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddLockerModule();
@@ -151,7 +153,7 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         Assert.Equal(expected, response.StatusCode);
     }
 
-    // Cách 1: a PT trainer learns yoga only. A Yoga Instructor trains with a PT through the PT checkout, so no plan sold here is theirs.
+    // This route sells yoga and gym plans: a PT trainer learns yoga only. A Yoga Instructor trains with a PT through the PT checkout, so no plan sold here is theirs.
     [Fact]
     public async Task TrainersBuyOnlyThePlansOfTheOtherTrade()
     {

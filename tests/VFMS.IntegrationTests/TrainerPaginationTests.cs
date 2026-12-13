@@ -28,13 +28,19 @@ public sealed class TrainerPaginationTests
             ?? new ApplicationRole { RoleName = "Manager" };
         var manager = new ApplicationUser
         {
-            UserId = "paging-manager", Gym = gym, Email = "paging@example.test", PhoneNumber = "0900000099",
-            FullName = "Test manager", AccountStatus = AccountStatus.Active
+            UserId = "paging-manager",
+            Gym = gym,
+            Email = "paging@example.test",
+            PhoneNumber = "0900000099",
+            FullName = "Test manager",
+            AccountStatus = AccountStatus.Active
         };
         db.Add(new ApplicationUserRole { User = manager, Role = role });
         db.TrainerApplications.AddRange(Enumerable.Range(1, 21).Select(i => new TrainerApplication
         {
-            TrackingCode = $"PAGING-{i:00}", FullName = $"Applicant {i:00}", SubmittedAt = DateTime.UtcNow.AddMinutes(-i)
+            TrackingCode = $"PAGING-{i:00}",
+            FullName = $"Applicant {i:00}",
+            SubmittedAt = DateTime.UtcNow.AddMinutes(-i)
         }));
         await db.SaveChangesAsync();
         var mapping = new TypeAdapterConfig();

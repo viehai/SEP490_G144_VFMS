@@ -93,7 +93,11 @@ public sealed partial class MembershipPurchaseApiTests
                 { ("YogaBookingConfirmed", "booking"), ("Locker", "locker"), ("PaymentConfirmed", "billing"), ("SystemAlert", "system"), ("GymAnnouncement", "news") })
                 db.Notifications.Add(new Notification
                 {
-                    RecipientUserId = "member", NotificationType = type, Title = title, Message = "m", NotifiedAt = DateTime.UtcNow
+                    RecipientUserId = "member",
+                    NotificationType = type,
+                    Title = title,
+                    Message = "m",
+                    NotifiedAt = DateTime.UtcNow
                 });
             await db.SaveChangesAsync();
         }
@@ -181,7 +185,9 @@ public sealed partial class MembershipPurchaseApiTests
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         var own = Enumerable.Range(1, count).Select(i => new Notification
         {
-            RecipientUserId = "member", Title = $"Own {i}", Message = "Member message",
+            RecipientUserId = "member",
+            Title = $"Own {i}",
+            Message = "Member message",
             NotifiedAt = _clock.Now.UtcDateTime
         }).ToArray();
         db.Notifications.AddRange(own);

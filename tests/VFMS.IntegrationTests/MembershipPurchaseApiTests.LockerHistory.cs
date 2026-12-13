@@ -39,10 +39,15 @@ public sealed partial class MembershipPurchaseApiTests
 
             LockerRentalContract HistoryRental(string number, string owner, LockerContractStatus status) => new()
             {
-                ContractNumber = number, CustomerUserId = owner, LockerId = lockerId,
-                LockerPricingPolicyId = policyId, ContractStatus = status,
-                StartDate = Today.AddMonths(-2), EndDate = Today.AddMonths(-1),
-                HandedOverAt = _clock.Now.UtcDateTime.AddMonths(-2), CreatedAt = _clock.Now.UtcDateTime.AddMonths(-2)
+                ContractNumber = number,
+                CustomerUserId = owner,
+                LockerId = lockerId,
+                LockerPricingPolicyId = policyId,
+                ContractStatus = status,
+                StartDate = Today.AddMonths(-2),
+                EndDate = Today.AddMonths(-1),
+                HandedOverAt = _clock.Now.UtcDateTime.AddMonths(-2),
+                CreatedAt = _clock.Now.UtcDateTime.AddMonths(-2)
             };
         }
 

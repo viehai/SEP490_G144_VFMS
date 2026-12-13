@@ -15,7 +15,10 @@ public sealed record MembershipTransactionDetailResponse(
     MembershipTransactionSummaryResponse Transaction, decimal Subtotal, decimal DiscountAmount,
     DateTimeOffset? PaidAt, IReadOnlyList<MembershipTransactionItemResponse> Items,
     MembershipTransactionVoucherResponse? Voucher, MembershipTransactionInvoiceResponse? Invoice,
-    string? PurchaserName = null, bool CanExportInvoicePdf = false);
+    string? PurchaserName = null, bool CanExportInvoicePdf = false,
+    IReadOnlyList<BuyerTransferReview>? Transfers = null);
+
+public sealed record BuyerTransferReview(decimal Amount, DateTimeOffset ReceivedAt, DateTimeOffset? ResolvedAt);
 
 public sealed record MembershipTransactionItemResponse(
     string PlanName, decimal UnitPrice, bool IsForPurchaser, DateOnly? ActivationStartDate, bool IsRenewal);

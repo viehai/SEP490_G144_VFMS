@@ -61,7 +61,8 @@ public sealed partial class LockerClientTests
         HttpResponseMessage Response(object body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
         using var http = new HttpClient(new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("/pricing")
             ? Task.FromResult(Response(new[] { new LockerPolicy(1, "1 tháng", "Monthly", 1, 250_000, 100_000, 10_000) }))
-            : ++reads == 1 ? Task.FromResult(Response(item)) : pending.Task)) { BaseAddress = new Uri("https://api.example.test/") };
+            : ++reads == 1 ? Task.FromResult(Response(item)) : pending.Task))
+        { BaseAddress = new Uri("https://api.example.test/") };
         var login = new LoginResponse("access", "refresh", "Bearer", 1800, "staff", "Staff", "staff@example.test", ["Staff"]);
         var stored = JsonSerializer.Serialize(new StoredAuthSession(login, DateTimeOffset.UtcNow.AddMinutes(10), false));
         var api = new LockerApiClient(new VfmsApiClient(http, new AuthSession(new Storage(stored), new AuthApiClient(http))));

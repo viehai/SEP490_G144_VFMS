@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using VFMS.Contracts.Dashboards;
+using VFMS.Contracts.Yoga;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
 using VFMS.Infrastructure.Data;
@@ -11,6 +13,53 @@ namespace VFMS.IntegrationTests;
 
 public sealed partial class MembershipPurchaseApiTests
 {
+    [Fact]
+    public async Task YogaInstructorCanReadAndCancelOnlyTheirExistingBookingWithoutGainingPurchaseRights()
+    {
+        await SeedYogaClassAsync("buyer", _clock.Now.UtcDateTime.AddDays(4));
+        int classId, bookingId;
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            var yoga = await db.YogaClasses.SingleAsync();
+            classId = yoga.Id;
+            var membership = TestSeed.Membership("yoga-trainer", ComponentType.YOGA);
+            db.MemberMemberships.Add(membership);
+            var booking = new YogaBooking { MemberUserId = "yoga-trainer", OrderItem = membership.OrderItem,
+                BookingStatus = YogaBookingStatus.Confirmed, MatNumber = 1 };
+            yoga.Bookings.Add(booking);
+            var session = new YogaClassSchedule
+            {
+                YogaStudio = new YogaStudio { Gym = await db.Gyms.FirstAsync(), StudioName = "Lotus" },
+                ScheduledDate = Today.AddDays(10), StartTime = new(9, 0), EndTime = new(10, 0),
+                ScheduleStatus = YogaScheduleStatus.Scheduled
+            };
+            yoga.Schedules.Add(session);
+            await db.SaveChangesAsync();
+            bookingId = booking.Id;
+            db.Notifications.Add(new Notification { RecipientUserId = "yoga-trainer", NotificationType = "YogaSessionChanged",
+                EntityType = nameof(YogaClassSchedule), EntityId = session.Id, Title = "Yoga", Message = "Changed",
+                NotifiedAt = _clock.Now.UtcDateTime });
+            await db.SaveChangesAsync();
+        }
+
+        using var instructor = Client("yoga-trainer", "YogaInstructor");
+        using var other = Client("buyer", "YogaInstructor");
+        const string route = "/api/yoga/bookings";
+        var mine = (await instructor.GetFromJsonAsync<MyYogaBookingsResponse>($"{route}/mine"))!;
+        Assert.Equal(bookingId, Assert.Single(mine.Upcoming).BookingId);
+        var inbox = (await instructor.GetFromJsonAsync<DashboardInbox>(NotificationsRoute))!;
+        Assert.Contains(inbox.Recent, n => n.TargetType == DashboardNoticeTargets.YogaLearner);
+        Assert.Empty((await other.GetFromJsonAsync<MyYogaBookingsResponse>($"{route}/mine"))!.Upcoming);
+        using var create = await instructor.PostAsJsonAsync(route, new YogaBookingRequest(classId));
+        Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);
+        using var ineligible = await other.PostAsJsonAsync($"{route}/{bookingId}/cancel", new CancelYogaBookingRequest());
+        Assert.Equal(HttpStatusCode.NotFound, ineligible.StatusCode);
+        using var cancel = await instructor.PostAsJsonAsync($"{route}/{bookingId}/cancel", new CancelYogaBookingRequest());
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        Assert.Empty((await instructor.GetFromJsonAsync<MyYogaBookingsResponse>($"{route}/mine"))!.Upcoming);
+    }
+
     [Fact]
     public async Task MemberScheduleCombinesOwnPtAndYogaWithinTheRequestedWeek()
     {

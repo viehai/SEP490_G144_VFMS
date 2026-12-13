@@ -1,5 +1,6 @@
 @inject TrainerApiClient Api
 @inject ToastService Toasts
+@using VFMS.Client.Components.Dashboards
 
 @if (_receipt is { } receipt)
 {
@@ -35,6 +36,10 @@ else
             }
             else
             {
+                @if (_restored)
+                {
+                    <p class="trainer-feedback" role="status">Đã khôi phục hồ sơ. Hãy kiểm tra thông tin và xác nhận lại điều khoản trước khi nộp.</p>
+                }
                 @if (_prefill is not null)
                 {
                     <p class="trainer-muted" role="note">Thông tin lấy từ tài khoản của bạn nên không chỉnh sửa tại đây. Cần đổi thì cập nhật trong hồ sơ cá nhân.</p>
@@ -122,6 +127,16 @@ else
                 <TrainerFeedback Error="@_fileError" />
                 @FieldError("Certificates")
             </div>
+            @if (!IsUpdate)
+            {
+                <p class="recruit-summary">
+                    <strong>Trainer Access</strong> cho phép HLV tập Gym miễn phí trong giờ mở cửa. Yoga và PT tính phí riêng.
+                    @if (_trainerRole == "Yoga")
+                    {
+                        <span>Khi trở thành HLV Yoga, bạn vẫn có thể xem và hủy chỗ đã đặt trong thời hạn cho phép. Tài khoản HLV Yoga không đăng ký thêm lớp Yoga.</span>
+                    }
+                </p>
+            }
             <div class="trainer-stack">
                 <label class="trainer-row"><input type="checkbox" required disabled="@(!_termsOpened)" @bind="_consent" /> Tôi đã đọc và đồng ý với điều khoản xác minh dữ liệu và quyền riêng tư.</label>
                 <button type="button" class="trainer-link text-left" @onclick="() => _termsDialog = true">Đọc điều khoản xác minh dữ liệu và quyền riêng tư</button>
@@ -135,7 +150,7 @@ else
 }
 
 <WorkspaceModal Open="_termsDialog" Eyebrow="Ứng tuyển huấn luyện viên" Title="Điều khoản xác minh dữ liệu và quyền riêng tư" OnClose="CloseTerms">
-    <div class="trainer-stack">
+    <div class="trainer-stack trainer-application-terms">
         <p>Khi nộp hồ sơ ứng tuyển, bạn đồng ý với các nội dung sau:</p>
         <ul class="trainer-list">
             <li>VFMS thu thập họ tên, email, số điện thoại, ngày sinh, giới tính, chuyên môn, kinh nghiệm, giới thiệu và chứng chỉ bạn cung cấp để xét tuyển huấn luyện viên.</li>
@@ -152,19 +167,57 @@ else
     </div>
 </WorkspaceModal>
 
-<WorkspaceModal Open="_membershipDialog" Eyebrow="Ứng tuyển huấn luyện viên" Title="Xác nhận kết thúc gói tập gym" OnClose="CloseMembershipDialog">
-    <div class="trainer-stack">
-        <p>Bạn đang có gói tập gym còn hiệu lực:</p>
-        <ul class="trainer-list">
-            @foreach (var membership in _prefill?.GymMemberships ?? [])
-            {
-                <li>@membership.PackageName — @(membership.EndDate is { } end ? $"hết hạn {end:dd/MM/yyyy}" : "chờ kích hoạt")</li>
-            }
-        </ul>
-        <p>Nếu bạn được tuyển, gói gym sẽ <strong>kết thúc ngay và không được hoàn tiền</strong>. Gói yoga còn hạn vẫn được giữ để học tiếp. Hợp đồng PT chưa kết thúc sẽ chặn việc tuyển dụng cho tới khi hợp đồng kết thúc.</p>
-        <div class="trainer-row">
-            <button type="button" class="trainer-button trainer-primary" @onclick="ConfirmMembershipEndAsync">Xác nhận và nộp hồ sơ</button>
+<WorkspaceModal Open="@(_loginRequest is not null)" Eyebrow="Ứng tuyển huấn luyện viên" Title="Đăng nhập để tiếp tục" OnClose="CloseLogin">
+    <div class="recruit-dialog recruit-login">
+        <p>Vui lòng đăng nhập bằng tài khoản của bạn để xác nhận thông tin trước khi nộp hồ sơ.</p>
+        <p class="trainer-muted">Hồ sơ chưa được gửi. Sau khi đăng nhập, bạn sẽ quay lại trang ứng tuyển.</p>
+        <div class="recruit-actions">
+            <button type="button" class="trainer-button" @onclick="CloseLogin">Quay lại</button>
+            <a class="trainer-button trainer-primary" href="/auth/login?returnUrl=%2Fcareers%2Ftrainer"
+               @onclick="() => Api.SaveLoginDraft(_loginRequest!)">Đăng nhập</a>
+        </div>
+    </div>
+</WorkspaceModal>
+
+<WorkspaceModal Open="_membershipDialog" Eyebrow="Ứng tuyển huấn luyện viên" Title="Quyền lợi khi trở thành HLV" OnClose="CloseMembershipDialog">
+    <div class="recruit-dialog recruit-benefits">
+        <div class="recruit-access">
+            <span class="recruit-access-icon" aria-hidden="true"><DashboardIcon Name="training" /></span>
+            <div>
+                <span class="recruit-access-label">Trainer Access</span>
+                <h3>Tập Gym miễn phí trong giờ mở cửa</h3>
+                @if (_prefill?.TrainerGymAccessRevoked == true)
+                {
+                    <p>Quyền của bạn đã bị thu hồi. Nếu được tuyển lại, bạn cần được quản lý cấp lại quyền trước khi tập miễn phí.</p>
+                }
+                else
+                {
+                    <p>Khi được tuyển, bạn có thể vào tập bằng mã QR hoặc Face ID đã đăng ký mà không cần mua gói Gym. Quản lý có thể thu hồi quyền này.</p>
+                }
+            </div>
+        </div>
+        <div>
+            <h3>Gói Gym của bạn</h3>
+            <ul class="recruit-plans">
+                @foreach (var membership in _prefill?.GymMemberships ?? [])
+                {
+                    <li><strong>@membership.PackageName</strong><span>@(membership.EndDate is { } end ? $"Hết hạn {end:dd/MM/yyyy}" : "Chờ kích hoạt")</span></li>
+                }
+            </ul>
+        </div>
+        <div class="recruit-caution">
+            <strong>Chỉ khi được tuyển</strong>, các gói Gym trên mới kết thúc và <strong>không được hoàn tiền</strong>.
+            Trong lúc chờ duyệt, các gói giữ nguyên trạng thái.
+        </div>
+        <p>Gói Yoga và hợp đồng PT còn hạn vẫn được giữ nguyên. Yoga và PT là dịch vụ tính phí riêng.</p>
+        <label class="recruit-accept">
+            <input type="checkbox" @bind="_membershipAcknowledged" />
+            <span>Tôi đồng ý kết thúc các gói Gym trên mà không nhận hoàn tiền nếu được tuyển.</span>
+        </label>
+        <div class="recruit-actions">
             <button type="button" class="trainer-button" @onclick="CloseMembershipDialog">Quay lại</button>
+            <button type="button" class="trainer-button trainer-primary" disabled="@(!_membershipAcknowledged || _busy)"
+                    @onclick="ConfirmMembershipEndAsync">Xác nhận và nộp hồ sơ</button>
         </div>
     </div>
 </WorkspaceModal>
@@ -185,6 +238,8 @@ else
     private int _experience, _fileVersion;
     private bool _consent, _busy, _termsDialog, _termsOpened, _membershipDialog, _membershipAcknowledged;
     private TrainerApplicantPrefill? _prefill;
+    private SubmitTrainerApplicationRequest? _loginRequest;
+    private bool _restored;
     private string? _error, _fileError;
     private Dictionary<string, string> _fieldErrors = [];
     private IReadOnlyList<string> _bannedWords = [];
@@ -211,6 +266,22 @@ else
                 _phone = _prefill.PhoneNumber;
                 _birthDate = _prefill.DateOfBirth;
                 _gender = _prefill.Gender ?? "";
+                if (Api.TakeLoginDraft(_prefill) is { } draft)
+                {
+                    _restored = true;
+                    _birthDate ??= draft.DateOfBirth;
+                    _gender = _prefill.Gender ?? draft.Gender;
+                    _specialty = draft.Specialty;
+                    _experience = draft.ExperienceYears;
+                    _trainerRole = draft.TrainerRole ?? "";
+                    _bio = draft.Bio;
+                    _files.AddRange(draft.Certificates.Select(file => new SelectedCertificate(file)));
+                    if (draft.CertificateUrls is { Count: > 0 } urls)
+                    {
+                        _links.Clear();
+                        _links.AddRange(urls.Select(url => new CertificateLink { Url = url }));
+                    }
+                }
             }
             catch (AuthApiException) { _prefill = null; }
             return;
@@ -270,7 +341,7 @@ else
 
     private async Task SubmitAsync()
     {
-        if (_busy) return;
+        if (_busy || _membershipDialog || _loginRequest is not null) return;
         _error = null;
         var request = new SubmitTrainerApplicationRequest(_name.Trim(), _email.Trim(), _phone.Trim(),
             _birthDate ?? default, _gender, _specialty.Trim(), _experience, _bio.Trim(), _consent,
@@ -279,7 +350,8 @@ else
             IsUpdate ? null : _links.Select(link => link.Url.Trim()).Where(url => url.Length > 0).ToList(),
             IsUpdate ? _links.Where(link => !string.IsNullOrWhiteSpace(link.Url)).Select(link =>
                 new TrainerCertificateLinkInput(link.Url.Trim(), string.IsNullOrEmpty(link.Replaces) ? null : link.Replaces)).ToList() : null,
-            IsUpdate ? null : _trainerRole, _membershipAcknowledged);
+            IsUpdate ? null : _trainerRole, _membershipAcknowledged,
+            _membershipAcknowledged ? _prefill?.GymMemberships?.Select(m => m.MembershipId).ToArray() : null);
         _fieldErrors = new SubmitTrainerApplicationValidator().Validate(request).Errors
             .Select(issue => FieldKey(issue.PropertyName))
             .Distinct().ToDictionary(key => key, key => FieldMessage(key) +
@@ -310,6 +382,21 @@ else
             _fileError = null;
             await Submitted.InvokeAsync();
         }
+        catch (AuthApiException ex) when (!IsUpdate && ex.ErrorCode == "TRAINER_LOGIN_REQUIRED")
+        {
+            _loginRequest = request;
+        }
+        catch (AuthApiException ex) when (!IsUpdate && ex.ErrorCode == "TRAINER_MEMBERSHIP_CONFIRM_REQUIRED")
+        {
+            // The applicant may have acquired a plan while the form was open.
+            try
+            {
+                _prefill = await Api.ApplicantPrefillAsync();
+                _membershipDialog = _prefill.GymMemberships is { Count: > 0 };
+                if (!_membershipDialog) _error = ex.Message;
+            }
+            catch (AuthApiException) { _error = "Vui lòng tải lại trang để xác nhận thông tin gói Gym."; }
+        }
         catch (AuthApiException ex)
         {
             _bannedWords = TrainerContentRules.ProhibitedWords(ex.ErrorCode, ex.Message);
@@ -329,12 +416,18 @@ else
         finally { _busy = false; _membershipAcknowledged = false; }
     }
 
-    private void CloseMembershipDialog() => _membershipDialog = false;
+    private void CloseLogin() => _loginRequest = null;
+
+    private void CloseMembershipDialog()
+    {
+        _membershipDialog = false;
+        _membershipAcknowledged = false;
+    }
 
     private async Task ConfirmMembershipEndAsync()
     {
+        if (!_membershipAcknowledged || _busy) return;
         _membershipDialog = false;
-        _membershipAcknowledged = true;
         await SubmitAsync();
     }
 

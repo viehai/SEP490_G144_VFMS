@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using VFMS.Client.Components.Memberships;
 using VFMS.Client.Services;
@@ -10,11 +11,15 @@ namespace VFMS.Client.Pages.Staff;
 
 public partial class MembershipCashReceipt : IDisposable
 {
+    [CascadingParameter] private Task<AuthenticationState>? Authentication { get; set; }
+    private bool _managerOnly;
     [Inject] private MembershipPlanApiClient Plans { get; set; } = default!;
     [Inject] private PersonalTrainingApiClient Training { get; set; } = default!;
     [Inject] private LockerApiClient Lockers { get; set; } = default!;
 
     private static readonly string?[] OrderStatuses = [null, "Pending", "Paid", "Expired", "Cancelled"];
+    private static readonly (string? Status, string Label)[] ReviewFilters =
+        [(null, "Tất cả đơn"), ("Pending", "Cần xử lý"), ("Resolved", "Đã xử lý")];
     private static readonly string[] PaymentMethods = ["Cash", "VietQR", "BankTransfer", "NoCharge"];
     private static readonly string[] PaymentStatuses = ["Pending", "Paid", "Failed", "Cancelled", "Refunded"];
 
@@ -22,7 +27,7 @@ public partial class MembershipCashReceipt : IDisposable
     private CancellationTokenSource? _listRequest;
     private StaffPackageOrderQuery _draft = new();
     private StaffPackageOrderQuery _active = new();
-    private PagedResponse<StaffPackageOrderResponse>? _orders;
+    private StaffPackageOrderPage? _orders;
     private StaffPackageOrderResponse? _selected;
     private bool _loading;
     private bool _confirming;
@@ -45,6 +50,11 @@ public partial class MembershipCashReceipt : IDisposable
     protected override async Task OnParametersSetAsync()
     {
         if (_initialized && _previousNumber == OrderNumber) return;
+        if (Authentication is not null)
+        {
+            var user = (await Authentication).User;
+            _managerOnly = user.IsInRole("Manager") && !user.IsInRole("Staff");
+        }
         _initialized = true;
         _previousNumber = OrderNumber;
         _selected = null;
@@ -82,6 +92,12 @@ public partial class MembershipCashReceipt : IDisposable
     private Task SelectStatusAsync(string? status)
     {
         _draft.Status = status;
+        return ApplyFiltersAsync();
+    }
+
+    private Task SelectReviewAsync(string? status)
+    {
+        _draft.ReviewStatus = status;
         return ApplyFiltersAsync();
     }
 
@@ -147,7 +163,7 @@ public partial class MembershipCashReceipt : IDisposable
 
     private async Task ConfirmCashAsync(decimal amount)
     {
-        if (Busy || _selected is not { CanConfirmCash: true, AmountDue: { } due } order ||
+        if (Busy || _managerOnly || _selected is not { CanConfirmCash: true, AmountDue: { } due } order ||
             amount != due) return;
 
         _confirming = true;
@@ -178,21 +194,56 @@ public partial class MembershipCashReceipt : IDisposable
         finally { _confirming = false; }
     }
 
+    private async Task ResolveAsync((int ReviewId, ResolveTransferRequest Request) input)
+    {
+        if (Busy || _managerOnly || _selected is not { CanResolveTransfers: true } order ||
+            !order.Transfers.Any(r => r.Id == input.ReviewId && r.ResolvedAt is null)) return;
+
+        _confirming = true;
+        _actionError = _notice = null;
+        var ct = _lifetime.Token;
+        try
+        {
+            await Plans.ResolveTransferAsync(order.OrderNumber, input.ReviewId, input.Request, ct);
+            if (ct.IsCancellationRequested) return;
+            _notice = $"Đã ghi nhận xử lý giao dịch của đơn {order.OrderNumber} và thông báo cho khách hàng.";
+            _focus = FocusTarget.Notice;
+            // Do not leave a stale, actionable confirmation form if reloading the list fails.
+            _selected = null;
+            await RefreshAsync();
+            _selected = _orders?.Items.FirstOrDefault(row => row.OrderId == order.OrderId &&
+                row.Transfers.Any(r => r.Id == input.ReviewId && r.ResolvedAt is not null));
+        }
+        catch (AuthApiException error) when (!ct.IsCancellationRequested)
+        {
+            _actionError = error.Message;
+            if (error.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+            {
+                _selected = null;
+                await RefreshAsync();
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { _confirming = false; }
+    }
+
     private static bool HasFilters(StaffPackageOrderQuery query) =>
         !string.IsNullOrWhiteSpace(query.Search) || !string.IsNullOrEmpty(query.Status) ||
         !string.IsNullOrEmpty(query.ServiceType) || !string.IsNullOrEmpty(query.Method) ||
-        !string.IsNullOrEmpty(query.PaymentStatus) || query.From.HasValue || query.To.HasValue;
+        !string.IsNullOrEmpty(query.PaymentStatus) || !string.IsNullOrEmpty(query.ReviewStatus) ||
+        query.From.HasValue || query.To.HasValue;
 
     private static string MethodLabel(string? method) => method is null ? "Chưa chọn phương thức" : TransactionDisplay.Method(method);
     private static string PaymentLabel(string? status) => status is null ? "Chưa tạo giao dịch" : TransactionDisplay.Status(status);
     private static string AmountLabel(decimal? amount) => amount is { } value ? OperationsText.Money(value) : "—";
     private static string ServiceLabel(string service) => service switch { "GYM" => "Gym", "YOGA" => "Yoga", StaffPackageOrderQuery.LockerService => "Tủ", _ => service };
 
-    private static string? RefundLabel(string? status) => status switch
+    private static string? ProcessingLabel(string? status) => status switch
     {
         "Pending" => "Chờ lễ tân xử lý",
+        "Resolved" => "Đã xử lý",
         "Refunded" => "Đã hoàn tiền",
-        "Failed" => "Hoàn tiền chưa thành công",
+        "Failed" => "Cần xử lý",
         _ => null
     };
 

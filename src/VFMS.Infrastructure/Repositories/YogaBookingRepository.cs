@@ -8,10 +8,9 @@ using VFMS.Infrastructure.Data;
 
 namespace VFMS.Infrastructure.Repositories;
 
-public sealed class YogaBookingRepository : AuditedRepositoryBase, IYogaBookingRepository
+// A booking, a timetable change and a PT checkout must observe each other's reserved slots.
+public abstract class YogaScheduleRepositoryBase(VfmsDbContext context) : AuditedRepositoryBase(context)
 {
-    public YogaBookingRepository(VfmsDbContext context) : base(context) { }
-
     public override async Task ExecuteInTransactionAsync(Func<Task> work, CancellationToken cancellationToken = default)
     {
         if (Context.Database.CurrentTransaction is not null)
@@ -24,6 +23,11 @@ public sealed class YogaBookingRepository : AuditedRepositoryBase, IYogaBookingR
         await work();
         await transaction.CommitAsync(cancellationToken);
     }
+}
+
+public sealed class YogaBookingRepository : YogaScheduleRepositoryBase, IYogaBookingRepository
+{
+    public YogaBookingRepository(VfmsDbContext context) : base(context) { }
 
     public async Task<IReadOnlyList<PTSession>> GetMemberPtSessionsAsync(string userId, DateOnly from, DateOnly through,
         DateTime now, CancellationToken cancellationToken = default) =>

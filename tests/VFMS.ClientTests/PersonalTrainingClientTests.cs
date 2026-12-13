@@ -68,7 +68,8 @@ public sealed class PersonalTrainingClientTests
     {
         var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-3));
         var waiting = new PTSessionResponse(5, day, new TimeOnly(9, 0), new TimeOnly(10, 0),
-            "Scheduled", 1, null, null, null) { IsAwaitingAttendance = true, CanRecordAttendance = true };
+            "Scheduled", 1, null, null, null)
+        { IsAwaitingAttendance = true, CanRecordAttendance = true };
         var contract = new PTContractResponse(7, "pt", "member", "PT", "Active", day, day.AddMonths(1),
             1, 0, 1, 0, 1, 0, 0, 0, [waiting]);
         using var http = new HttpClient();
@@ -81,7 +82,8 @@ public sealed class PersonalTrainingClientTests
         {
             var panel = await renderer.RenderComponentAsync<ContractPanel>(ParameterView.FromDictionary(new Dictionary<string, object?>
             {
-                [nameof(ContractPanel.Contract)] = contract, [nameof(ContractPanel.IsTrainer)] = true
+                [nameof(ContractPanel.Contract)] = contract,
+                [nameof(ContractPanel.IsTrainer)] = true
             }));
             return WebUtility.HtmlDecode(panel.ToHtmlString());
         });

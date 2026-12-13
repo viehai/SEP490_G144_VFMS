@@ -168,8 +168,7 @@ public sealed partial class PersonalTrainingService
         string BusyReason(PTCalendarSlot slot) =>
             occupying.FirstOrDefault(s => s.SessionDate == slot.Date &&
                 PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime)) is { } session
-                ? session.PTUserId != trainerId ? "Bạn tập với PT khác" :
-                  session.MemberUserId == p.MemberUserId ? "Bạn đã có buổi tập khác" : "PT đã có lịch dạy"
+                ? PTConflictReason(session, p, asTrainer: false)
                 : yoga.Any(s => s.ScheduledDate == slot.Date &&
                     PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime)) ? "Lớp Yoga" : "Bận";
 

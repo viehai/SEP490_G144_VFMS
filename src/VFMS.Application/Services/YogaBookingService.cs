@@ -154,14 +154,14 @@ public sealed class YogaBookingService : IYogaBookingService
             .Where(m => MembershipRules.Usable([m], today, ComponentType.YOGA) is not null)
             .Select(m => m.PackageComponent.YogaDifficultyLevel)
             .ToList();
-        var busy = await BusyClassIdsAsync(userId, today, cancellationToken);
+        var busy = await BusyClassesAsync(userId, today, cancellationToken);
         return Result<YogaMyPlanResponse>.Success(plans.Count == 0 ? new(false, null, busy)
             : plans.Any(l => l is null) ? new(true, null, busy)   // an old plan without a level books every class
             : new(true, plans.MaxBy(YogaRules.LevelRank), busy));
     }
 
-    /// <summary>Classes with a session that overlaps one of the user's PT sessions, whether they learn or teach it.</summary>
-    private async Task<int[]?> BusyClassIdsAsync(string userId, DateOnly today, CancellationToken cancellationToken)
+    /// <summary>Classes with a session that overlaps one of the user's PT sessions (learn or teach), with the first such date.</summary>
+    private async Task<Dictionary<int, DateOnly>?> BusyClassesAsync(string userId, DateOnly today, CancellationToken cancellationToken)
     {
         var sessions = await _repository.GetUpcomingSessionsAsync(today, cancellationToken);
         if (sessions.Count == 0)
@@ -170,8 +170,8 @@ public sealed class YogaBookingService : IYogaBookingService
             _clock.GetUtcNow().UtcDateTime, cancellationToken);
         var busy = sessions.Where(yoga => pt.Any(s => s.SessionDate == yoga.ScheduledDate &&
             PersonalTrainingRules.Overlaps(yoga.StartTime, yoga.EndTime, s.StartTime, s.EndTime)))
-            .Select(s => s.YogaClassId).Distinct().ToArray();
-        return busy.Length == 0 ? null : busy;
+            .GroupBy(s => s.YogaClassId).ToDictionary(g => g.Key, g => g.Min(s => s.ScheduledDate));
+        return busy.Count == 0 ? null : busy;
     }
 
     public async Task<Result<MyYogaBookingsResponse>> GetMyBookingsAsync(string memberUserId, CancellationToken cancellationToken = default)

@@ -46,18 +46,18 @@
                     {
                         <a class="trainer-button trainer-primary" href="/membership-plans?type=yoga">Khám phá gói Yoga</a>
                     }
-                    @if (PackageId is not null)
+                    @if (PackageId is not null && !PTBookingAccess.HasOpenContract(detail))
                     {
-                        @if (_package is { } package && IsPT && detail.Profile.IsAcceptingNewMembers && detail.Profile.Level == package.TrainerLevel && detail.OtherActivePTName is null)
+                        @if (_package is { } package && PTBookingAccess.CanBookWith(detail) && detail.Profile.Level == package.TrainerLevel)
                         {
-                            <a class="trainer-button trainer-primary" href="@($"/pt-booking/{Id}?package={package.Id}")">Đặt lịch gói @package.Name</a>
+                            <PTBookingLink TrainerId="Id" PackageId="package.Id">Đặt lịch gói @package.Name</PTBookingLink>
                         }
                         else
                         {
                             <p class="trainer-muted">Gói PT đã chọn hiện không thể đặt với huấn luyện viên này.</p>
                         }
                     }
-                    else if (IsPT && detail.Profile.IsAcceptingNewMembers && !detail.HasActivePTContract && detail.OtherActivePTName is null)
+                    else if (PTBookingAccess.CanBookWith(detail))
                     {
                         <a class="trainer-button trainer-primary" href="@($"/trainers/{Id}/packages")">Khám phá gói PT</a>
                     }
@@ -67,7 +67,7 @@
                     }
                     @if (IsPT && detail.OtherActivePTName is not null)
                     {
-                        <p class="trainer-muted">Bạn đang học PT @detail.OtherActivePTName. Bạn không thể học nhiều PT cùng lúc.</p>
+                        <p class="trainer-muted">Bạn đã có hợp đồng hoặc đang giữ chỗ với PT @detail.OtherActivePTName.</p>
                         <a class="trainer-button" href="@($"/trainers/{detail.OtherActivePTProfileId}/my-pt-schedule")">Xem lịch PT của tôi</a>
                     }
                 </div>

@@ -60,6 +60,8 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         using var revoked = await manager.PutAsJsonAsync(accessPath, new SetTrainerGymAccessRequest(false));
         Assert.False((await revoked.Content.ReadFromJsonAsync<TrainerGymAccessResponse>())!.Enabled);
+        using var again = await manager.PutAsJsonAsync(accessPath, new SetTrainerGymAccessRequest(false));
+        again.EnsureSuccessStatusCode();
         _clock.Now = LocalTime(today, new TimeOnly(6, 20));
         using var left = await staff.PostAsJsonAsync(kiosk, scan);
         Assert.Equal(entry.CheckInId, (await left.Content.ReadFromJsonAsync<KioskScanResultResponse>())!.CheckOut!.CheckInId);
@@ -77,6 +79,9 @@ public sealed partial class MembershipPurchaseApiTests
 
         await using var stored = _app.Services.CreateAsyncScope();
         var persist = stored.ServiceProvider.GetRequiredService<VfmsDbContext>();
+        var notices = await persist.Notifications.Where(n => n.RecipientUserId == trainerId && n.EntityType == "TrainerGymAccess")
+            .OrderBy(n => n.Id).Select(n => n.NotificationType).ToListAsync();
+        Assert.Equal(["TrainerAccessRevoked", "TrainerAccessRestored"], notices);
         var visit = await persist.CheckIns.SingleAsync(c => c.MemberUserId == trainerId);
         Assert.Null(visit.MemberMembershipId);
         Assert.Equal(CheckInStatus.CheckedOut, visit.Status);

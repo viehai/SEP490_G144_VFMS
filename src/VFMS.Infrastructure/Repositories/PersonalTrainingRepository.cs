@@ -113,9 +113,10 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         string? trainerUserId, string? memberUserId, int? ignoreSessionId = null, int? ignorePurchaseId = null,
         CancellationToken cancellationToken = default) =>
         await Context.PTSessions.AsNoTracking().Include(s => s.PTPurchase).Where(PersonalTrainingRules.OccupiesTime(now))
+            // A PT can also learn with another PT, so each person is busy both as the trainer and as the member of a session.
             .Where(s => s.SessionDate >= from && s.SessionDate <= through &&
-                ((trainerUserId != null && s.PTUserId == trainerUserId) ||
-                    (memberUserId != null && s.PTPurchase.MemberUserId == memberUserId)) &&
+                ((trainerUserId != null && (s.PTUserId == trainerUserId || s.PTPurchase.MemberUserId == trainerUserId)) ||
+                    (memberUserId != null && (s.PTPurchase.MemberUserId == memberUserId || s.PTUserId == memberUserId))) &&
                 (ignoreSessionId == null || s.Id != ignoreSessionId) &&
                 (ignorePurchaseId == null || s.PTPurchaseId != ignorePurchaseId))
             .ToListAsync(cancellationToken);
@@ -381,9 +382,6 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
                 payment.RefundStatus != null && payment.RefundAmount > 0 && payment.PaidAt != null &&
                 payment.GatewayTransactionReference != null)
             .OrderByDescending(payment => payment.Id).ToListAsync(cancellationToken);
-
-    public Task<VoucherRedemption?> GetRedemptionForOrderAsync(int orderId, CancellationToken cancellationToken = default) =>
-        Context.VoucherRedemptions.Include(r => r.Voucher).SingleOrDefaultAsync(r => r.OrderId == orderId, cancellationToken);
 
     public Task<bool> IsTransferRecordedAsync(PaymentTransaction payment, string reference, CancellationToken cancellationToken = default) =>
         CheckoutRefunds.IsRecorded(Context, payment, reference, cancellationToken);

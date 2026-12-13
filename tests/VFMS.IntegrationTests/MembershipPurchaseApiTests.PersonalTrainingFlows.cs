@@ -14,9 +14,10 @@ namespace VFMS.IntegrationTests;
 // Group 4 flows added for Report 3 (UC 4.6-4.13).
 public sealed partial class MembershipPurchaseApiTests
 {
-    private async Task<(int ContractId, PTContractResponse Contract)> ActivatedPTContract(HttpClient member)
+    private async Task<(int ContractId, PTContractResponse Contract)> ActivatedPTContract(
+        HttpClient member, PTBookingRequest? request = null)
     {
-        var request = await PreparePTCheckout();
+        request ??= await PreparePTCheckout();
         using var held = await member.PostAsJsonAsync("/api/pt/purchases", request);
         Assert.Equal(HttpStatusCode.Created, held.StatusCode);
         var order = await IssueQr(member, (await held.Content.ReadFromJsonAsync<PTCheckoutResponse>())!);

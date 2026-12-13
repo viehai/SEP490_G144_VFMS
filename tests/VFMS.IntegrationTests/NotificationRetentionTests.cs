@@ -24,14 +24,23 @@ public sealed class NotificationRetentionTests : IAsyncLifetime
         var gym = new Gym { GymName = "Retention gym" };
         db.Add(new ApplicationUser
         {
-            UserId = "u1", Gym = gym, Email = "u1@example.com", FullName = "U1", PasswordHash = "x",
-            PhoneNumber = "0901000001", AccountStatus = AccountStatus.Active
+            UserId = "u1",
+            Gym = gym,
+            Email = "u1@example.com",
+            FullName = "U1",
+            PasswordHash = "x",
+            PhoneNumber = "0901000001",
+            AccountStatus = AccountStatus.Active
         });
         foreach (var (title, ageDays, read) in new[] { ("old read", 91, true), ("old unread", 91, false), ("recent read", 89, true) })
             db.Notifications.Add(new Notification
             {
-                RecipientUserId = "u1", NotificationType = "SystemAlert", Title = title, Message = "m",
-                IsRead = read, NotifiedAt = Now.UtcDateTime.AddDays(-ageDays)
+                RecipientUserId = "u1",
+                NotificationType = "SystemAlert",
+                Title = title,
+                Message = "m",
+                IsRead = read,
+                NotifiedAt = Now.UtcDateTime.AddDays(-ageDays)
             });
         await db.SaveChangesAsync();
     }
