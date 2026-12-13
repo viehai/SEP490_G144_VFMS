@@ -7,6 +7,7 @@ using VFMS.Contracts.PersonalTraining;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
 using VFMS.Infrastructure.Data;
+using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
@@ -213,6 +214,50 @@ public sealed partial class MembershipPurchaseApiTests
         var details = await Task.WhenAll(responses.Select(r => r.Content.ReadAsStringAsync()));
         foreach (var response in responses) response.Dispose();
         Assert.True(statuses.SequenceEqual([HttpStatusCode.OK, HttpStatusCode.Conflict]), string.Join(Environment.NewLine, details));
+    }
+
+    [SqlServerMigrationFact]
+    public async Task VoucherSqlServerExpiryAndSettlementLeaveOtherOrdersWritable()
+    {
+        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
+        await _app.DisposeAsync();
+        await StartApplicationAsync(database.ConnectionString);
+        using var buyer = Client("buyer", "Customer");
+        await SeedCheckoutVoucherAsync();
+        var first = await CreateAsync(buyer, Purchase([new(_basic)]));
+        var second = await CreateAsync(buyer, Purchase([new(_basic)]));
+        await ApplyCheckoutVoucherAsync(buyer, second);
+        await using var writer = database.Context();
+        var keys = await writer.Orders.Select(o => new { o.OrderNumber, o.Id, PaymentId = o.PaymentTransaction!.Id })
+            .ToDictionaryAsync(o => o.OrderNumber);
+        var cutoff = second.ExpiresAt.UtcDateTime;
+
+        // A successful retry can hide locks on unrelated orders. Keep each read transaction
+        // open and require a separate connection to update the other order without waiting.
+        foreach (var expiring in new[] { true, false })
+        {
+            await using var reader = database.Context();
+            var repository = new MembershipPurchaseRepository(reader);
+            await repository.ExecuteInSerializableTransactionAsync(async () =>
+            {
+                var locked = expiring
+                    ? await repository.FindExpiredOrderForUpdateAsync(first.OrderNumber, cutoff, cutoff, default)
+                    : await repository.FindOrderAsync(second.OrderNumber, null, true, default);
+                Assert.NotNull(locked?.PaymentTransaction);
+                if (!expiring)
+                    Assert.False(await repository.SepayReferenceUsedAsync("unused", default));
+
+                var other = keys[expiring ? second.OrderNumber : first.OrderNumber];
+                Assert.NotEqual(other.Id, locked.Id);
+                await using var probe = await writer.Database.BeginTransactionAsync();
+                Assert.Equal(1, await writer.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE dbo.Orders WITH (ROWLOCK, NOWAIT) SET UpdatedAt = SYSUTCDATETIME() WHERE Id = {other.Id}"));
+                Assert.Equal(1, await writer.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE dbo.PaymentTransactions WITH (ROWLOCK, NOWAIT) SET UpdatedAt = SYSUTCDATETIME() WHERE Id = {other.PaymentId}"));
+                await probe.RollbackAsync();
+                return true;
+            }, default);
+        }
     }
 
     [SqlServerMigrationFact]
