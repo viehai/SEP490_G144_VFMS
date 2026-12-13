@@ -36,6 +36,7 @@ internal static class AnnouncementKit
 /// <summary>UC-42 Manage Gym Announcements, create (GBR-22 audience and 60-day expiry).</summary>
 public sealed class CreateAnnouncementTests
 {
+
     private static void Fail(Result<AnnouncementResponse> x, string code) { Assert.False(x.IsSuccess); Assert.Equal(code, x.ErrorCode); }
 
     [Fact]
@@ -45,7 +46,7 @@ public sealed class CreateAnnouncementTests
         Assert.True(x.IsSuccess, x.ErrorMessage); Assert.Equal(201, x.StatusCode);
         var row = Assert.Single(r.Added.OfType<GymAnnouncement>());
         Assert.Equal(AnnouncementStatus.Published, row.Status); Assert.Equal(AnnouncementKit.Now, row.PublishedAt); Assert.Equal(1, row.GymId);
-        Assert.Equal("Published", x.Data!.Status);
+        Assert.Equal("Published", x.Data!.Status); Assert.Equal(AnnouncementAudience.Everyone, row.TargetAudience);
     }
 
     [Fact]
@@ -77,7 +78,23 @@ public sealed class CreateAnnouncementTests
     public async Task UTCID11()
     {
         var (s, r) = AnnouncementKit.Build(gymId: null);
-        Assert.Equal(409, (await s.CreateAsync(AnnouncementKit.Rq(), "m1", null)).StatusCode); Assert.Empty(r.Added);
+        var x = await s.CreateAsync(AnnouncementKit.Rq(), "m1", null);
+        Assert.Equal(409, x.StatusCode); Assert.Equal("ANNOUNCEMENT_GYM_NOT_FOUND", x.ErrorCode); Assert.Empty(r.Added);
+    }
+    [Fact]
+    public async Task UTCID12()
+    {
+        var (s, r) = AnnouncementKit.Build(); var at = AnnouncementKit.Now.AddDays(2);
+        var x = await s.CreateAsync(AnnouncementKit.Rq(publishAt: at, expires: AnnouncementKit.Now.AddDays(61)), "m1", null);
+        Assert.True(x.IsSuccess, x.ErrorMessage); Assert.Single(r.Added.OfType<GymAnnouncement>());
+    }
+
+    [Fact]
+    public async Task UTCID13()
+    {
+        var (s, r) = AnnouncementKit.Build();
+        Fail(await s.CreateAsync(AnnouncementKit.Rq(publishAt: AnnouncementKit.Now.AddDays(5), expires: AnnouncementKit.Now.AddDays(3)), "m1", null), "ANNOUNCEMENT_EXPIRY_INVALID");
+        Assert.Empty(r.Added);
     }
 }
 

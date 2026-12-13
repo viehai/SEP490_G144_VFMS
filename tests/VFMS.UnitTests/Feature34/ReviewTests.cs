@@ -108,6 +108,7 @@ public sealed class ReviewTests
         r.Returns("GetUserAsync", new ApplicationUser { UserId = "u1", Email = "applicant@example.com", AccountStatus = AccountStatus.Active })
          .Returns("HasPendingGymOrderAsync", true);
         Fail(await s.Review(1, Rq("Hire", null, "Junior", "u1"), "mgr", default), "TRAINER_MEMBER_PENDING_ORDER");
+        Assert.Empty(r.Added);
     }
 
     [Fact]
@@ -116,7 +117,7 @@ public sealed class ReviewTests
         var freeze = new MembershipFreeze { RequestStatus = FreezeRequestStatus.Active };
         var membership = new MemberMembership { Id = 5, MemberUserId = "u1", MembershipStatus = MembershipStatus.Active, MembershipFreezes = [freeze] };
         var app = A(TrainerApplicationStatus.UnderReview, applicant: "u1");
-        app.ConsentAt = DateTime.UtcNow; app.AcknowledgedGymMembershipIds = [5];
+        app.ConsentAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc); app.AcknowledgedGymMembershipIds = [5];
         var (s, r) = Setup(app);
         r.Returns("GetUserAsync", new ApplicationUser { UserId = "u1", Email = "applicant@example.com", AccountStatus = AccountStatus.Active })
          .Returns("GetLiveGymMembershipsAsync", new List<MemberMembership> { membership })
@@ -124,5 +125,32 @@ public sealed class ReviewTests
          .Returns("GetDefaultGymAsync", new Gym { Id = 1 });
         Ok(await s.Review(1, Rq("Hire", null, "Junior", "u1"), "mgr", default));
         Assert.Equal(MembershipStatus.Cancelled, membership.MembershipStatus); Assert.Equal(FreezeRequestStatus.Cancelled, freeze.RequestStatus);
+        Assert.Equal(TrainerApplicationStatus.Hired, app.ApplicationStatus);
+    }
+
+    [Fact]
+    public async Task UTCID19()
+    {
+        var membership = new MemberMembership { Id = 5, MemberUserId = "u1", MembershipStatus = MembershipStatus.Active };
+        var (s, r) = Setup(A(TrainerApplicationStatus.UnderReview, applicant: "u1"));
+        r.Returns("GetUserAsync", new ApplicationUser { UserId = "u1", Email = "applicant@example.com", AccountStatus = AccountStatus.Active })
+         .Returns("GetLiveGymMembershipsAsync", new List<MemberMembership> { membership })
+         .Returns("GetTrainerRoleAsync", new TrainerRole { Id = 1, RoleName = "PT", Role = new ApplicationRole { Id = 7, RoleName = "PT" } });
+        Fail(await s.Review(1, Rq("Hire", null, "Junior", "u1"), "mgr", default), "TRAINER_MEMBERSHIP_RECONFIRM_REQUIRED");
+        Assert.Equal(MembershipStatus.Active, membership.MembershipStatus);
+    }
+
+    [Fact]
+    public async Task UTCID20()
+    {
+        var membership = new MemberMembership { Id = 6, MemberUserId = "u1", MembershipStatus = MembershipStatus.Active };
+        var app = A(TrainerApplicationStatus.UnderReview, applicant: "u1");
+        app.ConsentAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc); app.AcknowledgedGymMembershipIds = [5];
+        var (s, r) = Setup(app);
+        r.Returns("GetUserAsync", new ApplicationUser { UserId = "u1", Email = "applicant@example.com", AccountStatus = AccountStatus.Active })
+         .Returns("GetLiveGymMembershipsAsync", new List<MemberMembership> { membership })
+         .Returns("GetTrainerRoleAsync", new TrainerRole { Id = 1, RoleName = "PT", Role = new ApplicationRole { Id = 7, RoleName = "PT" } });
+        Fail(await s.Review(1, Rq("Hire", null, "Junior", "u1"), "mgr", default), "TRAINER_MEMBERSHIP_RECONFIRM_REQUIRED");
+        Assert.Equal(MembershipStatus.Active, membership.MembershipStatus);
     }
 }

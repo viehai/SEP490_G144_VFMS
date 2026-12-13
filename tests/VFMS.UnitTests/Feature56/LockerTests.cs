@@ -15,12 +15,12 @@ internal static class LockerKit
     public static readonly DateTimeOffset Now = new(2026, 12, 10, 3, 0, 0, TimeSpan.Zero);
     public static readonly DateTime Created = Now.UtcDateTime.AddMinutes(-2);
 
-    public static (LockerService S, Stub<ILockerRepository> R, Stub<IMembershipPurchaseRepository> C) Build()
+    public static (LockerService S, Stub<ILockerRepository> R, Stub<IMembershipPurchaseRepository> C) Build(bool qr = true)
     {
         var (repo, r) = Stub<ILockerRepository>.Create();
         var (commerce, c) = Stub<IMembershipPurchaseRepository>.Create();
         var (gateway, g) = Stub<IMembershipPaymentGateway>.Create();
-        g.Returns("CreateVietQr", new VietQrPaymentResponse("https://qr.test/1.png", "970422", "0123456789", "VFMS", "ORD1"));
+        if (qr) g.Returns("CreateVietQr", new VietQrPaymentResponse("https://qr.test/1.png", "970422", "0123456789", "VFMS", "ORD1"));
         r.On("RunSerializableAsync", a => ((Delegate)a[0]!).DynamicInvoke());
         r.On("GetActiveSelfServiceUserAsync", a => (string)a[0]! == "m1" ? User("m1") : null);
         r.On("GetActiveUserInRoleAsync", a => (string)a[0]! == "staff1" ? User("staff1") : null);
@@ -51,9 +51,9 @@ internal static class LockerKit
         }
     };
 
-    public static (LockerService S, Stub<ILockerRepository> R, PaymentTransaction Charge) WithCharge(PaymentTransaction? charge = null)
+    public static (LockerService S, Stub<ILockerRepository> R, PaymentTransaction Charge) WithCharge(PaymentTransaction? charge = null, bool qr = true)
     {
-        var (s, r, c) = Build();
+        var (s, r, c) = Build(qr);
         charge ??= Charge();
         c.Returns("FindOrderAsync", charge.Order);
         r.Returns("GetChargeByOrderAsync", charge);
@@ -125,7 +125,7 @@ public sealed class ChooseLockerPaymentTests
     public async Task UTCID11()
     {
         var charge = LockerKit.Charge(); charge.PaymentStartedAt = LockerKit.Created; charge.PaymentMethod = PaymentMethod.Cash;
-        var (s, _, _) = LockerKit.WithCharge(charge); Fail(await Choose(s, "VietQR"), "LOCKER_CONFLICT");
+        var (s, _, _) = LockerKit.WithCharge(charge); Fail(await Choose(s, "VietQR"), "LOCKER_CONFLICT"); Assert.Equal(PaymentMethod.Cash, charge.PaymentMethod);
     }
 
     [Fact]
@@ -135,6 +135,17 @@ public sealed class ChooseLockerPaymentTests
         var (s, _, _) = LockerKit.WithCharge(charge); var x = await Choose(s, "cash");
         Assert.True(x.IsSuccess, x.ErrorMessage); Assert.Equal(PaymentMethod.Cash, charge.PaymentMethod);
     }
+
+    [Fact]
+    public async Task UTCID13()
+    {
+        var paid = LockerKit.Charge(); paid.Order.OrderStatus = OrderStatus.Paid;
+        var (s, _, charge) = LockerKit.WithCharge(paid); var x = await Choose(s);
+        Assert.True(x.IsSuccess, x.ErrorMessage); Assert.Null(charge.PaymentStartedAt); Assert.Equal(OrderChannel.Online, charge.Order.Channel);
+    }
+
+    [Fact] public async Task UTCID14() { var (s, _, charge) = LockerKit.WithCharge(); Fail(await Choose(s, voucher: "NOPE"), "VOUCHER_NOT_FOUND"); Assert.Null(charge.PaymentStartedAt); }
+    [Fact] public async Task UTCID15() { var (s, _, charge) = LockerKit.WithCharge(qr: false); Fail(await Choose(s, "VietQR"), "PAYMENT_UNAVAILABLE"); Assert.Null(charge.PaymentStartedAt); }
 }
 
 
@@ -175,4 +186,27 @@ public sealed class SaveLockerPricingTests
     [Fact] public async Task UTCID08() { var (s, _) = Manager(); Fail(await Save(s, Rq(overdue: 0, tiers: [(1, 300_000)])), "LOCKER_VALIDATION"); }
     [Fact] public async Task UTCID09() { var (s, _) = Manager(); Fail(await Save(s, Rq(tiers: [(1, 300_000.5m)])), "LOCKER_VALIDATION"); }
     [Fact] public async Task UTCID10() { var (s, _) = Manager(); Fail(await Save(s, new(0, 100_000, 0, 0, 0, 0, 20_000, [])), "LOCKER_VALIDATION"); }
+
+    [Fact]
+    public async Task UTCID11()
+    {
+        var (s, r) = Manager();
+        var x = await Save(s, new(0, 100_000, 300_000, 800_000, 1_500_000, 2_800_000, 20_000, null));
+        Assert.True(x.IsSuccess, x.ErrorMessage);
+        var added = r.Added.OfType<LockerPricingPolicy>().ToArray();
+        Assert.Equal(5, added.Length);
+        Assert.Contains(added, p => p.RentalType == RentalType.HalfYearly && p.RentalPrice == 1_500_000);
+        Assert.Contains(added, p => p.RentalType == RentalType.Yearly && p.RentalPrice == 2_800_000);
+    }
+
+    [Fact]
+    public async Task UTCID12()
+    {
+        var (s, r) = Manager();
+        Assert.True((await Save(s, Rq(tiers: [(2, 550_000), (6, 1_500_000), (12, 2_800_000)]))).IsSuccess);
+        var added = r.Added.OfType<LockerPricingPolicy>().ToArray();
+        Assert.Contains(added, p => p.DurationMonths == 2 && p.RentalType == RentalType.Monthly);
+        Assert.Contains(added, p => p.DurationMonths == 6 && p.RentalType == RentalType.HalfYearly);
+        Assert.Contains(added, p => p.DurationMonths == 12 && p.RentalType == RentalType.Yearly);
+    }
 }
