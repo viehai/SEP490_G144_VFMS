@@ -454,22 +454,7 @@ public sealed partial class PersonalTrainingService
             qr, order.PaymentTransaction?.Invoice?.InvoiceNumber, DateTime.SpecifyKind(purchase.HoldExpiresAt!.Value, DateTimeKind.Utc),
             PayAtCounter: order.Channel == OrderChannel.Counter);
 
-    private async Task<bool> RestoreReleasedVoucher(Order order, VoucherRedemption redemption, DateTime now, CancellationToken ct)
-    {
-        // The callback holds a serializable transaction. A released hold must qualify again
-        // before accepting a timely transfer that reached the system after JOB-01.
-        var voucher = redemption.Voucher;
-        if (voucher is null) return false;
-        var capacity = await payments.ReadVoucherCapacityAsync(voucher.Id, order.Purchaser, ct);
-        var check = VoucherCheckoutRules.Check(voucher, order.Purchaser.CreatedAt, now, capacity,
-            order.Items.Single().UnitPriceSnapshot);
-        if (!check.IsSuccess || check.Data != redemption.DiscountAmount) return false;
-        redemption.VoucherGrantId = voucher.Audience == VoucherAudience.AssignedUsers ? capacity.AvailableGrantId : null;
-        redemption.RedemptionStatus = VoucherRedemptionStatus.Reserved;
-        return true;
-    }
-
-    public async Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, CancellationToken ct)
+    public async Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, Voucher? campaign, CancellationToken ct)
     {
         var contract = await repo.GetContractForOrderAsync(order.Id, ct);
         if (contract is null)
@@ -492,7 +477,7 @@ public sealed partial class PersonalTrainingService
         var slots = contract.Sessions.Select(s => new PTCalendarSlot(s.PTAvailabilityId ?? 0, s.SessionDate,
             s.StartTime, s.EndTime, "Available")).ToArray();
         var trainer = await User(contract.PTUserId, UserRole.PT, ct);
-        var redemption = await repo.GetRedemptionForOrderAsync(order.Id, ct);
+        var redemption = order.VoucherRedemption;
         if (contract.Status is not (PTPurchaseStatus.PendingPayment or PTPurchaseStatus.Expired) ||
             order.OrderStatus is not (OrderStatus.Pending or OrderStatus.Expired) ||
             payment.AmountDue != transfer.Amount || transfer.TransferredAt.UtcDateTime >= PaymentDeadline(order) ||
@@ -506,7 +491,8 @@ public sealed partial class PersonalTrainingService
                  !await OriginalTemplatesAvailable(contract.PTUserId, slots, ct))) ||
             await HasConflict(contract.PTUserId, contract.MemberUserId, slots, now.UtcDateTime, ct, ignorePurchase: contract.Id) ||
             (redemption?.RedemptionStatus == VoucherRedemptionStatus.Released &&
-                !await RestoreReleasedVoucher(order, redemption, now.UtcDateTime, ct)))
+                !await VoucherCheckoutRules.CanRestoreAsync(payments, campaign, redemption, order.Purchaser,
+                    order.Items.Single().UnitPriceSnapshot, now.UtcDateTime, ct)))
         {
             repo.RecordUnappliedTransfer(payment, transfer, now.UtcDateTime);
             contract.Status = PTPurchaseStatus.Expired;
@@ -522,6 +508,8 @@ public sealed partial class PersonalTrainingService
             return Result<SepayWebhookResponse>.Success(new(true));
         }
 
+        if (redemption?.RedemptionStatus == VoucherRedemptionStatus.Released)
+            redemption.RedemptionStatus = VoucherRedemptionStatus.Reserved;
         MembershipPurchaseService.RecordPaidOrder(order, transfer.Amount, transfer.TransferredAt, transfer.TransactionId, now);
         ActivatePTContract(contract);
         NotifyTrainerOfContract(contract);

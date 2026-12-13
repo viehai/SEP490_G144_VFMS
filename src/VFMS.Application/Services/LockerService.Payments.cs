@@ -162,7 +162,7 @@ public sealed partial class LockerService
             return Result<LockerCheckout>.Success(Checkout(charge, now.UtcDateTime));
         }, ct);
 
-    public async Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, CancellationToken ct)
+    public async Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, Voucher? campaign, CancellationToken ct)
     {
         var charge = await LoadCharge(order.Id, ct);
         if (charge is null || charge.SourcePaymentTransactionId is not null)
@@ -183,7 +183,7 @@ public sealed partial class LockerService
         }
 
         if (charge.AmountDue != transfer.Amount || transfer.TransferredAt.UtcDateTime >= PaymentDeadline(charge) ||
-            !await CanFulfill(charge, transfer.TransferredAt.UtcDateTime, now.UtcDateTime, ct))
+            !await CanFulfill(charge, transfer.TransferredAt.UtcDateTime, now.UtcDateTime, ct, campaign: campaign))
         {
             repo.RecordUnappliedTransfer(charge, transfer, now.UtcDateTime);
             ReleaseVoucher(charge);
@@ -193,6 +193,8 @@ public sealed partial class LockerService
             return Result<SepayWebhookResponse>.Success(new(true));
         }
 
+        if (charge.Order.VoucherRedemption is { RedemptionStatus: VoucherRedemptionStatus.Released, DiscountAmount: > 0 } released)
+            released.RedemptionStatus = VoucherRedemptionStatus.Reserved;
         await ApplyPayment(charge, transfer.Amount, transfer.TransferredAt, transfer.TransactionId, now, null, ct);
         return Result<SepayWebhookResponse>.Success(new(true));
     }
@@ -210,13 +212,18 @@ public sealed partial class LockerService
 
     private static DateTime HoldDeadline(PaymentTransaction charge) => charge.HoldExpiresAt ?? charge.Order.CreatedAt;
 
-    private async Task<bool> CanFulfill(PaymentTransaction charge, DateTime paidAt, DateTime now, CancellationToken ct, bool allowChoice = false)
+    private async Task<bool> CanFulfill(PaymentTransaction charge, DateTime paidAt, DateTime now, CancellationToken ct,
+        bool allowChoice = false, Voucher? campaign = null)
     {
         var rental = charge.LockerRentalContract!;
-        if (!allowChoice && ChoosingPayment(charge) || Discount(charge) > 0 && charge.Order.VoucherRedemption?.RedemptionStatus != VoucherRedemptionStatus.Reserved)
+        if (!allowChoice && ChoosingPayment(charge))
             return false;
         if ((charge.Order.OrderStatus, charge.PaymentStatus) is not
             ((OrderStatus.Pending, PaymentStatus.Pending) or (OrderStatus.Expired, PaymentStatus.Cancelled)))
+            return false;
+        if (charge.Order.VoucherRedemption is { DiscountAmount: > 0, RedemptionStatus: not VoucherRedemptionStatus.Reserved } redemption &&
+            (charge.Order.OrderStatus != OrderStatus.Expired ||
+             !await VoucherCheckoutRules.CanRestoreAsync(commerce, campaign, redemption, rental.Customer, DiscountableFee(charge), now, ct)))
             return false;
         if (charge.LockerPurpose == LockerPaymentPurpose.Settlement)
         {

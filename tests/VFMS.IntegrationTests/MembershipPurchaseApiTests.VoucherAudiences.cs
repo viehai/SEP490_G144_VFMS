@@ -242,16 +242,80 @@ public sealed partial class MembershipPurchaseApiTests
         var transfer = NotifyAsync(applied, id: 141105);
         await Task.WhenAll(transfer, RunJobAsync((svc, ct) => svc.ExpireOrdersAsync(ct)));
         using var callback = await transfer;
-        Assert.Contains(callback.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
+        // Paid one second after creation. With capacity still free, either lock winner must settle it.
+        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+        using var replay = await NotifyAsync(applied, id: 141105);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        await RunJobAsync((svc, ct) => svc.ExpireOrdersAsync(ct));
         await using var verify = _app.Services.CreateAsyncScope();
         var data = verify.ServiceProvider.GetRequiredService<VfmsDbContext>();
         var order = await data.Orders.Include(o => o.VoucherRedemption).Include(o => o.PaymentTransaction)
             .SingleAsync(o => o.OrderNumber == second.OrderNumber);
-        var paid = callback.IsSuccessStatusCode;
-        Assert.Equal(paid ? OrderStatus.Paid : OrderStatus.Expired, order.OrderStatus);
-        Assert.Equal(paid ? VoucherRedemptionStatus.Confirmed : VoucherRedemptionStatus.Released, order.VoucherRedemption!.RedemptionStatus);
+        Assert.Equal(OrderStatus.Paid, order.OrderStatus);
+        Assert.Equal(PaymentStatus.Paid, order.PaymentTransaction!.PaymentStatus);
+        Assert.Equal(VoucherRedemptionStatus.Confirmed, order.VoucherRedemption!.RedemptionStatus);
         Assert.Equal(grant, order.VoucherRedemption.VoucherGrantId);
-        Assert.Equal(paid ? 1 : 0, await data.Invoices.CountAsync());
+        Assert.Equal(1, await data.Invoices.CountAsync());
+        Assert.Equal(1, await data.MemberMemberships.CountAsync());
+        Assert.False(await data.TransferReviews.AnyAsync());
         Assert.DoesNotContain(await data.VoucherRedemptions.ToListAsync(), r => r.RedemptionStatus == VoucherRedemptionStatus.Reserved);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TimelyTransferAfterExpiryCanReclaimOnlyTheOriginalUnusedGrant(bool alreadyReused)
+    {
+        using var buyer = Client("buyer", "Customer");
+        var campaign = await SeedCheckoutVoucherAsync();
+        await using (var setup = _app.Services.CreateAsyncScope())
+        {
+            var db = setup.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            (await db.Vouchers.SingleAsync()).Audience = VoucherAudience.AssignedUsers;
+            await db.SaveChangesAsync();
+        }
+        var grant = await SeedPersonalGrant(campaign.Id, "buyer");
+        var original = await CreateAsync(buyer, Purchase([new(_basic)]));
+        var discounted = await ApplyCheckoutVoucherAsync(buyer, original);
+        _clock.Now = original.ExpiresAt.AddMinutes(2);
+        await RunJobAsync((svc, ct) => svc.ExpireOrdersAsync(ct));
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            Assert.Equal(VoucherRedemptionStatus.Released, (await db.VoucherRedemptions.SingleAsync()).RedemptionStatus);
+        }
+        if (alreadyReused)
+        {
+            var next = await CreateAsync(buyer, Purchase([new(_basic)]));
+            await using var scope = _app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            (await db.Orders.SingleAsync(o => o.OrderNumber == next.OrderNumber)).CreatedAt = _clock.Now.UtcDateTime;
+            await db.SaveChangesAsync();
+            await ApplyCheckoutVoucherAsync(buyer, next);
+            // A different prize is available. It must not be spent retroactively.
+            await SeedPersonalGrant(campaign.Id, "buyer");
+        }
+        for (var replay = 0; replay < 2; replay++)
+        {
+            using var callback = await NotifyAsync(discounted, id: 141106);
+            Assert.Equal(alreadyReused ? HttpStatusCode.Conflict : HttpStatusCode.OK, callback.StatusCode);
+        }
+        await using var verify = _app.Services.CreateAsyncScope();
+        var data = verify.ServiceProvider.GetRequiredService<VfmsDbContext>();
+        var order = await data.Orders.Include(o => o.VoucherRedemption).Include(o => o.PaymentTransaction)
+            .SingleAsync(o => o.OrderNumber == original.OrderNumber);
+        Assert.Equal(grant, order.VoucherRedemption!.VoucherGrantId);
+        Assert.Equal(alreadyReused ? VoucherRedemptionStatus.Released : VoucherRedemptionStatus.Confirmed,
+            order.VoucherRedemption.RedemptionStatus);
+        Assert.Equal(alreadyReused ? OrderStatus.Expired : OrderStatus.Paid, order.OrderStatus);
+        Assert.Equal(alreadyReused ? PaymentStatus.Cancelled : PaymentStatus.Paid, order.PaymentTransaction!.PaymentStatus);
+        Assert.Equal(alreadyReused ? 0 : 1, await data.Invoices.CountAsync());
+        Assert.Equal(alreadyReused ? 0 : 1, await data.MemberMemberships.CountAsync());
+        Assert.Equal(1, await data.VoucherRedemptions.CountAsync(r =>
+            r.VoucherGrantId == grant && r.RedemptionStatus != VoucherRedemptionStatus.Released));
+        if (alreadyReused)
+            Assert.Equal("VoucherUnavailable", (await data.TransferReviews.SingleAsync()).Reason);
+        else
+            Assert.False(await data.TransferReviews.AnyAsync());
     }
 }

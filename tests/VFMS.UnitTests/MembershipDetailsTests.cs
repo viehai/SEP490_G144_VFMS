@@ -153,7 +153,7 @@ public sealed class MembershipDetailsTests
                 .Select(row => row.Detail).SingleOrDefault(detail => detail.Membership.MembershipId == membershipId));
         }
 
-        public Task<T> ExecuteInSerializableTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct) =>
+        public Task<T> ExecuteInSerializableTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct, bool retryDeadlocks = false) =>
             throw new NotSupportedException();
         public Task<List<Package>> LoadPlansAsync(int[] ids, CancellationToken ct) => throw new NotSupportedException();
         public Task<FreezePolicy?> GetPurchaseFreezePolicyAsync(CancellationToken ct) => throw new NotSupportedException();
@@ -174,8 +174,11 @@ public sealed class MembershipDetailsTests
             throw new NotSupportedException();
         public Task CloseTransferFlagAsync(TransferReview review, CancellationToken ct) => throw new NotSupportedException();
         public Task<Voucher?> FindVoucherForUpdateAsync(string normalizedCode, CancellationToken ct) => throw new NotSupportedException();
-        public Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct) => throw new NotSupportedException();
-        public Task<List<Order>> LoadExpiredOrdersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct) =>
+        public Task<Voucher?> LockVoucherAsync(int id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct, int? requiredGrantId = null) => throw new NotSupportedException();
+        public Task<List<string>> ListExpiredOrderNumbersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<Order?> FindExpiredOrderForUpdateAsync(string number, DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct) =>
             throw new NotSupportedException();
         public Task<List<MemberMembership>> LoadCurrentMembershipsAsync(string[] userIds, DateOnly today, CancellationToken ct) =>
             throw new NotSupportedException();
@@ -184,7 +187,7 @@ public sealed class MembershipDetailsTests
             throw new NotSupportedException();
         public Task<List<Order>> LoadRenewalOrdersAsync(int[] membershipIds, bool forUpdate, CancellationToken ct) =>
             throw new NotSupportedException();
-        public Task<string?> FindRenewalPurchaserAsync(string orderNumber, CancellationToken ct) => throw new NotSupportedException();
+        public Task<OrderSettlementKeys?> FindSettlementKeysAsync(string orderNumber, CancellationToken ct) => throw new NotSupportedException();
         public Task<string[]> FindMembershipUsersDueAsync(DateOnly today, DateTime cutoffUtc, CancellationToken ct) =>
             throw new NotSupportedException();
         public Task<List<MemberMembership>> LoadDueMembershipsAsync(string[] userIds, DateOnly today, DateTime cutoffUtc, CancellationToken ct) =>

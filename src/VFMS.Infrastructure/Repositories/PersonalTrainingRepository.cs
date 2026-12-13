@@ -383,9 +383,6 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
                 payment.GatewayTransactionReference != null)
             .OrderByDescending(payment => payment.Id).ToListAsync(cancellationToken);
 
-    public Task<VoucherRedemption?> GetRedemptionForOrderAsync(int orderId, CancellationToken cancellationToken = default) =>
-        Context.VoucherRedemptions.Include(r => r.Voucher).SingleOrDefaultAsync(r => r.OrderId == orderId, cancellationToken);
-
     public Task<bool> IsTransferRecordedAsync(PaymentTransaction payment, string reference, CancellationToken cancellationToken = default) =>
         CheckoutRefunds.IsRecorded(Context, payment, reference, cancellationToken);
 

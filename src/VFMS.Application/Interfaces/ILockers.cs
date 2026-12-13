@@ -149,5 +149,5 @@ public interface ILockerService
 /// <summary>Applies a SePay transfer to a Locker order; null when the order is not a Locker order.</summary>
 public interface ILockerPaymentFulfillment
 {
-    Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, CancellationToken ct);
+    Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, Voucher? campaign, CancellationToken ct);
 }

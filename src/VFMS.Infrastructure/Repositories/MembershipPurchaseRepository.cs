@@ -11,12 +11,27 @@ namespace VFMS.Infrastructure.Repositories;
 
 public sealed partial class MembershipPurchaseRepository(VfmsDbContext context) : IMembershipPurchaseRepository
 {
-    public async Task<T> ExecuteInSerializableTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct)
+    public async Task<T> ExecuteInSerializableTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct,
+        bool retryDeadlocks = false)
     {
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        var result = await work();
-        await transaction.CommitAsync(ct);
-        return result;
+        for (var retry = 0; ; retry++)
+        {
+            try
+            {
+                await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+                var result = await work();
+                await transaction.CommitAsync(ct);
+                return result;
+            }
+            catch (Exception ex) when (retryDeadlocks && retry < 3 && !ct.IsCancellationRequested &&
+                                       AccountIdentityConflict.SqlErrorNumber(ex) == 1205)
+            {
+                // SQL Server rolled the victim back. Discard its tracked writes (including notices
+                // and invoices) and run the entire operation again in a fresh transaction.
+                context.ChangeTracker.Clear();
+                await Task.Delay((25 << retry) + Random.Shared.Next(25), ct);
+            }
+        }
     }
 
     public Task<List<Package>> LoadPlansAsync(int[] ids, CancellationToken ct) =>
@@ -58,12 +73,20 @@ public sealed partial class MembershipPurchaseRepository(VfmsDbContext context) 
     public Task<ApplicationRole?> GetMemberRoleAsync(CancellationToken ct) =>
         context.ApplicationRoles.SingleOrDefaultAsync(role => role.RoleName == nameof(UserRole.Member), ct);
 
+    // This must be a separate statement. A join with PaymentTransactions can take the
+    // payment lock first even when Orders is written first in the LINQ expression.
+    private async Task LockOrderRowAsync(string orderNumber, CancellationToken ct)
+    {
+        if (context.Database.IsSqlServer())
+            await context.Orders.FromSqlInterpolated(
+                $"SELECT * FROM [Orders] WITH (UPDLOCK, HOLDLOCK) WHERE [OrderNumber] = {orderNumber}")
+                .AsNoTracking().SingleOrDefaultAsync(ct);
+    }
+
     public async Task<Order?> FindOrderAsync(string orderNumber, string? purchaserId, bool forUpdate, CancellationToken ct, bool membershipOnly = false)
     {
-        var orders = forUpdate && context.Database.IsSqlServer()
-            ? context.Orders.FromSqlInterpolated($"SELECT * FROM [Orders] WITH (UPDLOCK, HOLDLOCK) WHERE [OrderNumber] = {orderNumber}")
-            : context.Orders;
-        var query = orders.Where(order => order.OrderNumber == orderNumber);
+        if (forUpdate) await LockOrderRowAsync(orderNumber, ct);
+        var query = context.Orders.Where(order => order.OrderNumber == orderNumber);
         if (purchaserId is not null)
             query = query.Where(order => order.PurchaserUserId == purchaserId);
         if (!forUpdate)
@@ -92,31 +115,44 @@ public sealed partial class MembershipPurchaseRepository(VfmsDbContext context) 
 
     public Task<Voucher?> FindVoucherForUpdateAsync(string normalizedCode, CancellationToken ct)
     {
-        // Voucher is always locked before the order during Apply. Do not join the mutable
-        // voucher from payment/order reads, which use the opposite order-first lifecycle lock.
+        // Apply and delayed settlement both lock the campaign before locking the order.
         var vouchers = context.Database.IsSqlServer()
             ? context.Vouchers.FromSqlInterpolated($"SELECT * FROM [Vouchers] WITH (XLOCK, HOLDLOCK) WHERE UPPER(LTRIM(RTRIM([Code]))) = {normalizedCode}")
             : context.Vouchers.Where(voucher => voucher.Code.Trim().ToUpper() == normalizedCode);
         return vouchers.SingleOrDefaultAsync(voucher => !voucher.IsDeleted, ct);
     }
 
-    public async Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct) =>
-        (await VoucherCapacityReader.ReadForUserAsync(context, [voucherId], purchaser.UserId, ct))[voucherId];
-
-    public Task<List<Order>> LoadExpiredOrdersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct)
+    public Task<Voucher?> LockVoucherAsync(int id, CancellationToken ct)
     {
-        var orders = context.Database.IsSqlServer()
-            ? context.Orders.FromSqlRaw("SELECT * FROM [Orders] WITH (UPDLOCK, HOLDLOCK)")
-            : context.Orders;
-        return orders.IgnoreQueryFilters().Where(order => !order.IsDeleted && order.OrderStatus == OrderStatus.Pending &&
+        var vouchers = context.Database.IsSqlServer()
+            ? context.Vouchers.FromSqlInterpolated($"SELECT * FROM [Vouchers] WITH (XLOCK, HOLDLOCK) WHERE [Id] = {id}")
+            : context.Vouchers.Where(v => v.Id == id);
+        return vouchers.AsNoTracking().SingleOrDefaultAsync(v => !v.IsDeleted, ct);
+    }
+
+    public async Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct,
+        int? requiredGrantId = null) =>
+        (await VoucherCapacityReader.ReadForUserAsync(context, [voucherId], purchaser.UserId, ct, requiredGrantId))[voucherId];
+
+    private IQueryable<Order> ExpiringOrders(DateTime onlineCutoff, DateTime cashCutoff) =>
+        context.Orders.IgnoreQueryFilters().Where(order => !order.IsDeleted && order.OrderStatus == OrderStatus.Pending &&
                 !order.PaymentTransaction!.IsDeleted &&
                 order.PaymentTransaction!.PaymentStatus == PaymentStatus.Pending &&
                 !context.PTPurchases.Any(p => p.OrderId == order.Id) &&
                 order.PaymentTransaction.LockerRentalContractId == null &&
                 ((order.Channel == OrderChannel.Online && order.CreatedAt <= onlineCutoff) ||
-                 (order.Channel == OrderChannel.Counter && order.CreatedAt <= cashCutoff)))
-            .OrderBy(order => order.CreatedAt).Take(100)
-            .Include(order => order.PaymentTransaction).Include(order => order.VoucherRedemption).ToListAsync(ct);
+                 (order.Channel == OrderChannel.Counter && order.CreatedAt <= cashCutoff)));
+
+    public Task<List<string>> ListExpiredOrderNumbersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct) =>
+        ExpiringOrders(onlineCutoff, cashCutoff).AsNoTracking()
+            .OrderBy(order => order.CreatedAt).ThenBy(order => order.Id)
+            .Select(order => order.OrderNumber).Take(100).ToListAsync(ct);
+
+    public async Task<Order?> FindExpiredOrderForUpdateAsync(string number, DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct)
+    {
+        await LockOrderRowAsync(number, ct);
+        return await ExpiringOrders(onlineCutoff, cashCutoff).Where(order => order.OrderNumber == number)
+            .Include(order => order.PaymentTransaction).Include(order => order.VoucherRedemption).SingleOrDefaultAsync(ct);
     }
 
     public Task<List<MemberMembership>> LoadCurrentMembershipsAsync(string[] userIds, DateOnly today, CancellationToken ct) =>
@@ -205,10 +241,12 @@ public sealed partial class MembershipPurchaseRepository(VfmsDbContext context) 
             .AsSplitQuery().ToListAsync(ct);
     }
 
-    public Task<string?> FindRenewalPurchaserAsync(string orderNumber, CancellationToken ct) =>
-        context.Orders.AsNoTracking()
-            .Where(order => order.OrderNumber == orderNumber && order.Items.Any(item => item.RenewedFromMembershipId != null))
-            .Select(order => order.PurchaserUserId).SingleOrDefaultAsync(ct);
+    public Task<OrderSettlementKeys?> FindSettlementKeysAsync(string orderNumber, CancellationToken ct) =>
+        context.Orders.AsNoTracking().Where(order => order.OrderNumber == orderNumber)
+            .Select(order => new OrderSettlementKeys(
+                order.Items.Any(item => item.RenewedFromMembershipId != null) ? order.PurchaserUserId : null,
+                order.VoucherRedemption != null && order.OrderStatus != OrderStatus.Paid
+                    ? order.VoucherRedemption.VoucherId : null)).SingleOrDefaultAsync(ct);
 
     public Task<string[]> FindMembershipUsersDueAsync(DateOnly today, DateTime activationCutoffUtc, CancellationToken ct) =>
         DueMemberships(today, activationCutoffUtc).Select(row => row.MemberUserId).Distinct()

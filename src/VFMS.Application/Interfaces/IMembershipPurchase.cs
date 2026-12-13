@@ -41,7 +41,7 @@ public sealed record SepayTransfer(string OrderNumber, string TransactionId, dec
 
 public interface IMembershipPurchaseRepository
 {
-    Task<T> ExecuteInSerializableTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct);
+    Task<T> ExecuteInSerializableTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct, bool retryDeadlocks = false);
     Task<List<Package>> LoadPlansAsync(int[] ids, CancellationToken ct);
     Task<FreezePolicy?> GetPurchaseFreezePolicyAsync(CancellationToken ct);
     /// <summary>Whether any yoga class can be booked now (YogaClassRules.Bookable): yoga-only plans are sold only then.</summary>
@@ -60,15 +60,18 @@ public interface IMembershipPurchaseRepository
     Task CloseTransferFlagAsync(TransferReview review, CancellationToken ct);
     Task<bool> SepayReferenceUsedAsync(string reference, CancellationToken ct);
     Task<Voucher?> FindVoucherForUpdateAsync(string normalizedCode, CancellationToken ct);
-    Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct);
-    Task<List<Order>> LoadExpiredOrdersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct);
+    Task<Voucher?> LockVoucherAsync(int id, CancellationToken ct);
+    Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct,
+        int? requiredGrantId = null);
+    Task<List<string>> ListExpiredOrderNumbersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct);
+    Task<Order?> FindExpiredOrderForUpdateAsync(string number, DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct);
     Task<List<MemberMembership>> LoadCurrentMembershipsAsync(string[] userIds, DateOnly today, CancellationToken ct);
     Task<List<OwnedMembership>> ListOwnedMembershipsAsync(string memberId, CancellationToken ct);
     Task<OwnedMembershipDetail?> FindOwnedMembershipAsync(string memberId, int membershipId, CancellationToken ct);
     Task<Gym?> GetRenewalPolicyGymAsync(CancellationToken ct);
     Task<List<MemberMembership>> LoadRenewableMembershipsAsync(string memberId, int? membershipId, CancellationToken ct);
     Task<List<Order>> LoadRenewalOrdersAsync(int[] membershipIds, bool forUpdate, CancellationToken ct);
-    Task<string?> FindRenewalPurchaserAsync(string orderNumber, CancellationToken ct);
+    Task<OrderSettlementKeys?> FindSettlementKeysAsync(string orderNumber, CancellationToken ct);
     Task<string[]> FindMembershipUsersDueAsync(DateOnly today, DateTime activationCutoffUtc, CancellationToken ct);
     Task<List<MemberMembership>> LoadDueMembershipsAsync(
         string[] userIds, DateOnly today, DateTime activationCutoffUtc, CancellationToken ct);
@@ -78,6 +81,8 @@ public interface IMembershipPurchaseRepository
     void Add(Notification notification);
     Task SaveChangesAsync(CancellationToken ct);
 }
+
+public sealed record OrderSettlementKeys(string? RenewalPurchaserId, int? VoucherId);
 
 public sealed record VoucherCapacity(int Confirmed = 0, int Reserved = 0, int PurchaserConfirmed = 0,
     int PurchaserReserved = 0, int GrantsAvailable = 0, int? AvailableGrantId = null);

@@ -137,9 +137,13 @@ public sealed partial class MembershipPurchaseService(
             return Result<SepayWebhookResponse>.Failure(verified.ErrorMessage!, verified.ErrorCode!, verified.StatusCode);
 
         var transfer = verified.Data!;
-        var renewalPurchaserId = await repository.FindRenewalPurchaserAsync(transfer.OrderNumber, ct);
+        var keys = await repository.FindSettlementKeysAsync(transfer.OrderNumber, ct);
+        var renewalPurchaserId = keys?.RenewalPurchaserId;
         return await repository.ExecuteInSerializableTransactionAsync(async () =>
         {
+            // Follow the voucher application lock order. The pre-read only identifies the lock
+            // to take. The actual redemption and its amount are checked on the locked order.
+            var campaign = keys?.VoucherId is { } id ? await repository.LockVoucherAsync(id, ct) : null;
             // Renewal creation and callbacks lock the member before inspecting renewal orders.
             if (renewalPurchaserId is not null)
                 await repository.LockUsersAsync([renewalPurchaserId], ct);
@@ -157,11 +161,11 @@ public sealed partial class MembershipPurchaseService(
 
             if (order.Items.Count == 0)
             {
-                var lockerResult = lockerPayment is null ? null : await lockerPayment.TryFulfillAsync(order, transfer, ct);
+                var lockerResult = lockerPayment is null ? null : await lockerPayment.TryFulfillAsync(order, transfer, campaign, ct);
                 return lockerResult ?? OrderNotFound<SepayWebhookResponse>();
             }
 
-            var ptResult = ptPayment is null ? null : await ptPayment.TryFulfillAsync(order, transfer, ct);
+            var ptResult = ptPayment is null ? null : await ptPayment.TryFulfillAsync(order, transfer, campaign, ct);
             if (ptResult is not null)
                 return ptResult;
 
@@ -179,7 +183,20 @@ public sealed partial class MembershipPurchaseService(
             var reason = order.OrderStatus == OrderStatus.Paid ? "ExtraTransfer" :
                 payment.AmountDue != transfer.Amount ? "AmountMismatch" :
                 transfer.TransferredAt >= ExpiresAt(order) ? "LateTransfer" :
-                !awaitingSettlement || !HasSafeVoucherSettlement(order) ? "CheckoutUnfulfilled" : null;
+                !awaitingSettlement ? "CheckoutUnfulfilled" : null;
+            VoucherRedemption? restore = null;
+            if (reason is null && !HasSafeVoucherSettlement(order))
+            {
+                var subtotal = order.Items.Sum(i => i.UnitPriceSnapshot);
+                if (order.OrderStatus == OrderStatus.Expired &&
+                    order.VoucherRedemption is { RedemptionStatus: VoucherRedemptionStatus.Released } released &&
+                    subtotal - released.DiscountAmount == payment.AmountDue &&
+                    await VoucherCheckoutRules.CanRestoreAsync(repository, campaign, released, order.Purchaser,
+                        subtotal, clock.GetUtcNow().UtcDateTime, ct))
+                    restore = released;
+                else
+                    reason = "VoucherUnavailable";
+            }
             if (reason is null && renewalPurchaserId is not null && !await PrepareRenewalFulfillmentAsync(order, ct))
                 reason = "CheckoutUnfulfilled";
             if (reason is not null)
@@ -207,9 +224,11 @@ public sealed partial class MembershipPurchaseService(
             // A corrected valid callback supersedes an open discrepancy on this same order.
             // Preserve the original evidence and remove it from the queue atomically with settlement.
             if (review is not null) review.IsDeleted = true;
+            // A rejected renewal must not reserve a voucher or cancel its replacement.
+            if (restore is not null) restore.RedemptionStatus = VoucherRedemptionStatus.Reserved;
             await FulfillAsync(order, transfer.Amount, transfer.TransferredAt, transfer.TransactionId, ct);
             return Result<SepayWebhookResponse>.Success(new(true));
-        }, ct);
+        }, ct, retryDeadlocks: true);
     }
 
     public Task<Result<MembershipPurchaseResponse>> ConfirmCashAsync(
@@ -244,21 +263,28 @@ public sealed partial class MembershipPurchaseService(
             return Result<MembershipPurchaseResponse>.Success(ToResponse(order, OrderStatus.Paid));
         }, ct);
 
-    public Task ExpireOrdersAsync(CancellationToken ct) =>
-        repository.ExecuteInSerializableTransactionAsync(async () =>
+    public async Task ExpireOrdersAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var online = now - OnlineWindow;
+        var cash = now - CashWindow;
+        var numbers = await repository.ListExpiredOrderNumbersAsync(online, cash, ct);
+        foreach (var number in numbers)
         {
-            var now = clock.GetUtcNow().UtcDateTime;
-            var expired = await repository.LoadExpiredOrdersAsync(now - OnlineWindow, now - CashWindow, ct);
-            foreach (var order in expired)
+            await repository.ExecuteInSerializableTransactionAsync(async () =>
             {
+                // A payment may have committed after selection. Recheck under the order lock.
+                var order = await repository.FindExpiredOrderForUpdateAsync(number, online, cash, ct);
+                if (order is null) return false;
                 order.OrderStatus = OrderStatus.Expired;
                 order.PaymentTransaction!.PaymentStatus = PaymentStatus.Cancelled;
                 if (order.VoucherRedemption is { RedemptionStatus: VoucherRedemptionStatus.Reserved } reservation)
                     reservation.RedemptionStatus = VoucherRedemptionStatus.Released;
-            }
-            await repository.SaveChangesAsync(ct);
-            return expired.Count;
-        }, ct);
+                await repository.SaveChangesAsync(ct);
+                return true;
+            }, ct, retryDeadlocks: true);
+        }
+    }
 
     private async Task FulfillAsync(
         Order order, decimal amount, DateTimeOffset transferredAt, string? gatewayReference, CancellationToken ct)

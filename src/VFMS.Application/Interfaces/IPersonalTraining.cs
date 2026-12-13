@@ -112,7 +112,6 @@ public interface IPersonalTrainingRepository : IAuditedRepository
 
     // ── Payments and vouchers (UC 4.4) ───────────────────────────
     Task<IReadOnlyList<PaymentTransaction>> GetRefundsAsync(int paymentId, CancellationToken cancellationToken = default);
-    Task<VoucherRedemption?> GetRedemptionForOrderAsync(int orderId, CancellationToken cancellationToken = default);
     Task<bool> IsTransferRecordedAsync(PaymentTransaction payment, string reference, CancellationToken cancellationToken = default);
     void RecordExtraTransfer(PaymentTransaction payment, SepayTransfer transfer, DateTime now);
     void RecordUnappliedTransfer(PaymentTransaction payment, SepayTransfer transfer, DateTime now);

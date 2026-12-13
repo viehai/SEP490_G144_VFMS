@@ -16,6 +16,40 @@ public sealed partial class MembershipPurchaseApiTests
 {
     private static readonly object LockerHandover = new { termsAccepted = true, identityVerified = true };
 
+    [Fact]
+    public async Task TimelyLockerTransferRestoresReleasedDiscountOnlyOnTheRentalFee()
+    {
+        var (lockerId, policyId) = await PrepareLocker();
+        await SeedCheckoutVoucherAsync();
+        using var member = Client("member", "Member");
+        var order = await CreateLockerCheckout(member, "/api/lockers/rentals", new { lockerId, policyId });
+        var number = order.GetProperty("orderNumber").GetString();
+        using var selected = await member.PostAsJsonAsync($"/api/lockers/orders/{number}/payment",
+            new { paymentMethod = "VietQR", voucherCode = "SAVE20" });
+        var checkout = await selected.Content.ReadFromJsonAsync<JsonElement>();
+        var deadline = new DateTimeOffset(checkout.GetProperty("expiresAt").GetDateTime());
+        _clock.Now = deadline.AddMinutes(6);
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ILockerService>().Expire(default);
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            Assert.Equal(VoucherRedemptionStatus.Released, (await db.VoucherRedemptions.SingleAsync()).RedemptionStatus);
+        }
+        var code = checkout.GetProperty("vietQr").GetProperty("transferContent").GetString()!;
+        using var callback = await NotifyTransferAsync(code, 300_000, 141107, deadline.AddMinutes(-1));
+        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+        await using var verify = _app.Services.CreateAsyncScope();
+        var data = verify.ServiceProvider.GetRequiredService<VfmsDbContext>();
+        var voucher = await data.VoucherRedemptions.SingleAsync();
+        Assert.Equal(VoucherRedemptionStatus.Confirmed, voucher.RedemptionStatus);
+        Assert.Equal(50_000, voucher.DiscountAmount);
+        var rental = await data.Orders.Include(o => o.PaymentTransaction).SingleAsync(o => o.OrderNumber == number);
+        Assert.Equal(rental.Id, voucher.OrderId);
+        Assert.Equal(OrderStatus.Paid, rental.OrderStatus);
+        Assert.Equal(300_000, rental.PaymentTransaction!.AmountReceived);
+        Assert.False(await data.TransferReviews.AnyAsync());
+    }
+
     [Theory]
     [InlineData("no-worker", true)]
     [InlineData("grace", true)]
