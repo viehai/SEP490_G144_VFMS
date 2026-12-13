@@ -2,8 +2,6 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using VFMS.Domain.Entities;
-using VFMS.Domain.Enums;
 using VFMS.Infrastructure.Data;
 
 namespace VFMS.IntegrationTests;
@@ -46,88 +44,59 @@ public sealed partial class LegacySchemaMigrationTests
             """, new SqlParameter("@id", DocumentId), new SqlParameter("@size", DocumentBytes.LongLength),
             new SqlParameter("@content", DocumentBytes));
 
-        await using var seed = new LegacySeedContext(new DbContextOptionsBuilder<VfmsDbContext>()
-            .UseSqlServer(database.ConnectionString).Options);
-        var gym = new Gym { GymName = "Migration regression gym" };
-        var user = new ApplicationUser
-        {
-            UserId = "migration-member", Gym = gym, FullName = "Migration member",
-            Email = "migration-member@example.test", PhoneNumber = "0900000031", PasswordHash = "test-only", AccountStatus = AccountStatus.Active
-        };
-        var package = new Package
-        {
-            Name = "Current package name", Price = 500000, PackageStatus = PackageStatus.Active,
-            Components = [new PackageComponent { ComponentType = ComponentType.GYM, DurationDays = 30, AllowFreeze = true }]
-        };
-        var order = new Order
-        {
-            Purchaser = user, OrderNumber = "LEGACY-MIGRATION-ORDER", Channel = OrderChannel.Online,
-            OrderStatus = OrderStatus.Paid, CompletedAt = new DateTime(2026, 11, 1, 8, 0, 0, DateTimeKind.Utc),
-            PaymentTransaction = new PaymentTransaction
-            {
-                GatewayName = "SePay", GatewayTransactionReference = "legacy-migration-payment",
-                PaymentMethod = PaymentMethod.VietQR, PaymentStatus = PaymentStatus.Paid, AmountDue = 500000,
-                AmountReceived = 500000, PaidAt = new DateTime(2026, 11, 1, 8, 0, 0, DateTimeKind.Utc),
-                Invoice = new Invoice
-                {
-                    InvoiceNumber = "LEGACY-MIGRATION-INVOICE", IssuedAt = new DateTime(2026, 11, 1, 8, 0, 0, DateTimeKind.Utc)
-                }
-            }
-        };
-        var membership = new MemberMembership
-        {
-            Member = user, PackageComponent = package.Components.Single(), MembershipStatus = MembershipStatus.Active,
-            StartDate = new DateOnly(2026, 11, 1), EndDate = new DateOnly(2026, 12, 7),
-            TotalFrozenDays = 7, FreezeCount = 1,
-            OrderItem = new OrderItem
-            {
-                Order = order, Package = package, Beneficiary = user, PackageNameSnapshot = "Legacy order snapshot",
-                UnitPriceSnapshot = 500000, ComponentTermsSnapshot = "Legacy purchased terms"
-            }
-        };
-        var freeze = new MembershipFreeze
-        {
-            MemberMembership = membership, RequestedByUser = user, ReviewedByUser = user,
-            RequestedStartDate = new DateOnly(2026, 11, 3), RequestedEndDate = new DateOnly(2026, 11, 9),
-            ActualStartDate = new DateOnly(2026, 11, 3), ActualEndDate = new DateOnly(2026, 11, 9),
-            Reason = "Legacy medical leave", SupportingDocumentId = DocumentId,
-            RequestStatus = FreezeRequestStatus.Approved, ReviewNote = "Approved before upgrade",
-            ReviewedAt = new DateTime(2026, 11, 2, 8, 0, 0, DateTimeKind.Utc), AppliedExpiryExtensionDays = 7,
-            AppliedPolicySnapshot = "Policy captured before upgrade"
-        };
-        seed.MembershipFreezes.Add(freeze);
-        await seed.SaveChangesAsync();
-        seed.AuditLogs.Add(new AuditLog
-        {
-            ActorUserId = user.UserId, AuditEntity = nameof(MembershipFreeze), EntityId = freeze.Id,
-            ActionType = AuditActionType.Update, NewValue = "Existing audit must remain",
-            OccurredAt = new DateTime(2026, 11, 2, 8, 0, 0, DateTimeKind.Utc)
-        });
-        await seed.SaveChangesAsync();
-        return (freeze.Id, membership.EndDate);
-    }
-
-    private sealed class LegacySeedContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Entity<ApplicationUser>().Ignore(row => row.AccountStatusBeforeLock);
-            modelBuilder.Entity<Gym>().Ignore(row => row.IsAcceptingTrainerApplications);
-            modelBuilder.Entity<Package>().Ignore(row => row.TargetAudience);
-            modelBuilder.Entity<Package>().Ignore(row => row.FreezeAllowanceOverrideDays);
-            modelBuilder.Entity<Package>().Ignore(row => row.FreezeAllowanceOverrideUnit);
-            modelBuilder.Entity<PackageComponent>().Ignore(row => row.MinFreezeDaysPerRequest);
-            modelBuilder.Entity<PackageComponent>().Ignore(row => row.YogaDifficultyLevel);
-            modelBuilder.Entity<MemberMembership>().Ignore(row => row.GrantedFreezeAllowanceDays);
-            modelBuilder.Entity<MemberMembership>().Ignore(row => row.GrantedFreezeCount);
-            modelBuilder.Entity<MemberMembership>().Ignore(row => row.GrantedMinFreezeDays);
-            modelBuilder.Entity<MemberMembership>().Ignore(row => row.GrantedMaxFreezeDays);
-            // The deployed legacy layout has only the Guid FK; the three inline fields arrive during upgrade.
-            modelBuilder.Entity<MembershipFreeze>().Ignore(row => row.SupportingDocumentFileName);
-            modelBuilder.Entity<MembershipFreeze>().Ignore(row => row.SupportingDocumentContentType);
-            modelBuilder.Entity<MembershipFreeze>().Ignore(row => row.SupportingDocumentContent);
-        }
+        // Seed the deployed November schema directly. In particular, PaymentTransactions
+        // still requires UserId here and MembershipFreezes only has the document FK.
+        var end = new DateOnly(2026, 12, 7);
+        var freezeId = await database.ScalarAsync<int>("""
+            DECLARE @now datetime2 = '2026-11-01T08:00:00', @user nvarchar(128) = N'migration-member';
+            INSERT dbo.Gyms (GymName, IsAcceptingMembers, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (N'Migration regression gym', 1, @now, @now, 0);
+            DECLARE @gym int = SCOPE_IDENTITY();
+            INSERT dbo.ApplicationUsers
+                (UserId, GymId, Id, FullName, Email, PhoneNumber, PasswordHash, AccountStatus, IsBanned, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (@user, @gym, 0, N'Migration member', 'migration-member@example.test', '0900000031', 'test-only', 'Active', 0, @now, @now, 0);
+            INSERT dbo.Packages (Name, Price, PackageStatus, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (N'Current package name', 500000, 'Active', @now, @now, 0);
+            DECLARE @plan int = SCOPE_IDENTITY();
+            INSERT dbo.PackageComponents (PackageId, ComponentType, DurationDays, AllowFreeze, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (@plan, 'GYM', 30, 1, @now, @now, 0);
+            DECLARE @component int = SCOPE_IDENTITY();
+            INSERT dbo.Orders (PurchaserUserId, OrderNumber, Channel, OrderStatus, CompletedAt, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (@user, 'LEGACY-MIGRATION-ORDER', 'Online', 'Paid', @now, @now, @now, 0);
+            DECLARE @orderId int = SCOPE_IDENTITY();
+            INSERT dbo.PaymentTransactions
+                (OrderId, UserId, GatewayName, GatewayTransactionReference, PaymentMethod, PaymentStatus,
+                 AmountDue, AmountReceived, PaidAt, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (@orderId, @user, 'SePay', 'legacy-migration-payment', 'VietQR', 'Paid', 500000, 500000, @now, @now, @now, 0);
+            DECLARE @payment int = SCOPE_IDENTITY();
+            INSERT dbo.Invoices (PaymentTransactionId, InvoiceNumber, IssuedAt, InvoiceStatus, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (@payment, 'LEGACY-MIGRATION-INVOICE', @now, 'Issued', @now, @now, 0);
+            -- ComponentTerms was serialized by the November checkout as a JSON array.
+            DECLARE @terms nvarchar(max) = CONCAT(N'[{"Id":', @component, N',"Type":0,"Days":30,"Months":null,"SessionCount":null}]');
+            INSERT dbo.OrderItems
+                (OrderId, PackageId, BeneficiaryUserId, PackageNameSnapshot, UnitPriceSnapshot, ComponentTermsSnapshot,
+                 CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (@orderId, @plan, @user, N'Legacy order snapshot', 500000, @terms, @now, @now, 0);
+            DECLARE @item int = SCOPE_IDENTITY();
+            INSERT dbo.MemberMemberships
+                (OrderItemId, PackageComponentId, MemberUserId, MembershipStatus, StartDate, EndDate, TotalFrozenDays,
+                 FreezeCount, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (@item, @component, @user, 'Active', '20261101', @endDate, 7, 1, @now, @now, 0);
+            DECLARE @membership int = SCOPE_IDENTITY();
+            INSERT dbo.MembershipFreezes
+                (MemberMembershipId, RequestedByUserId, ReviewedByUserId, RequestedStartDate, RequestedEndDate,
+                 ActualStartDate, ActualEndDate, Reason, SupportingDocumentId, RequestStatus, ReviewNote, ReviewedAt,
+                 AppliedExpiryExtensionDays, AppliedPolicySnapshot, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (@membership, @user, @user, '20261103', '20261109', '20261103', '20261109', N'Legacy medical leave',
+                    @document, 'Approved', N'Approved before upgrade', '2026-11-02T08:00:00',
+                    7, N'Policy captured before upgrade', @now, @now, 0);
+            DECLARE @freeze int = SCOPE_IDENTITY();
+            INSERT dbo.AuditLogs
+                (ActorUserId, AuditEntity, EntityId, ActionType, NewValue, OccurredAt, CreatedAt, UpdatedAt, IsDeleted)
+            VALUES (@user, 'MembershipFreeze', @freeze, 'Update', N'Existing audit must remain', '2026-11-02T08:00:00', @now, @now, 0);
+            SELECT @freeze;
+            """, new SqlParameter("@document", DocumentId), new SqlParameter("@endDate", end.ToDateTime(TimeOnly.MinValue)));
+        return (freezeId, end);
     }
 
     internal sealed class DisposableMigrationDatabase : IAsyncDisposable
@@ -162,6 +131,12 @@ public sealed partial class LegacySchemaMigrationTests
         public VfmsDbContext Context() => new(new DbContextOptionsBuilder<VfmsDbContext>()
             .UseSqlServer(ConnectionString).Options);
 
+        // These fixtures all start after trainer recruitment, before supplement pickup holds.
+        public Task<int> InsertNovemberGymAsync(string name) => ScalarAsync<int>("""
+            INSERT dbo.Gyms (GymName, IsAcceptingMembers, IsAcceptingTrainerApplications, CreatedAt, UpdatedAt, IsDeleted)
+            OUTPUT INSERTED.Id VALUES (@name, 1, 1, SYSUTCDATETIME(), SYSUTCDATETIME(), 0);
+            """, new SqlParameter("@name", name));
+
         public async Task ExecuteAsync(string sql, params SqlParameter[] parameters)
         {
             await using var connection = new SqlConnection(ConnectionString);
@@ -172,12 +147,13 @@ public sealed partial class LegacySchemaMigrationTests
             await command.ExecuteNonQueryAsync();
         }
 
-        public async Task<T> ScalarAsync<T>(string sql)
+        public async Task<T> ScalarAsync<T>(string sql, params SqlParameter[] parameters)
         {
             await using var connection = new SqlConnection(ConnectionString);
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = sql;
+            command.Parameters.AddRange(parameters);
             return (T)(await command.ExecuteScalarAsync())!;
         }
 
