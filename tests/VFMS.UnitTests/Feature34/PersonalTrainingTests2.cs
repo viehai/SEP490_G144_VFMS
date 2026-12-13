@@ -48,7 +48,7 @@ public sealed class CheckoutTests
     private static (PersonalTrainingService S, Stub<IPersonalTrainingRepository> R) Setup(bool accepting = true)
     {
         var (s, r, _) = PtKit.Build();
-        PtKit.Users(r, ("pt1", "PT"), ("m1", "Member"));
+        PtKit.Users(r, ("pt1", "PT"), ("m1", "Member"), ("pt2", "PT"), ("y1", "YogaInstructor"));
         r.Returns("GetPTProfileAsync", new TrainerProfile { PTUserId = "pt1", Level = TrainerLevel.Junior, AcceptingNewMembers = accepting });
         r.On("GetPTPackageAsync", a => (int)a[0]! switch { 1 => PtKit.Pkg(1, TrainerLevel.Junior), 2 => PtKit.Pkg(2, TrainerLevel.Senior), _ => null });
         r.Returns("GetPublishedSlotsAsync", PtKit.Slots(PtKit.Slot(1, DayOfWeek.Monday, 6), PtKit.Slot(2, DayOfWeek.Wednesday, 6), PtKit.Slot(3, DayOfWeek.Monday, 7), PtKit.Slot(4, DayOfWeek.Friday, 6)));
@@ -102,4 +102,9 @@ public sealed class CheckoutTests
         var (s, r) = Setup(); r.On("GetOccupyingSessionsAsync", _ => new[] { Busy() } as IReadOnlyList<PTSession>);
         Fail(await s.Checkout("m1", Rq(), default), "PT_MEMBER_SCHEDULE_CONFLICT");
     }
+
+    // A PT can learn with another PT; a Yoga Instructor can buy a PT package; nobody buys their own package.
+    [Fact] public async Task UTCID14() { var (s, r) = Setup(); var x = await s.Checkout("pt2", Rq(), default); Assert.True(x.IsSuccess, x.ErrorMessage); Assert.Equal("pt2", Assert.Single(r.Added.OfType<PTPurchase>()).MemberUserId); }
+    [Fact] public async Task UTCID15() { var (s, r) = Setup(); var x = await s.Checkout("y1", Rq(), default); Assert.True(x.IsSuccess, x.ErrorMessage); Assert.Equal("y1", Assert.Single(r.Added.OfType<PTPurchase>()).MemberUserId); }
+    [Fact] public async Task UTCID16() { var (s, r) = Setup(); Fail(await s.Checkout("pt1", Rq(), default), "PT_NOT_FOUND"); Assert.Empty(r.Added.OfType<PTPurchase>()); }
 }

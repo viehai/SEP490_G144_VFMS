@@ -99,4 +99,30 @@ public sealed class ReviewTests
     [Fact] public async Task UTCID15() { var app = A(TrainerApplicationStatus.Pending); var (s, _) = Setup(app); Ok(await s.Review(1, Rq("Interview", ""), "mgr", default)); Assert.Equal(TrainerApplicationStatus.Interviewing, app.ApplicationStatus); }
     [Fact] public async Task UTCID15b() { var (s, _) = Setup(A(TrainerApplicationStatus.Interviewing)); Fail(await s.Review(1, Rq("Interview", " "), "mgr", default), "TRAINER_VALIDATION"); }
     [Fact] public async Task UTCID16() { var (s, _) = Setup(A(TrainerApplicationStatus.Interviewing)); Fail(await s.Review(1, Rq("Hire", null, "Expert"), "mgr", default), "TRAINER_VALIDATION"); }
+
+    // Hiring a known account: an unpaid gym order blocks it; a live gym membership (and its freeze) ends with no refund.
+    [Fact]
+    public async Task UTCID17()
+    {
+        var (s, r) = Setup(A(TrainerApplicationStatus.UnderReview, applicant: "u1"));
+        r.Returns("GetUserAsync", new ApplicationUser { UserId = "u1", Email = "applicant@example.com", AccountStatus = AccountStatus.Active })
+         .Returns("HasPendingGymOrderAsync", true);
+        Fail(await s.Review(1, Rq("Hire", null, "Junior", "u1"), "mgr", default), "TRAINER_MEMBER_PENDING_ORDER");
+    }
+
+    [Fact]
+    public async Task UTCID18()
+    {
+        var freeze = new MembershipFreeze { RequestStatus = FreezeRequestStatus.Active };
+        var membership = new MemberMembership { Id = 5, MemberUserId = "u1", MembershipStatus = MembershipStatus.Active, MembershipFreezes = [freeze] };
+        var app = A(TrainerApplicationStatus.UnderReview, applicant: "u1");
+        app.ConsentAt = DateTime.UtcNow; app.AcknowledgedGymMembershipIds = [5];
+        var (s, r) = Setup(app);
+        r.Returns("GetUserAsync", new ApplicationUser { UserId = "u1", Email = "applicant@example.com", AccountStatus = AccountStatus.Active })
+         .Returns("GetLiveGymMembershipsAsync", new List<MemberMembership> { membership })
+         .Returns("GetTrainerRoleAsync", new TrainerRole { Id = 1, RoleName = "PT", Role = new ApplicationRole { Id = 7, RoleName = "PT" } })
+         .Returns("GetDefaultGymAsync", new Gym { Id = 1 });
+        Ok(await s.Review(1, Rq("Hire", null, "Junior", "u1"), "mgr", default));
+        Assert.Equal(MembershipStatus.Cancelled, membership.MembershipStatus); Assert.Equal(FreezeRequestStatus.Cancelled, freeze.RequestStatus);
+    }
 }
