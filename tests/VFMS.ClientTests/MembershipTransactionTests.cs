@@ -252,6 +252,27 @@ public sealed partial class MembershipPlanApiClientTests
     }
 
     [Fact]
+    public async Task TransactionDetail_ShowsEachTransferUnderThePurchasedServiceWithoutStaffActions()
+    {
+        var detail = TransactionDetailData();
+        var received = detail.Transaction.CreatedAt;
+        detail = detail with
+        {
+            Transaction = detail.Transaction with { Categories = TransactionCategory.PT, IsRenewal = false },
+            Transfers = [new(350_000, received, null), new(150_000, received, received.AddHours(1))]
+        };
+        var html = WebUtility.HtmlDecode(await RenderTransactionPageAsync<TransactionDetail>(detail,
+            parameters: new() { [nameof(TransactionDetail.OrderId)] = 7 }));
+        Assert.Contains("Mua gói PT", html);
+        Assert.Contains("350.000 ₫", html);
+        Assert.Contains("Chờ lễ tân xử lý", html);
+        Assert.Contains("150.000 ₫", html);
+        Assert.Contains("Đã xử lý ·", html);
+        Assert.DoesNotContain("Ghi chú xử lý nội bộ", html);
+        Assert.DoesNotContain("Xác nhận đã xử lý", html);
+    }
+
+    [Fact]
     public async Task TransactionDetail_NoChargeUsesZeroAmountsAndDoesNotClaimAnExternalPayment()
     {
         var detail = TransactionDetailData();

@@ -337,7 +337,8 @@ public sealed partial class LockerService
     private static LockerCheckout Checkout(PaymentTransaction charge, DateTime now, VietQrPaymentResponse? qr = null)
     {
         var order = charge.Order;
-        var status = charge.RefundStatus == "Refunded" && charge.RefundAmount == charge.AmountReceived ? "Refunded" :
+        var status = charge.RefundStatus == "Resolved" ? "TransferResolved" :
+            charge.RefundStatus == "Refunded" && charge.RefundAmount == charge.AmountReceived ? "Refunded" :
             charge.RefundStatus == "Failed" ? "RefundFailed" :
             charge.RefundStatus == "Pending" ? "RefundPending" :
             order.OrderStatus == OrderStatus.Pending && HoldDeadline(charge) <= now ? "Expired" :

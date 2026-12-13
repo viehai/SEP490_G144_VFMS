@@ -59,13 +59,17 @@
             @if (order.Refunds is { Count: > 0 } refunds)
             {
                 <section class="trainer-stack">
-                    <h3>Các khoản chuyển chưa được áp dụng</h3>
+                    <h3>Khoản chuyển cần xác minh</h3>
+                    @if (refunds.Any(item => item.Status is "Pending" or "Failed"))
+                    {
+                        <p>Khoản chuyển chưa được áp dụng vào đơn. Vui lòng cung cấp mã đơn cho lễ tân để được hỗ trợ.</p>
+                    }
                     <ul class="trainer-list">
                         @foreach (var refund in refunds)
                         {
                             <li @key="refund.Id" class="trainer-row trainer-between">
                                 <span>@Money(refund.Amount) · @LocalTime(refund.ReceivedAt)</span>
-                                <TrainerStatus Status="@(refund.Status switch { "Refunded" => "Refunded", "Failed" => "RefundFailed", _ => "RefundPending" })" />
+                                <TrainerStatus Status="@(refund.Status is "Resolved" or "Refunded" ? "TransferResolved" : "RefundPending")" />
                             </li>
                         }
                     </ul>

@@ -26,7 +26,10 @@ public sealed record OwnedMembershipTransaction(
 
 public sealed record OwnedMembershipTransactionDetail(
     OwnedMembershipTransaction Transaction, DateTime? PaidAt, IReadOnlyList<OwnedMembershipTransactionItem> Items,
-    OwnedMembershipTransactionVoucher? Voucher, OwnedMembershipTransactionInvoice? Invoice, string? PurchaserName = null);
+    OwnedMembershipTransactionVoucher? Voucher, OwnedMembershipTransactionInvoice? Invoice, string? PurchaserName = null,
+    IReadOnlyList<OwnedTransferReview>? Transfers = null);
+
+public sealed record OwnedTransferReview(decimal Amount, DateTime ReceivedAt, DateTime? ResolvedAt);
 
 public sealed record OwnedMembershipTransactionItem(
     string PlanName, decimal UnitPrice, bool IsForPurchaser, DateOnly? ActivationStartDate, bool IsRenewal);

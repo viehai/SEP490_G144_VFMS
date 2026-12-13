@@ -21,8 +21,10 @@ public interface IMembershipPurchaseService
     Task<Result<MembershipPurchaseResponse>> RenewAsync(string memberId, int membershipId, CancellationToken ct);
     Task<Result<MembershipPurchaseResponse>> ConfirmCashAsync(
         string staffId, string orderNumber, decimal amount, string? ipAddress, CancellationToken ct);
-    Task<Result<PagedResponse<StaffPackageOrderResponse>>> ListStaffOrdersAsync(
+    Task<Result<StaffPackageOrderPage>> ListStaffOrdersAsync(
         string staffId, StaffPackageOrderQuery query, CancellationToken ct);
+    Task<Result<ResolveTransferResponse>> ResolveTransferAsync(string staffId, string orderNumber, int reviewId,
+        ResolveTransferRequest request, string? ipAddress, CancellationToken ct);
     Task<Result<SepayWebhookResponse>> ConfirmSepayAsync(
         string authorization, string timestamp, string signature, byte[] rawBody, CancellationToken ct);
     Task ExpireOrdersAsync(CancellationToken ct);
@@ -50,8 +52,12 @@ public interface IMembershipPurchaseRepository
     Task<List<ApplicationUser>> LockUsersAsync(string[] userIds, CancellationToken ct);
     Task<ApplicationRole?> GetMemberRoleAsync(CancellationToken ct);
     Task<Order?> FindOrderAsync(string orderNumber, string? purchaserId, bool forUpdate, CancellationToken ct, bool membershipOnly = false);
-    Task<PagedResponse<StaffPackageOrderResponse>> ListStaffOrdersAsync(int gymId, StaffPackageOrderFilter filter,
+    Task<StaffPackageOrderPage> ListStaffOrdersAsync(int gymId, StaffPackageOrderFilter filter,
         DateTime nowUtc, CancellationToken ct);
+    Task<TransferReview?> FindTransferReviewAsync(string reference, CancellationToken ct);
+    Task<TransferReview?> LockTransferReviewAsync(int gymId, string orderNumber, int reviewId, CancellationToken ct);
+    void Add(TransferReview review);
+    Task CloseTransferFlagAsync(TransferReview review, CancellationToken ct);
     Task<bool> SepayReferenceUsedAsync(string reference, CancellationToken ct);
     Task<Voucher?> FindVoucherForUpdateAsync(string normalizedCode, CancellationToken ct);
     Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct);
@@ -79,4 +85,5 @@ public sealed record VoucherCapacity(int Confirmed = 0, int Reserved = 0, int Pu
 public sealed record StaffPackageOrderFilter(
     string? Search, OrderStatus? Status, ComponentType? ServiceType, PaymentMethod? Method,
     PaymentStatus? PaymentStatus, bool WithoutMethod, bool WithoutPaymentStatus,
-    DateTime? FromUtc, DateTime? BeforeUtc, int Page, int PageSize, bool NewestFirst = false, bool LockerOnly = false);
+    DateTime? FromUtc, DateTime? BeforeUtc, int Page, int PageSize, bool NewestFirst = false, bool LockerOnly = false,
+    string? ReviewStatus = null, bool IncludeReviews = false, bool CanResolve = false);

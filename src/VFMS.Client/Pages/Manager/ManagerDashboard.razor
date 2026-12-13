@@ -32,7 +32,7 @@
             <DashboardTrend Points="data.Revenue" Bars="true" Unit="Doanh thu (₫)" /></section>
             <section class="dash-panel"><header><h2>Tình hình hội viên</h2></header>
                 <DashboardDonut Items="data.Memberships" Center="data.ActiveMembers" Caption="hội viên đang hoạt động" Label="MemberLabel" /></section>
-            <section class="dash-panel"><header><h2>Đơn hàng gần đây</h2></header><DashboardOrders Rows="data.Recent" ShowMethod="true" /></section>
+            <section class="dash-panel"><header><h2>Đơn hàng gần đây</h2><a href="/staff/membership-cash-receipt">Xem đơn gói tập →</a></header><DashboardOrders Rows="data.Recent" ShowMethod="true" /></section>
             <section class="dash-panel"><header><h2>Chờ thu tiền tại quầy</h2><DashboardIcon Name="money" /></header>
                 @if (data.Counter.Count == 0) { <p class="dash-message">Không có đơn gói chờ thu tiền mặt.</p> }
                 else { <ul class="dash-list">@foreach (var order in data.Counter) {

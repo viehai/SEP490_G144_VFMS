@@ -53,7 +53,9 @@ public sealed partial class DashboardQueries
                 orderby n.NotifiedAt descending, n.Id descending
                 select new DashboardNotice(n.Title, n.Message, n.NotifiedAt, n.IsRead, n.Id, n.EntityType, n.EntityId)
                 {
-                    TargetType = yogaLearner ? DashboardNoticeTargets.YogaLearner : checkout ? DashboardNoticeTargets.PTCheckout :
+                    TargetType = n.EntityType == nameof(Order) && db.TransferReviews.Any(r =>
+                        r.OrderId == n.EntityId && r.Order.PurchaserUserId == n.RecipientUserId) ? DashboardNoticeTargets.OrderReview :
+                        yogaLearner ? DashboardNoticeTargets.YogaLearner : checkout ? DashboardNoticeTargets.PTCheckout :
                         learner ? DashboardNoticeTargets.PTLearner : teacher ? DashboardNoticeTargets.PTTrainer : null,
                     ContractId = !checkout && (learner || teacher) ? item.ContractId : null,
                     PTOrderNumber = checkout ? order!.OrderNumber : null

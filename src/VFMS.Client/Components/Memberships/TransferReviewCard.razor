@@ -1,0 +1,74 @@
+@using VFMS.Client.Components.Operations
+@using VFMS.Contracts.Memberships
+
+<article class="review @(Closed ? "closed" : "")" aria-label="Giao dịch @Transfer.GatewayReference">
+    <header>
+        <strong>@OperationsText.Money(Transfer.Amount)</strong>
+        <span class="state">@(Closed ? "Đã xử lý" : "Cần xử lý")</span>
+    </header>
+    <div class="metadata">
+        <span>Mã giao dịch @Transfer.GatewayReference</span>
+        <span>Nhận lúc @TransactionDisplay.Date(Transfer.ReceivedAt)</span>
+    </div>
+    <p class="reason">@Reason</p>
+
+    @if (Transfer.ResolvedAt is { } at)
+    {
+        <div class="outcome">
+            <strong>@Transfer.ResolvedBy</strong> · @TransactionDisplay.Date(at)
+            <p class="note">@Transfer.Note</p>
+        </div>
+    }
+    else if (CanResolve)
+    {
+        <form @onsubmit="ConfirmAsync" @onsubmit:preventDefault>
+            <fieldset disabled="@Busy">
+                <label class="@Ui.Label" for="resolution-@Transfer.Id">Ghi chú xử lý nội bộ (bắt buộc)</label>
+                <textarea id="resolution-@Transfer.Id" class="@Ui.Field" rows="3" required
+                          aria-describedby="resolution-help-@Transfer.Id" maxlength="@ResolveTransferRequest.MaxNoteLength"
+                          placeholder="Ghi lại cách đã giải quyết với khách hàng"
+                          @bind="_note" @bind:event="oninput"></textarea>
+                <div id="resolution-help-@Transfer.Id" class="metadata">
+                    <span>Chỉ lễ tân và quản lý tại cơ sở xem được ghi chú.</span>
+                    <span>@_note.Length/@ResolveTransferRequest.MaxNoteLength</span>
+                </div>
+                <label class="confirmation">
+                    <input type="checkbox" required @bind="_confirmed" />
+                    Tôi xác nhận đã giải quyết khoản chuyển này với khách hàng.
+                </label>
+                <div class="submit-row">
+                    <p>Khách sẽ nhận thông báo. Thao tác này không chuyển tiền hay thay đổi đơn hàng.</p>
+                    <button type="submit" class="@Ui.PrimaryButton min-h-[44px]" disabled="@(!Ready)"
+                            aria-label="Xác nhận đã xử lý giao dịch @Transfer.GatewayReference">Xác nhận đã xử lý</button>
+                </div>
+            </fieldset>
+        </form>
+    }
+</article>
+
+@code {
+    [Parameter, EditorRequired] public StaffTransferReview Transfer { get; set; } = default!;
+    [Parameter] public bool IsPT { get; set; }
+    [Parameter] public bool CanResolve { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<(int ReviewId, ResolveTransferRequest Request)> OnResolve { get; set; }
+
+    private string _note = "";
+    private bool _confirmed;
+    private bool Closed => Transfer.ResolvedAt is not null;
+    private bool Ready => !Busy && CanResolve && !Closed && _confirmed &&
+        !string.IsNullOrWhiteSpace(_note) && _note.Length <= ResolveTransferRequest.MaxNoteLength;
+    private string Reason => Transfer.Reason switch
+    {
+        "AmountMismatch" => "Số tiền chuyển khác số tiền phải trả.",
+        "ExtraTransfer" => "Đã nhận thêm một khoản chuyển cho cùng đơn hàng.",
+        "LateTransfer" => "Khách chuyển tiền sau hạn thanh toán.",
+        "KeyNotCollected" => "Khách chưa nhận chìa khóa tủ trong thời hạn quy định.",
+        _ when IsPT => "Đã nhận tiền nhưng không thể xác nhận lịch tập PT.",
+        _ => "Đã nhận tiền nhưng chưa thể áp dụng vào đơn hàng."
+    };
+
+    private Task ConfirmAsync() => Ready
+        ? OnResolve.InvokeAsync((Transfer.Id, new ResolveTransferRequest(_confirmed, _note.Trim())))
+        : Task.CompletedTask;
+}

@@ -21,6 +21,7 @@ public static class DashboardNoticeTargets
     public const string PTLearner = nameof(PTLearner);
     public const string PTTrainer = nameof(PTTrainer);
     public const string PTCheckout = nameof(PTCheckout);
+    public const string OrderReview = nameof(OrderReview);
     public const string YogaLearner = nameof(YogaLearner);
 }
 

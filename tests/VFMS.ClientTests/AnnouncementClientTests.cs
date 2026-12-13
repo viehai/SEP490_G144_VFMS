@@ -9,6 +9,16 @@ namespace VFMS.ClientTests;
 public sealed class AnnouncementClientTests
 {
     [Fact]
+    public void TransferReviewNotificationOpensTheBuyersOriginalOrder()
+    {
+        var notice = new DashboardNotice("Đã xử lý", "m", DateTime.UtcNow, false, 1, "Order", 78)
+        {
+            TargetType = DashboardNoticeTargets.OrderReview
+        };
+        Assert.Equal("/my-transactions/78", NotificationLinks.For(notice, role => role == "Member"));
+    }
+
+    [Fact]
     public void ExpiryPickerNeverOffersAnEndOfDayBeyondSixtyDaysFromPublication()
     {
         var form = new AnnouncementForm { SchedulePublication = true, PublishAtLocal = new(2026, 12, 5, 10, 30, 0) };

@@ -36,7 +36,8 @@ public sealed class CheckoutRefundsController(VfmsDbContext db) : ControllerBase
         if (staff is null)
             return Forbid();
         var records = await RefundRequests.AsNoTracking()
-            .Where(r => r.Order.Purchaser.GymId == staff.GymId && r.RefundStatus != "Refunded")
+            .Where(r => r.Order.Purchaser.GymId == staff.GymId &&
+                (r.RefundStatus == "Pending" || r.RefundStatus == "Failed"))
             .OrderBy(r => r.Id).Take(100).ToListAsync(ct);
         return Ok(records.Select(View));
     }

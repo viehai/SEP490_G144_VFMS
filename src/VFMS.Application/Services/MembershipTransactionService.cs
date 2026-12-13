@@ -55,7 +55,8 @@ public sealed class MembershipTransactionService(IMembershipTransactionRepositor
             row.Invoice is { } invoice
                 ? new(invoice.InvoiceNumber, Utc(invoice.IssuedAt), invoice.InvoiceStatus.ToString()) : null,
             row.PurchaserName, row.Transaction.OrderStatus == OrderStatus.Paid &&
-                row.Transaction.PaymentStatus == PaymentStatus.Paid && row.Invoice?.InvoiceStatus == InvoiceStatus.Issued));
+                row.Transaction.PaymentStatus == PaymentStatus.Paid && row.Invoice?.InvoiceStatus == InvoiceStatus.Issued,
+            row.Transfers?.Select(r => new BuyerTransferReview(r.Amount, Utc(r.ReceivedAt), Utc(r.ResolvedAt))).ToArray()));
     }
 
     private static MembershipTransactionSummaryResponse ToSummary(OwnedMembershipTransaction row) =>

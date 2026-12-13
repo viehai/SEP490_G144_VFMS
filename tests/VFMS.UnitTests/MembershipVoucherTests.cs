@@ -216,6 +216,9 @@ public sealed class MembershipVoucherTests
         var result = await fixture.Service.ConfirmSepayAsync("", "", "", [], default);
 
         Assert.False(result.IsSuccess);
+        var review = Assert.Single(fixture.Repository.Reviews);
+        Assert.Equal(("AmountMismatch", 500000m), (review.Reason, review.Amount));
+        Assert.Null(review.ResolvedAt);
         Assert.Equal(OrderStatus.Pending, fixture.Order.OrderStatus);
         Assert.Equal(VoucherRedemptionStatus.Reserved, fixture.Order.VoucherRedemption!.RedemptionStatus);
     }
@@ -400,7 +403,7 @@ public sealed class MembershipVoucherTests
         public Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct) => Task.FromResult(new VoucherCapacity(Confirmed, Reserved));
         public Task<Order?> FindOrderAsync(string orderNumber, string? purchaserId, bool forUpdate, CancellationToken ct, bool membershipOnly = false) =>
             Task.FromResult(orderNumber == Order.OrderNumber && (purchaserId is null || purchaserId == Order.PurchaserUserId) ? Order : null);
-        public Task<PagedResponse<StaffPackageOrderResponse>> ListStaffOrdersAsync(int gymId, StaffPackageOrderFilter filter,
+        public Task<StaffPackageOrderPage> ListStaffOrdersAsync(int gymId, StaffPackageOrderFilter filter,
             DateTime nowUtc, CancellationToken ct) => throw new NotSupportedException();
         public Task SaveChangesAsync(CancellationToken ct) { SaveCount++; return Task.CompletedTask; }
         public Task<List<ApplicationUser>> LockUsersAsync(string[] userIds, CancellationToken ct) => Task.FromResult(new List<ApplicationUser> { Buyer });
@@ -408,6 +411,13 @@ public sealed class MembershipVoucherTests
         public Task<List<MemberMembership>> LoadCurrentMembershipsAsync(string[] userIds, DateOnly today, CancellationToken ct) => Task.FromResult(new List<MemberMembership>());
         public Task<string?> FindRenewalPurchaserAsync(string orderNumber, CancellationToken ct) => Task.FromResult<string?>(null);
         public Task<bool> SepayReferenceUsedAsync(string reference, CancellationToken ct) => Task.FromResult(false);
+        public List<TransferReview> Reviews { get; } = [];
+        public void Add(TransferReview review) => Reviews.Add(review);
+        public Task<TransferReview?> FindTransferReviewAsync(string reference, CancellationToken ct) =>
+            Task.FromResult(Reviews.SingleOrDefault(r => !r.IsDeleted && r.GatewayReference == reference));
+        public Task<TransferReview?> LockTransferReviewAsync(int gymId, string number, int id, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task CloseTransferFlagAsync(TransferReview review, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Order>> LoadExpiredOrdersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct) =>
             Task.FromResult(Order.OrderStatus == OrderStatus.Pending && Order.PaymentTransaction!.PaymentStatus == PaymentStatus.Pending &&
                 Order.CreatedAt <= (Order.Channel == OrderChannel.Online ? onlineCutoff : cashCutoff) ? new List<Order> { Order } : []);

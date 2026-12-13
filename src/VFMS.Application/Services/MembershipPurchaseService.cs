@@ -151,6 +151,10 @@ public sealed partial class MembershipPurchaseService(
             if (order.OrderStatus == OrderStatus.Paid && payment.GatewayTransactionReference == transfer.TransactionId)
                 return Result<SepayWebhookResponse>.Success(new(true));
 
+            var review = await repository.FindTransferReviewAsync(transfer.TransactionId, ct);
+            if (review is not null && review.OrderId != order.Id)
+                return PaymentRejected<SepayWebhookResponse>();
+
             if (order.Items.Count == 0)
             {
                 var lockerResult = lockerPayment is null ? null : await lockerPayment.TryFulfillAsync(order, transfer, ct);
@@ -165,17 +169,44 @@ public sealed partial class MembershipPurchaseService(
             var awaitingSettlement = (order.OrderStatus, payment.PaymentStatus) is
                 (OrderStatus.Pending, PaymentStatus.Pending) or (OrderStatus.Expired, PaymentStatus.Cancelled);
             var createdSecond = DateTimeOffset.FromUnixTimeSeconds(Utc(order.CreatedAt).ToUnixTimeSeconds());
-            if (!awaitingSettlement ||
-                !HasSafeVoucherSettlement(order) ||
-                payment.AmountDue != transfer.Amount ||
-                transfer.TransferredAt < createdSecond ||
-                transfer.TransferredAt >= ExpiresAt(order) ||
+            if (transfer.TransferredAt < createdSecond ||
+                (review is not null && (review.ResolvedAt is not null || review.Reason != "AmountMismatch" ||
+                    review.Amount == transfer.Amount)) ||
                 await repository.SepayReferenceUsedAsync(transfer.TransactionId, ct))
                 return PaymentRejected<SepayWebhookResponse>();
 
-            if (renewalPurchaserId is not null && !await PrepareRenewalFulfillmentAsync(order, ct))
+            // A rejected membership checkout may still represent a verified incoming transfer.
+            var reason = order.OrderStatus == OrderStatus.Paid ? "ExtraTransfer" :
+                payment.AmountDue != transfer.Amount ? "AmountMismatch" :
+                transfer.TransferredAt >= ExpiresAt(order) ? "LateTransfer" :
+                !awaitingSettlement || !HasSafeVoucherSettlement(order) ? "CheckoutUnfulfilled" : null;
+            if (reason is null && renewalPurchaserId is not null && !await PrepareRenewalFulfillmentAsync(order, ct))
+                reason = "CheckoutUnfulfilled";
+            if (reason is not null)
+            {
+                if (review is null)
+                {
+                    repository.Add(new TransferReview
+                    {
+                        OrderId = order.Id, GatewayReference = transfer.TransactionId, Amount = transfer.Amount,
+                        ReceivedAt = transfer.TransferredAt.UtcDateTime, Reason = reason
+                    });
+                    repository.Add(new Notification
+                    {
+                        RecipientUserId = order.PurchaserUserId, NotificationType = "Payment",
+                        Title = "Thanh toán cần xác minh",
+                        Message = $"Khoản chuyển {transfer.Amount:N0} VND của đơn {order.OrderNumber} chưa được áp dụng. " +
+                            "Vui lòng liên hệ lễ tân để được hỗ trợ.",
+                        EntityType = nameof(Order), EntityId = order.Id, NotifiedAt = clock.GetUtcNow().UtcDateTime
+                    });
+                    await repository.SaveChangesAsync(ct);
+                }
                 return PaymentRejected<SepayWebhookResponse>();
+            }
 
+            // A corrected valid callback supersedes an open discrepancy on this same order.
+            // Preserve the original evidence and remove it from the queue atomically with settlement.
+            if (review is not null) review.IsDeleted = true;
             await FulfillAsync(order, transfer.Amount, transfer.TransferredAt, transfer.TransactionId, ct);
             return Result<SepayWebhookResponse>.Success(new(true));
         }, ct);

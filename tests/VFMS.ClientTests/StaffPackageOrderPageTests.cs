@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using VFMS.Client.Auth;
 using VFMS.Client.Pages.Staff;
 using VFMS.Client.Components.Payments;
+using VFMS.Client.Components.Memberships;
 using VFMS.Client.Services;
 using VFMS.Contracts.Auth;
 using VFMS.Contracts.Common;
@@ -126,16 +127,94 @@ public sealed partial class MembershipPlanApiClientTests
         Assert.Equal(2, listRequests);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StaffTransferReviewRequiresConfirmationAndManagerViewIsReadOnly(bool canResolve)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var transfer = new StaffTransferReview(7, "330910", 150_000, now, "AmountMismatch", null, null, null);
+        var order = new StaffPackageOrderResponse(1, "ORD-TRANSFER", "Khách tại quầy", now, now.AddMinutes(15),
+            "Expired", "Cancelled", "VietQR", 300_000, 150_000, now, null, "Pending", true, false, ["PT"], [new("PT", 300_000)])
+        {
+            Transfers = [transfer], CanResolveTransfers = canResolve
+        };
+        var submissions = 0;
+        var filtered = false;
+        using var http = new HttpClient(new FakeHandler(async request =>
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                filtered = request.RequestUri!.Query.Contains("reviewStatus=Pending");
+                var rows = filtered && submissions > 0 ? Array.Empty<StaffPackageOrderResponse>() : [order];
+                return Json(new StaffPackageOrderPage(1, 20, rows.Length, rows, rows.Length));
+            }
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("/api/staff/membership-purchases/ORD-TRANSFER/transfers/7/resolve", request.RequestUri!.AbsolutePath);
+            Assert.Equal(new ResolveTransferRequest(true, "Đã đối chiếu"), await request.Content!.ReadFromJsonAsync<ResolveTransferRequest>());
+            submissions++;
+            return Json(new ResolveTransferResponse(7, now));
+        })) { BaseAddress = new Uri("https://api.example.test/") };
+        var role = canResolve ? "Staff" : "Manager";
+        var login = new LoginResponse("access-token", "refresh-token", "Bearer", 1800, "user", role, "user@example.test", [role]);
+        var storage = new ReadOnlyStorage(JsonSerializer.Serialize(new StoredAuthSession(login, now.AddMinutes(20), false)));
+        using var auth = new AuthApiClient(http);
+        var session = new AuthSession(storage, auth);
+        using var plans = new MembershipPlanApiClient(http, session);
+        using var training = new PersonalTrainingApiClient(http, session);
+        var activator = new StaffOrderPageActivator();
+        await using var services = new ServiceCollection().AddLogging()
+            .AddSingleton(plans).AddSingleton(training)
+            .AddSingleton(new LockerApiClient(new VfmsApiClient(http, session)))
+            .AddSingleton<IComponentActivator>(activator).BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var view = await renderer.RenderComponentAsync<MembershipCashReceipt>();
+            string Html() => WebUtility.HtmlDecode(view.ToHtmlString());
+            Assert.Contains("Cần xử lý (1)", Html());
+            Assert.Contains("1 khoản cần xử lý", Html());
+            Assert.DoesNotContain("Thu tiền đơn ORD-TRANSFER", Html());
+            var page = activator.Page!;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var events = (IHandleEvent)page;
+            var filter = page.GetType().GetMethod("SelectReviewAsync", flags)!.CreateDelegate<Func<string, Task>>(page);
+            await events.HandleEventAsync(new EventCallbackWorkItem(filter), "Pending");
+            Assert.True(filtered);
+            var open = page.GetType().GetMethod("OpenDetails", flags)!.CreateDelegate<Action<StaffPackageOrderResponse>>(page);
+            await events.HandleEventAsync(new EventCallbackWorkItem(open), order);
+            Assert.Contains("Mã giao dịch 330910", Html());
+            Assert.Contains("Số tiền chuyển khác số tiền phải trả", Html());
+            Assert.Equal(canResolve, Html().Contains("Xác nhận đã xử lý giao dịch"));
+            var card = activator.ReviewCard!;
+            var confirm = card.GetType().GetMethod("ConfirmAsync", flags)!.CreateDelegate<Func<Task>>(card);
+            await confirm();
+            card.GetType().GetField("_note", flags)!.SetValue(card, " Đã đối chiếu ");
+            await confirm();
+            Assert.Equal(0, submissions);
+            card.GetType().GetField("_confirmed", flags)!.SetValue(card, true);
+            await confirm();
+            Assert.Equal(canResolve ? 1 : 0, submissions);
+            if (canResolve)
+            {
+                Assert.Contains("Đã ghi nhận xử lý", Html());
+                Assert.DoesNotContain("Mã giao dịch 330910", Html());
+            }
+        });
+    }
+
     private sealed class StaffOrderPageActivator : IComponentActivator
     {
         public MembershipCashReceipt? Page { get; private set; }
         public CashReceiptForm? CashForm { get; private set; }
+        public TransferReviewCard? ReviewCard { get; private set; }
 
         public IComponent CreateInstance(Type componentType)
         {
             var component = (IComponent)Activator.CreateInstance(componentType)!;
             if (component is MembershipCashReceipt page) Page = page;
             if (component is CashReceiptForm cashForm) CashForm = cashForm;
+            if (component is TransferReviewCard review) ReviewCard = review;
             return component;
         }
     }

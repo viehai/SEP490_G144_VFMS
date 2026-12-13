@@ -180,6 +180,18 @@ public sealed partial class MembershipPurchaseApiTests
         using var replay = await NotifyTransferAsync(transferContent, amount, 911, transfer);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Single((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
+
+        var row = Assert.Single((await StaffOrdersAsync(staff, "?serviceType=LOCKER&reviewStatus=Pending")).Items);
+        var review = Assert.Single(row.Transfers);
+        Assert.Equal(latePayment ? "LateTransfer" : "KeyNotCollected", review.Reason);
+        using var closed = await staff.PostAsJsonAsync(ResolveUrl(row.OrderNumber, review.Id),
+            new ResolveTransferRequest(true, ReviewNote));
+        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        var after = Assert.Single((await StaffOrdersAsync(staff, "?reviewStatus=Resolved")).Items);
+        Assert.Equal((row.Status, row.PaymentStatus, row.InvoiceNumber), (after.Status, after.PaymentStatus, after.InvoiceNumber));
+        Assert.Empty((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
+        var latest = await member.GetFromJsonAsync<JsonElement>($"/api/lockers/orders/{row.OrderNumber}");
+        Assert.Equal("TransferResolved", latest.GetProperty("status").GetString());
     }
 
     // GBR-106: 48 hours count from the confirmation; a confirmation processed after paid + 48h must not cancel and refund at once.

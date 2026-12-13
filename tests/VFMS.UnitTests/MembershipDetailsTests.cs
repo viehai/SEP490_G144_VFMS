@@ -164,9 +164,15 @@ public sealed class MembershipDetailsTests
         public Task<ApplicationRole?> GetMemberRoleAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<Order?> FindOrderAsync(string orderNumber, string? purchaserId, bool forUpdate, CancellationToken ct, bool membershipOnly = false) =>
             throw new NotSupportedException();
-        public Task<PagedResponse<StaffPackageOrderResponse>> ListStaffOrdersAsync(int gymId, StaffPackageOrderFilter filter,
+        public Task<StaffPackageOrderPage> ListStaffOrdersAsync(int gymId, StaffPackageOrderFilter filter,
             DateTime nowUtc, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> SepayReferenceUsedAsync(string reference, CancellationToken ct) => throw new NotSupportedException();
+        public void Add(TransferReview review) => throw new NotSupportedException();
+        public Task<TransferReview?> FindTransferReviewAsync(string reference, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<TransferReview?> LockTransferReviewAsync(int gymId, string number, int id, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task CloseTransferFlagAsync(TransferReview review, CancellationToken ct) => throw new NotSupportedException();
         public Task<Voucher?> FindVoucherForUpdateAsync(string normalizedCode, CancellationToken ct) => throw new NotSupportedException();
         public Task<VoucherCapacity> ReadVoucherCapacityAsync(int voucherId, ApplicationUser purchaser, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<Order>> LoadExpiredOrdersAsync(DateTime onlineCutoff, DateTime cashCutoff, CancellationToken ct) =>

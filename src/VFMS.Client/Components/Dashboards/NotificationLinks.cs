@@ -26,6 +26,7 @@ public static class NotificationLinks
             "PTFreeze" => manager ? "/manager/pt-freeze-requests" : "/my-pt-packages",
             "PTPurchase" => staff ? "/staff/pt-cash-receipt" : "/my-pt-packages",
             "PTSession" => manager ? "/manager/pt-attendance-disputes" : "/my-pt-packages",
+            "Order" when n.TargetType == DashboardNoticeTargets.OrderReview && n.EntityId is > 0 => $"/my-transactions/{n.EntityId}",
             "PaymentTransaction" or "Order" => "/my-transactions",
             "GymAnnouncement" => "/announcements",
             "SupplementOrder" => manager ? "/manager/supplement-orders" : staff ? "/staff/supplement-orders" : "/my-supplement-orders",

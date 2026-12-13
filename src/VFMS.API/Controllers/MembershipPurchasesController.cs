@@ -47,18 +47,28 @@ public sealed class MembershipPurchasesController(IMembershipPurchaseService ser
 
 [ApiController]
 [Route("api/staff/membership-purchases")]
-[Authorize(Roles = nameof(UserRole.Staff))]
+[Authorize(Roles = "Staff,Manager")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class StaffMembershipPurchasesController(IMembershipPurchaseService service) : ControllerBase
 {
     [HttpGet]
-    [ProducesResponseType(typeof(PagedResponse<StaffPackageOrderResponse>), 200)]
+    [ProducesResponseType(typeof(StaffPackageOrderPage), 200)]
     public async Task<IActionResult> List([FromQuery] StaffPackageOrderQuery query, CancellationToken ct) =>
         User.GetUserId() is { } staffId
             ? this.ToActionResult(await service.ListStaffOrdersAsync(staffId, query, ct))
             : Unauthorized();
 
+    [HttpPost("{orderNumber}/transfers/{reviewId:int}/resolve")]
+    [Authorize(Roles = nameof(UserRole.Staff))]
+    public async Task<IActionResult> ResolveTransfer(string orderNumber, int reviewId, ResolveTransferRequest request,
+        CancellationToken ct) =>
+        User.GetUserId() is { } staffId
+            ? this.ToActionResult(await service.ResolveTransferAsync(staffId, orderNumber, reviewId, request,
+                HttpContext.Connection.RemoteIpAddress?.ToString(), ct))
+            : Unauthorized();
+
     [HttpPost("{orderNumber}/confirm-cash")]
+    [Authorize(Roles = nameof(UserRole.Staff))]
     [ProducesResponseType(typeof(MembershipPurchaseResponse), 200)]
     public async Task<IActionResult> ConfirmCash(string orderNumber, ConfirmMembershipCashRequest request, CancellationToken ct) =>
         User.GetUserId() is { } staffId
