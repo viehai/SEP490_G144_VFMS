@@ -1,26 +1,20 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Services;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
-using VFMS.Infrastructure.Data;
 using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
 /// <summary>GBR-21: read notifications older than 90 days are archived; unread and recent ones stay.</summary>
-public sealed class NotificationRetentionTests : IAsyncLifetime
+public sealed class NotificationRetentionTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private DbContextOptions<VfmsDbContext> _options = null!;
     private static readonly DateTimeOffset Now = new(2026, 11, 29, 3, 0, 0, TimeSpan.Zero);
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
-        await using var db = new SqliteTestContext(_options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
         var gym = new Gym { GymName = "Retention gym" };
         db.Add(new ApplicationUser
         {
@@ -45,12 +39,12 @@ public sealed class NotificationRetentionTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task OnlyReadNotificationsOlderThanNinetyDaysAreArchived()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = new NotificationRetentionService(new NotificationRetentionRepository(db), new FixedClock());
 
         Assert.Equal(1, await service.ArchiveAsync());

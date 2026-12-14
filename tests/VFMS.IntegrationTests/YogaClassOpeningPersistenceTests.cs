@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Services;
 using VFMS.Contracts.Yoga;
@@ -10,19 +9,15 @@ using VFMS.Infrastructure.Repositories;
 namespace VFMS.IntegrationTests;
 
 /// <summary>GBR-128..GBR-130 against the real EF model: request rows, FKs, and approval creating the class in one transaction.</summary>
-public sealed class YogaClassOpeningPersistenceTests : IAsyncLifetime
+public sealed class YogaClassOpeningPersistenceTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private DbContextOptions<VfmsDbContext> _options = null!;
     private int _typeId, _studioId;
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
-        await using var db = new SqliteTestContext(_options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
         var gym = new Gym { GymName = "Yoga request gym" };
         var instructorRole = new ApplicationRole { RoleName = YogaClassService.InstructorRole };
         var managerRole = new ApplicationRole { RoleName = "Manager" };
@@ -38,7 +33,7 @@ public sealed class YogaClassOpeningPersistenceTests : IAsyncLifetime
         (_typeId, _studioId) = (type.Id, studio.Id);
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private static ApplicationUser User(string id, Gym gym, string phone) => new()
     {
@@ -65,7 +60,7 @@ public sealed class YogaClassOpeningPersistenceTests : IAsyncLifetime
     public async Task InstructorSubmitsAndManagerApprovesIntoADraftClass()
     {
         int requestId;
-        await using (var db = new SqliteTestContext(_options))
+        await using (var db = testDb.Context())
         {
             var submitted = await Service(db).SubmitAsync("yi-1", Request(), null);
             Assert.True(submitted.IsSuccess, submitted.ErrorMessage);
@@ -73,7 +68,7 @@ public sealed class YogaClassOpeningPersistenceTests : IAsyncLifetime
             requestId = submitted.Data.Id;
         }
 
-        await using (var db = new SqliteTestContext(_options))
+        await using (var db = testDb.Context())
         {
             var form = new YogaClassRequest(_typeId, "Sunrise Flow", "yi-1", "Beginner", 2, 3, 15, 60,
                 DateTime.UtcNow.AddDays(8), Today.AddDays(10), Today.AddDays(50), "Gentle");
@@ -81,7 +76,7 @@ public sealed class YogaClassOpeningPersistenceTests : IAsyncLifetime
             Assert.True(approved.IsSuccess, approved.ErrorMessage);
         }
 
-        await using (var db = new SqliteTestContext(_options))
+        await using (var db = testDb.Context())
         {
             var request = await db.YogaClassOpeningRequests.SingleAsync();
             var yogaClass = await db.YogaClasses.SingleAsync();
@@ -100,7 +95,7 @@ public sealed class YogaClassOpeningPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task RejectedRequestKeepsTheReasonAndCreatesNoClass()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = Service(db);
         var id = (await service.SubmitAsync("yi-1", Request(), null)).Data!.Id;
 
@@ -118,7 +113,7 @@ public sealed class YogaClassOpeningPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task FailedApprovalRollsNothingForward()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = Service(db);
         var id = (await service.SubmitAsync("yi-1", Request(), null)).Data!.Id;
         var badForm = new YogaClassRequest(_typeId, "Sunrise Flow", "not-an-instructor", "Beginner", 2, 3, 15, 60,

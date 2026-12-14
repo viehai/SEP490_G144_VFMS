@@ -7,7 +7,7 @@ namespace VFMS.IntegrationTests;
 
 public class TrainerSharedIdentityTests
 {
-    [SqlTrainerFact]
+    [Fact]
     public async Task Hiring_guest_linked_to_existing_account_preserves_physical_survey()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -51,7 +51,7 @@ public class TrainerSharedIdentityTests
         Assert.Equal(user.UserId, await db.TrainerProfiles.Select(p => p.PTUserId).SingleAsync());
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Public_trainer_reads_account_avatar_and_shared_gender_and_upload_updates_account()
     {
         await using var fixture = new TrainerTestDatabase();

@@ -1,8 +1,6 @@
-using System.Reflection;
 using Mapster;
 using MapsterMapper;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
 using VFMS.Application.Mappings;
@@ -17,18 +15,16 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public class TrainerContactIdentityTests : IAsyncLifetime
+public class TrainerContactIdentityTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
-    private readonly SqliteConnection connection = new("Data Source=:memory:;Foreign Keys=True");
-    private ContactContext db = null!;
+    private VfmsDbContext db = null!;
     private TrainerService service = null!;
     private Gym gym = null!;
 
     public async Task InitializeAsync()
     {
-        await connection.OpenAsync();
-        db = new(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(connection).Options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        db = testDb.Context();
         gym = new Gym { GymName = "Contact identity tests", IsAcceptingTrainerApplications = true };
         db.Add(gym);
         db.AddRange(new[] { "Manager", "Customer", "PT", "Staff", "YogaInstructor" }.Select(role => new ApplicationRole { RoleName = role }));
@@ -36,12 +32,9 @@ public class TrainerContactIdentityTests : IAsyncLifetime
         db.Add(new TrainerRole { RoleName = "PT", RoleId = await db.ApplicationRoles.Where(r => r.RoleName == "PT").Select(r => r.Id).SingleAsync() });
         await AddUser("manager", "manager@example.test", "0900000099", "Manager");
         var repository = new TrainerRepository(db, new EphemeralDataProtectionProvider());
-        var proxy = DispatchProxy.Create<ITrainerRepository, SqliteRecruitmentRepository>();
-        ((SqliteRecruitmentRepository)(object)proxy).Repository = repository;
-        ((SqliteRecruitmentRepository)(object)proxy).Db = db;
         var config = new TypeAdapterConfig();
         config.Scan(typeof(TrainerMapping).Assembly);
-        service = new(proxy, new PasswordHasher(), new Mapper(config));
+        service = new(repository, new PasswordHasher(), new Mapper(config));
     }
 
     [Fact]
@@ -561,33 +554,5 @@ public class TrainerContactIdentityTests : IAsyncLifetime
 
     private static void Success<T>(Result<T> result) => Assert.True(result.IsSuccess, $"{result.ErrorCode}: {result.ErrorMessage}");
 
-    public async Task DisposeAsync() { await db.DisposeAsync(); await connection.DisposeAsync(); }
-
-    private sealed class ContactContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder builder)
-        {
-            base.OnModelCreating(builder);
-            builder.Entity<FaceData>().Property(f => f.FaceNetEmbedding).HasColumnType("BLOB");
-            builder.Entity<Voucher>().Property(v => v.Code).UseCollation("NOCASE");
-        }
-    }
-
-    // Retain real queries, persistence and transactions; only SQL Server's sp_getapplock is unavailable in SQLite.
-    public class SqliteRecruitmentRepository : DispatchProxy
-    {
-        public ITrainerRepository Repository { get; set; } = null!;
-        public VfmsDbContext Db { get; set; } = null!;
-        protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name == "RunExclusiveAsync"
-            ? typeof(SqliteRecruitmentRepository).GetMethod(nameof(Execute))!.MakeGenericMethod(method.GetGenericArguments()).Invoke(this, args)
-            : method.Invoke(Repository, args);
-        public async Task<Result<T>> Execute<T>(Func<Task<Result<T>>> work, CancellationToken ct)
-        {
-            await using var transaction = await Db.Database.BeginTransactionAsync(ct);
-            var result = await work();
-            if (result.IsSuccess) { await Db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
-            else { await transaction.RollbackAsync(ct); Db.ChangeTracker.Clear(); }
-            return result;
-        }
-    }
+    public async Task DisposeAsync() => await db.DisposeAsync();
 }

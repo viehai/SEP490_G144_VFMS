@@ -1,9 +1,7 @@
 using System.Text.Json;
-using System.Reflection;
 using Mapster;
 using MapsterMapper;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
 using VFMS.Application.Mappings;
@@ -17,12 +15,12 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class TrainerSetupEligibilityTests
+public sealed class TrainerSetupEligibilityTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>
 {
     [Fact]
     public async Task ManagerDetailOffersResendOnlyWhileHiredAccountRemainsEligible()
     {
-        await using var fixture = new SetupDatabase();
+        await using var fixture = new SetupDatabase(testDb);
         await fixture.Initialize();
         var application = await fixture.Hire();
         var db = fixture.Db;
@@ -66,7 +64,7 @@ public sealed class TrainerSetupEligibilityTests
     [Fact]
     public async Task PendingYogaAccountCanResendUntilPasswordSetupActivatesIt()
     {
-        await using var fixture = new SetupDatabase();
+        await using var fixture = new SetupDatabase(testDb);
         await fixture.Initialize();
         TrainerTestDatabase.Success(await fixture.Service.Submit(SetupDatabase.Request with { TrainerRole = "Yoga" }, null, default));
         var application = await fixture.Db.TrainerApplications.SingleAsync();
@@ -88,7 +86,7 @@ public sealed class TrainerSetupEligibilityTests
     [Fact]
     public async Task HiringLinkedActiveCustomerDoesNotOfferSetupResend()
     {
-        await using var fixture = new SetupDatabase();
+        await using var fixture = new SetupDatabase(testDb);
         await fixture.Initialize();
         var request = SetupDatabase.Request;
         var customerRole = await fixture.Db.ApplicationRoles.SingleAsync(x => x.RoleName == "Customer");
@@ -138,9 +136,8 @@ public sealed class TrainerSetupEligibilityTests
         if (!eligible) Assert.Equal("TRAINER_INVALID_STATE", resend.ErrorCode);
     }
 
-    private sealed class SetupDatabase : IAsyncDisposable
+    private sealed class SetupDatabase(SqlServerTestDatabase database) : IAsyncDisposable
     {
-        private readonly SqliteConnection connection = new("Data Source=:memory:;Foreign Keys=True");
         public VfmsDbContext Db { get; private set; } = null!;
         public TrainerService Service { get; private set; } = null!;
         public static SubmitTrainerApplicationRequest Request => TrainerTestDatabase.Request with
@@ -151,9 +148,8 @@ public sealed class TrainerSetupEligibilityTests
 
         public async Task Initialize()
         {
-            await connection.OpenAsync();
-            Db = new SetupContext(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(connection).Options);
-            await Db.Database.EnsureCreatedAsync();
+            await database.ResetAsync();
+            Db = database.Context();
             var gym = new Gym { GymName = "Setup eligibility", IsAcceptingTrainerApplications = true };
             Db.Add(gym);
             Db.AddRange(new[] { "Manager", "Customer", "PT", "YogaInstructor" }.Select(name => new ApplicationRole { RoleName = name }));
@@ -164,13 +160,10 @@ public sealed class TrainerSetupEligibilityTests
             Db.Add(manager);
             Db.Add(new ApplicationUserRole { User = manager, RoleId = await Db.ApplicationRoles.Where(x => x.RoleName == "Manager").Select(x => x.Id).SingleAsync() });
             await Db.SaveChangesAsync();
-            var proxy = DispatchProxy.Create<ITrainerRepository, TrainerContactIdentityTests.SqliteRecruitmentRepository>();
-            var adapter = (TrainerContactIdentityTests.SqliteRecruitmentRepository)(object)proxy;
-            adapter.Repository = new TrainerRepository(Db, new EphemeralDataProtectionProvider());
-            adapter.Db = Db;
+            var repository = new TrainerRepository(Db, new EphemeralDataProtectionProvider());
             var mapping = new TypeAdapterConfig();
             mapping.Scan(typeof(TrainerMapping).Assembly);
-            Service = new(proxy, new PasswordHasher(), new Mapper(mapping));
+            Service = new(repository, new PasswordHasher(), new Mapper(mapping));
         }
 
         public async Task<TrainerApplication> Hire()
@@ -187,16 +180,6 @@ public sealed class TrainerSetupEligibilityTests
             return await Db.TrainerApplications.SingleAsync();
         }
 
-        public async ValueTask DisposeAsync() { await Db.DisposeAsync(); await connection.DisposeAsync(); }
-    }
-
-    private sealed class SetupContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder builder)
-        {
-            base.OnModelCreating(builder);
-            builder.Entity<FaceData>().Property(x => x.FaceNetEmbedding).HasColumnType("BLOB");
-            builder.Entity<Voucher>().Property(x => x.Code).UseCollation("NOCASE");
-        }
+        public ValueTask DisposeAsync() => Db.DisposeAsync();
     }
 }

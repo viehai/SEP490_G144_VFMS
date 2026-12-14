@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
 using VFMS.Application.Services;
@@ -11,20 +10,16 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class ConsultationPersistenceTests : IAsyncLifetime
+public sealed class ConsultationPersistenceTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private const string CustomerUserId = "consultation-customer";
     private const string ManagerUserId = "consultation-manager";
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private DbContextOptions<VfmsDbContext> _options = null!;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
+        await testDb.ResetAsync();
 
         await using var db = CreateContext();
-        await db.Database.EnsureCreatedAsync();
         var gym = new Gym { GymName = "Consultation test gym" };
         var customer = new ApplicationUser
         {
@@ -67,7 +62,7 @@ public sealed class ConsultationPersistenceTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task ManagerCanReplyAndCustomerNameRemainsAvailableForSoftDeletedAccount()
@@ -86,7 +81,7 @@ public sealed class ConsultationPersistenceTests : IAsyncLifetime
             message.SenderUserId == ManagerUserId && message.Content == "Da gui loi nhan");
     }
 
-    private SqliteTestContext CreateContext() => new(_options);
+    private VfmsDbContext CreateContext() => testDb.Context();
 
     private sealed class AllowedBannedWordService : IBannedWordService
     {

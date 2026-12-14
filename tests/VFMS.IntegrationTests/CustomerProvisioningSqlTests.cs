@@ -10,7 +10,7 @@ namespace VFMS.IntegrationTests;
 
 public sealed class CustomerProvisioningSqlTests
 {
-    [SqlTrainerFact]
+    [Fact]
     public async Task StartupDoesNotRecreateArchivedBootstrapAdminOrAssignTemplatesToReusedEmail()
     {
         await using var database = new TrainerTestDatabase();
@@ -59,7 +59,7 @@ public sealed class CustomerProvisioningSqlTests
         Assert.False(await database.Db.WorkoutPlans.AnyAsync(plan => plan.MemberUserId == "customer-reused-email"));
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task ProvisioningMapsSqlServerDeadlockAfterServerRollsBackVictim()
     {
         await using var database = new TrainerTestDatabase();

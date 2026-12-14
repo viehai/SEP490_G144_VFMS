@@ -16,8 +16,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.SqlClient;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,7 +40,7 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
+public sealed class WalkInCustomerOnboardingApiTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private const string CreateCustomerRoute = "/api/users/walk-in-customer";
     private const string SetupPasswordRoute = "/api/auth/setup-password";
@@ -55,13 +53,10 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly SqliteConnection _connection = new("Data Source=:memory:;Foreign Keys=True");
     private readonly CapturingEmailService _emailService = new();
     private readonly ControllablePasswordHasher _hasher = new();
     private readonly MutableTimeProvider _clock = new(new DateTimeOffset(2026, 11, 18, 10, 0, 0, TimeSpan.Zero));
     private WebApplication _app = null!;
-    private DbContextOptions<VfmsDbContext> _dbOptions = null!;
-    private string? _sqlDatabaseName;
     private int _gymId;
 
     public async Task InitializeAsync()
@@ -84,21 +79,8 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
         builder.Services.AddValidatorsFromAssemblyContaining<WalkInCustomerRequestValidator>();
         builder.Services.AddPasswordRecovery(builder.Configuration);
 
-        var dbOptions = new DbContextOptionsBuilder<VfmsDbContext>();
-        var sqlConnection = SqlServerMigrationFactAttribute.ConfiguredConnection;
-        if (string.IsNullOrWhiteSpace(sqlConnection))
-        {
-            await _connection.OpenAsync();
-            _dbOptions = dbOptions.UseSqlite(_connection).Options;
-            builder.Services.AddScoped<VfmsDbContext>(_ => new SqliteTestContext(_dbOptions));
-        }
-        else
-        {
-            _sqlDatabaseName = "VFMS_CustomerSetupTest_" + Guid.NewGuid().ToString("N");
-            var connection = new SqlConnectionStringBuilder(sqlConnection) { InitialCatalog = _sqlDatabaseName };
-            _dbOptions = dbOptions.UseSqlServer(connection.ConnectionString).Options;
-            builder.Services.AddScoped(_ => new VfmsDbContext(_dbOptions));
-        }
+        await testDb.ResetAsync();
+        builder.Services.AddScoped(_ => testDb.Context());
         builder.Services.AddSingleton<IPasswordHasher>(_hasher);
         builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
         builder.Services.AddScoped<IAuthRepository, AuthRepository>();
@@ -135,10 +117,6 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
 
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-        if (_sqlDatabaseName is null)
-            await db.Database.EnsureCreatedAsync();
-        else
-            await db.Database.MigrateAsync();
 
         var gym = new Gym { GymName = "UC-06 Test Gym" };
         db.Gyms.Add(gym);
@@ -158,22 +136,7 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        try
-        {
-            if (_app is not null)
-                await _app.DisposeAsync();
-        }
-        finally
-        {
-            if (_sqlDatabaseName is not null && _dbOptions is not null)
-            {
-                await using var db = new VfmsDbContext(_dbOptions);
-                Assert.StartsWith("VFMS_CustomerSetupTest_", _sqlDatabaseName);
-                Assert.Equal(_sqlDatabaseName, db.Database.GetDbConnection().Database);
-                await db.Database.EnsureDeletedAsync();
-            }
-            await _connection.DisposeAsync();
-        }
+        if (_app is not null) await _app.DisposeAsync();
     }
 
     [Theory]
@@ -270,10 +233,9 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, missingEmail.StatusCode);
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task ConcurrentRequestsWithSamePhoneAllowOnlyOneCreation()
     {
-        // Concurrent requests need independent SQL Server connections, not the shared in-memory SQLite connection.
         using var client1 = CreateClient("staff-actor-1", "Staff");
         using var client2 = CreateClient("manager-actor-1", "Manager");
 
@@ -547,7 +509,7 @@ public sealed class WalkInCustomerOnboardingApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, rightEndpoint.StatusCode);
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task SimultaneousCustomerSetupHasExactlyOneWinner()
     {
         using var staff = CreateClient("staff-actor-1", "Staff");

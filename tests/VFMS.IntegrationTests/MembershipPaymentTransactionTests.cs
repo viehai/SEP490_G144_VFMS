@@ -7,7 +7,7 @@ namespace VFMS.IntegrationTests;
 
 public sealed class MembershipPaymentTransactionTests
 {
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task SettlementRetriesTheEntireDeadlockVictimWithoutReplayingTrackedWrites()
     {
         await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();

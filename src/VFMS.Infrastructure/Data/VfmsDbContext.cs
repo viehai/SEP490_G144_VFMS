@@ -196,10 +196,6 @@ public class VfmsDbContext : DbContext
                         """.ReplaceLineEndings("\n"));
                 });
             }
-            else if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
-            {
-                entity.Property(e => e.Email).UseCollation("NOCASE");
-            }
 
             entity.HasOne(e => e.Gym)
                 .WithMany(g => g.Users)

@@ -133,12 +133,9 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(qr.AmountDue, Assert.Single(checkout.Refunds!).Amount);
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task DelayedPTTransferRechecksTheLearnersTeachingScheduleOnSqlServer()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         await DelayedPTTransferCannotOverrideNewTeachingOrAnotherLearningContract(nowTeaching: true);
     }
 
@@ -198,12 +195,9 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Null(review.ContractId);
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task PTLearnerSeesContractNotificationsAndFrozenPackageOnSqlServer()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         await NotificationsResolveTheContractSideInInboxAndHistory();
 
         await using var scope = _app.Services.CreateAsyncScope();

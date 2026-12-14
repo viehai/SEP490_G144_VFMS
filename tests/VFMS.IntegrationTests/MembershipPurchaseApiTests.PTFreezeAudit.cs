@@ -219,13 +219,9 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.False(after.HasPendingOrApprovedFreeze);
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task ConcurrentManagerApprovalsOfOnePTFreezeAcceptExactlyOneDecision()
     {
-        // Real SQL Server transactions (Serializable) are needed: the default test host does not run concurrent writes.
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         var request = await PreparePTCheckout();
         using var member = Client("member", "Member");
         using var order = await member.PostAsJsonAsync("/api/pt/purchases", request);

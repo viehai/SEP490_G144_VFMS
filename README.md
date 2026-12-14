@@ -129,7 +129,7 @@ Gemini generates workout plans. The browser extracts face descriptors with face-
 | Authentication | JWT bearer 8.0.10, refresh tokens and BCrypt.Net-Next 4.0.3 |
 | Realtime updates | ASP.NET Core SignalR and the .NET SignalR client 8.0.10 |
 | Validation and mapping | FluentValidation 11.10.0 and Mapster 7.4.0 |
-| Tests | xUnit 2.5.3, ASP.NET Core TestHost 8.0.10 and EF Core SQLite 8.0.10 |
+| Tests | xUnit 2.5.3, ASP.NET Core TestHost 8.0.10 and EF Core SQL Server 8.0.10 |
 
 <p align="right"><a href="#victor-fitness-management-system-vfms">Back to top</a></p>
 
@@ -232,7 +232,16 @@ dotnet test tests/VFMS.IntegrationTests/VFMS.IntegrationTests.csproj
 
 - **Unit tests** exercise service rules such as freeze eligibility, vouchers and scheduling.
 - **Client tests** cover role navigation, API calls and page state, including checkout and notifications.
-- **Integration tests** exercise endpoints in an ASP.NET Core test host and persistence with SQLite. For SQL Server cases, supply a local instance that permits creation and deletion of disposable test databases. `VFMS_TEST_SQL` enables SQL-backed workflow cases, and `VFMS_TEST_SQLSERVER_CONNECTION` enables migration regressions. Those opt-in cases are skipped when their required variable is absent.
+- **Integration tests** exercise endpoints with ASP.NET Core TestHost. All relational tests use the SQL Server provider with disposable databases. The test login needs permission to create and drop databases on a dedicated test instance. Application connection strings are never used.
+
+On Windows the default test instance is SQL Server Express LocalDB (`(localdb)\MSSQLLocalDB`). To run against SQL Server Developer on localhost, use the following PowerShell commands. On other platforms set the same environment variable using your test instance credentials.
+
+```powershell
+$env:VFMS_TEST_SQLSERVER_CONNECTION = 'Server=localhost;Integrated Security=True;TrustServerCertificate=True'
+dotnet test tests/VFMS.IntegrationTests/VFMS.IntegrationTests.csproj --logger 'trx;LogFileName=integration-sqlserver.trx' --results-directory TestResults
+```
+
+`VFMS_TEST_SQLSERVER_CONNECTION` takes precedence over the legacy `VFMS_TEST_SQL` variable for every fixture. An unavailable instance fails the database tests. The [SQL Server fixture](tests/VFMS.IntegrationTests/SqlServerTestDatabase.cs) migrates a unique database per test class and clears application rows between cases. Concurrent requests open separate connections to the same seeded database. Migration and upgrade tests use their own disposable databases.
 
 ## Documentation
 

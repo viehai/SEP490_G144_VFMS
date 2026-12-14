@@ -117,9 +117,7 @@ public sealed partial class LegacySchemaMigrationTests
 
         public static async Task<DisposableMigrationDatabase> CreateAsync()
         {
-            var configured = SqlServerMigrationFactAttribute.ConfiguredConnection
-                ?? throw new InvalidOperationException($"Set {SqlServerMigrationFactAttribute.ConnectionVariable} or VFMS_TEST_SQL to run disposable SQL Server tests.");
-            var database = new DisposableMigrationDatabase(configured);
+            var database = new DisposableMigrationDatabase(SqlServerTestDatabase.ServerConnection);
             await using var connection = new SqlConnection(database._masterConnection);
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
@@ -174,27 +172,5 @@ public sealed partial class LegacySchemaMigrationTests
                 throw new InvalidOperationException("Refusing to modify a database outside the migration-test namespace.");
             return _databaseName;
         }
-    }
-}
-
-public sealed class SqlServerMigrationFactAttribute : FactAttribute
-{
-    public const string ConnectionVariable = "VFMS_TEST_SQLSERVER_CONNECTION";
-
-    internal static string? ConfiguredConnection
-    {
-        get
-        {
-            var configured = Environment.GetEnvironmentVariable(ConnectionVariable);
-            if (!string.IsNullOrWhiteSpace(configured)) return configured;
-            configured = Environment.GetEnvironmentVariable("VFMS_TEST_SQL");
-            return string.IsNullOrWhiteSpace(configured) ? null : configured;
-        }
-    }
-
-    public SqlServerMigrationFactAttribute()
-    {
-        if (ConfiguredConnection is null)
-            Skip = $"Set {ConnectionVariable} or VFMS_TEST_SQL to run disposable SQL Server regressions.";
     }
 }

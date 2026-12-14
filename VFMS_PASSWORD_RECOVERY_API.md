@@ -82,4 +82,4 @@ dotnet test tests/VFMS.UnitTests/VFMS.UnitTests.csproj
 dotnet test tests/VFMS.IntegrationTests/VFMS.IntegrationTests.csproj -p:UseAppHost=false
 ```
 
-Integration tests use isolated SQLite databases and an in-memory ASP.NET test server. They do not send real email or modify SQL Server. They cover token hashing, expiry, replay, account eligibility, stale competing resets, transaction rollback, HTTP validation, generic responses and rate limiting. Verify SMTP delivery separately after configuring the intended provider.
+Integration tests use disposable SQL Server databases and ASP.NET Core TestHost. See the [test configuration](README.md#testing) for instance settings. Email delivery is simulated. They cover token hashing, expiry, replay, account eligibility, stale competing resets, transaction rollback, HTTP validation, generic responses and rate limiting. Verify SMTP delivery separately after configuring the intended provider.

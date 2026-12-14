@@ -206,12 +206,9 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.False(await db.PaymentTransactions.AnyAsync(p => p.PaymentStatus == PaymentStatus.Refunded || p.RefundMethod != null));
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task TransferReviewSqlServerAllowsOnlyOneResolutionEvenWithConcurrentStaff()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         using var buyer = Client("buyer", "Customer");
         using var staff = Client("staff", "Staff");
         var order = await CreateAsync(buyer, Purchase([new(_basic)]));
@@ -225,13 +222,13 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], responses.Select(r => r.StatusCode).Order());
         foreach (var response in responses) response.Dispose();
         Assert.Single((await StaffOrdersAsync(staff, "?reviewStatus=Resolved")).Items);
-        await using var db = database.Context();
+        await using var db = testDb.Context();
         Assert.Equal(1, await db.AuditLogs.CountAsync(a => a.AuditEntity == nameof(TransferReview)));
         Assert.Equal(1, await db.Notifications.CountAsync(a => a.Title == "Giao dịch đã được xử lý"));
         Assert.Empty(await db.Invoices.ToListAsync());
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task TransferReviewMigrationMapsExtraTransfersToOriginalOrderAndSkipsKeyDeposits()
     {
         await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();

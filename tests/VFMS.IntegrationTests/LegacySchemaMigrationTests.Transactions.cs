@@ -9,7 +9,7 @@ namespace VFMS.IntegrationTests;
 
 public sealed partial class LegacySchemaMigrationTests
 {
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task TransactionProjectionExecutesOnSqlServerWithOwnedSnapshotsAndNoTrackedOrPersistedChanges()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();

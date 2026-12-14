@@ -55,8 +55,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(HttpStatusCode.Created, hold.StatusCode);
     }
 
-    // The shared in-memory SQLite connection cannot serve two requests at once, so the races below run the services
-    // on independent connections to a copy of the database (the same approach as the voucher races).
+    // Each worker opens its own SQL Server connection to the same seeded database.
     [Fact]
     public async Task PTPublishRunInParallelKeepsOneConsistentTemplate()
     {

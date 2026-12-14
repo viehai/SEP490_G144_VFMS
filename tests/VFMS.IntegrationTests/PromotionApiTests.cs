@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,29 +24,26 @@ using VFMS.Infrastructure.Data;
 
 namespace VFMS.IntegrationTests;
 
-public sealed partial class PromotionApiTests : IAsyncLifetime
+public sealed partial class PromotionApiTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private const string Route = "/api/manager/promotions";
     private const string ManagerId = "promotion-manager";
     private const string CustomerId = "promotion-customer";
-    private readonly SqliteConnection _connection = new("Data Source=:memory:;Foreign Keys=True");
     private readonly TestClock _clock = new();
     private readonly SelectCounter _selectCounter = new();
     private WebApplication _app = null!;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _connection.CreateCollation("Latin1_General_100_CI_AS", (left, right) =>
-            string.Compare(left, right, StringComparison.OrdinalIgnoreCase));
+        await testDb.ResetAsync();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
         builder.Services.AddControllers().AddApplicationPart(typeof(ManagerMembershipPlansController).Assembly);
         builder.Services.AddFluentValidationAutoValidation();
         builder.Services.AddValidatorsFromAssemblyContaining<LoginRequestValidator>();
-        var options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection)
+        var options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlServer(testDb.ConnectionString)
             .AddInterceptors(_selectCounter).Options;
-        builder.Services.AddScoped<VfmsDbContext>(_ => new TestContext(options));
+        builder.Services.AddScoped<VfmsDbContext>(_ => new VfmsDbContext(options));
         builder.Services.AddSingleton<TimeProvider>(_clock);
         builder.Services.AddPromotionModule();
         builder.Services.AddAuthentication("Test")
@@ -62,7 +58,6 @@ public sealed partial class PromotionApiTests : IAsyncLifetime
 
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-        await db.Database.EnsureCreatedAsync();
         var gym = new Gym { GymName = "Promotions gym" };
         db.ApplicationUsers.AddRange(User(ManagerId, gym), User(CustomerId, gym));
         await db.SaveChangesAsync();
@@ -71,7 +66,6 @@ public sealed partial class PromotionApiTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
     }
 
     [Theory]
@@ -105,6 +99,21 @@ public sealed partial class PromotionApiTests : IAsyncLifetime
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<VfmsDbContext>().AuditLogs.ToListAsync());
     }
 
+    // SQL Server returns fixed-scale decimals. Compare the amount, preserving all JSON fields and types.
+    private static void AssertSamePromotion(JsonElement expected, JsonElement actual)
+    {
+        Assert.Equal(expected.EnumerateObject().Count(), actual.EnumerateObject().Count());
+        foreach (var field in expected.EnumerateObject())
+        {
+            var value = actual.GetProperty(field.Name);
+            Assert.Equal(field.Value.ValueKind, value.ValueKind);
+            if (value.ValueKind == JsonValueKind.Number)
+                Assert.Equal(field.Value.GetDecimal(), value.GetDecimal());
+            else
+                Assert.Equal(field.Value.GetRawText(), value.GetRawText());
+        }
+    }
+
     [Theory]
     [InlineData("Percentage", 20, 100000)]
     [InlineData("Fixed", 50000, null)]
@@ -129,9 +138,9 @@ public sealed partial class PromotionApiTests : IAsyncLifetime
         Assert.Equal(DateTimeKind.Utc, created.GetProperty("startAt").GetDateTime().Kind);
 
         var detail = await Detail(manager, id);
-        Assert.Equal(created.GetRawText(), detail.GetRawText());
+        AssertSamePromotion(created, detail);
         var listed = Assert.Single((await Body(await manager.GetAsync(Route), HttpStatusCode.OK)).EnumerateArray());
-        Assert.Equal(created.GetRawText(), listed.GetRawText());
+        AssertSamePromotion(created, listed);
         Assert.False(detail.TryGetProperty("createdByUserId", out _));
         Assert.Equal(JsonValueKind.Null, detail.GetProperty("maxRedemptionsPerUser").ValueKind);
         Assert.Equal("AllCustomers", detail.GetProperty("audience").GetString());
@@ -241,7 +250,7 @@ public sealed partial class PromotionApiTests : IAsyncLifetime
 
         using var rejected = await manager.PutAsJsonAsync($"{Route}/{id}", Request(code: "other"));
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
-        Assert.Equal(updated.GetRawText(), (await Detail(manager, id)).GetRawText());
+        AssertSamePromotion(updated, await Detail(manager, id));
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         var logs = await db.AuditLogs.Where(log => log.EntityId == id).OrderBy(log => log.Id).ToListAsync();
@@ -363,15 +372,6 @@ public sealed partial class PromotionApiTests : IAsyncLifetime
     {
         public DateTimeOffset Now { get; set; } = new(2026, 11, 13, 5, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => Now;
-    }
-
-    private sealed class TestContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Entity<FaceData>().Property(face => face.FaceNetEmbedding).HasColumnType("BLOB");
-        }
     }
 
     private sealed class SelectCounter : DbCommandInterceptor

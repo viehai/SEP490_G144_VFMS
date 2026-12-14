@@ -246,13 +246,9 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(before, await CommerceSnapshotAsync());
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task InvoicePdfPreservesMaximumPersistedDecimalPrecisionWithLongHistoricalItemName()
     {
-        // SQLite NUMERIC affinity rounds this boundary through REAL; exercise SQL Server decimal(18,2).
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         const decimal maximumPersistedAmount = 9_999_999_999_999_999.99m;
         const string namePart = "Gói thể hình Đặng Thùy Nguyễn Ánh với quyền lợi dài hạn ";
         var longName = string.Concat(Enumerable.Repeat(namePart, 6))[..256];

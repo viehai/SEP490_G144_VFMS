@@ -1,7 +1,6 @@
 using Mapster;
 using VFMS.Contracts.Users;
 using MapsterMapper;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Mappings;
 using VFMS.Application.Services;
@@ -13,17 +12,15 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class UserAccountLifecycleTests : IAsyncLifetime
+public sealed class UserAccountLifecycleTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private const string ActorId = "admin";
     private const string CustomerId = "customer";
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
+        await testDb.ResetAsync();
         await using var db = CreateContext();
-        await db.Database.EnsureCreatedAsync();
         var gym = new Gym { GymName = "Lifecycle test gym" };
         db.ApplicationUsers.AddRange(
             new ApplicationUser
@@ -46,7 +43,7 @@ public sealed class UserAccountLifecycleTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Theory]
     [InlineData(AccountStatus.PendingVerification)]
@@ -165,7 +162,7 @@ public sealed class UserAccountLifecycleTests : IAsyncLifetime
         Assert.Empty(await setupDb.AuditLogs.ToListAsync());
     }
 
-    private VfmsDbContext CreateContext() => new SqliteTestContext(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options);
+    private VfmsDbContext CreateContext() => testDb.Context();
 
     private static UserAdministrationService Service(VfmsDbContext db)
     {

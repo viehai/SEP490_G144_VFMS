@@ -1,5 +1,4 @@
 using System.Globalization;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
 using VFMS.Application.Services;
@@ -12,17 +11,13 @@ using VFMS.Infrastructure.Repositories;
 namespace VFMS.IntegrationTests;
 
 /// <summary>Runs gym check-in against the real EF model (memberships, QR codes, the one-open-visit index).</summary>
-public sealed class CheckInPersistenceTests : IAsyncLifetime
+public sealed class CheckInPersistenceTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private DbContextOptions<VfmsDbContext> _options = null!;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
-        await using var db = new SqliteTestContext(_options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
         var gym = new Gym { GymName = "Check-in test gym" };
         var member = new ApplicationUser { UserId = "m1", Gym = gym, Email = "m1@example.com", FullName = "An Member", PhoneNumber = "0901234567", PasswordHash = "x", AccountStatus = AccountStatus.Active };
         var staff = new ApplicationUser { UserId = "staff", Gym = gym, Email = "s@example.com", FullName = "Staff", PhoneNumber = "0907654321", PasswordHash = "x", AccountStatus = AccountStatus.Active };
@@ -32,7 +27,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private static (CheckInService Service, MemberQrService Qr) Services(VfmsDbContext db)
     {
@@ -44,7 +39,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task KioskQrCheckInSavesVisitKeepsDayCodeAndBlocksSecondOpenVisit()   // SCRUM-44
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var selectedPlan = await db.MemberMemberships.Include(m => m.OrderItem).SingleAsync();
         selectedPlan.OrderItem.PackageNameSnapshot = "Gym Classic";
         var shorterPlan = TestSeed.Membership("m1", ComponentType.YOGA, "Beginner");
@@ -80,7 +75,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task VisitOpenLongerThanSixHoursIsAutoClosedByTheNextCheckIn()   // JOB-04 shortcut vs the one-open-visit index
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         db.CheckIns.Add(new CheckIn
         {
             MemberUserId = "m1", CheckinTime = DateTime.UtcNow.AddHours(-7), CheckinMethod = CheckInMethod.QRCode, Status = CheckInStatus.Active
@@ -98,7 +93,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task FrontDeskFindsMemberByOrderNumberAndChecksInManually()   // SCRUM-46
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var (service, _) = Services(db);
         var orderNumber = await db.MemberMemberships.Select(m => m.OrderItem.Order.OrderNumber).SingleAsync();
 
@@ -127,7 +122,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task StandalonePtContractPermitsEntryAtEitherChannelAndExitAfterExpiry()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await db.MemberMemberships.SingleAsync();
         gym.IsDeleted = true;
         var ptOrder = TestSeed.PaidPTOrder("m1", 4);
@@ -163,7 +158,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task PtMakeUpKeepsEntryActiveOnlyWhileTheContractStillHasACredit()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await db.MemberMemberships.SingleAsync();
         gym.MembershipStatus = MembershipStatus.Expired;
         var cancelled = new PTSession
@@ -198,7 +193,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
     public async Task LinkedPtComponentUsesItsContractsCurrentStatus(PTPurchaseStatus status, bool frozenToday,
         bool future, bool completed, string expected)
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var plan = await db.MemberMemberships.Include(m => m.PackageComponent).SingleAsync();
         plan.PackageComponent.ComponentType = ComponentType.PT;
         var contract = new PTPurchase
@@ -228,7 +223,7 @@ public sealed class CheckInPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task DatabaseRefusesASecondOpenVisit()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         db.CheckIns.Add(new CheckIn { MemberUserId = "m1", CheckinTime = DateTime.UtcNow, Status = CheckInStatus.Active });
         db.CheckIns.Add(new CheckIn { MemberUserId = "m1", CheckinTime = DateTime.UtcNow, Status = CheckInStatus.CheckedOut });
         await db.SaveChangesAsync();

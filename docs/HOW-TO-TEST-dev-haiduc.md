@@ -410,19 +410,8 @@ Try it: book a mat someone else just took, cancel a yoga booking less than 2 hou
 
 ## 9. Known gaps
 
-- **One integration test from dev/viehai fails on SQLite.** `MembershipPurchaseApiTests.InvoicePdfPreservesMaximumPersistedDecimalPrecisionWithLongHistoricalItemName` comes from dev/viehai (commit 0642777, invoice PDF export) and tests that feature at the largest `decimal(18,2)` amount. The test's own SQLite database can't hold that many digits (`9999999999999999.99` comes back as `10000000000000000`), so it fails on main too. It isn't caused by this branch. To run the rest without it:
-  ```powershell
-  dotnet test tests/VFMS.IntegrationTests --filter "FullyQualifiedName!~InvoicePdfPreservesMaximumPersistedDecimalPrecision"
-  ```
+- **Integration database.** Use the [SQL Server test setup](../README.md#testing) and run the entire suite, including `MembershipPurchaseApiTests.InvoicePdfPreservesMaximumPersistedDecimalPrecisionWithLongHistoricalItemName`. It checks the SQL Server `decimal(18,2)` boundary. Use the current TRX for pass, failure and skip counts.
 
-- **Two teammates' integration tests still fail (26/11/2026, after merging main into this branch).** Main's latest changes fixed most of the phone-number failures from 23/11 and the duplicate user-role failure. These two are left to their owners:
-  - `ConsultationPersistenceTests`: a duplicate phone number (`UNIQUE constraint failed: ApplicationUsers.PhoneNumber`).
-  - `InvoicePdfPreservesMaximumPersistedDecimalPrecision…`: SQLite decimal precision, see above.
-
-  Expected result now (26/11/2026, with the class opening requests):
-  - Unit: 808 pass.
-  - Client: 604 pass.
-  - Integration: 696 pass, 2 fail, 51 skipped. `WalkInCustomerOnboardingApiTests` (teammate's concurrency tests) failed once on 26/11 while Visual Studio was running and passed on rerun.
 - **PR #23 was merged on 26/11/2026:** https://github.com/viehai/SEP490_G144_VFMS/pull/23 (machine per exercise, Manager exercise page `/manager/exercises`, yoga plan hold, Gemini backup model; no migration). **The next PR (27/11/2026)** adds the exercise default machine (migration `AddExerciseDefaultMachine`: nullable `Exercises.EquipmentId`, FK to Equipments, set null on delete) and yoga class opening requests (migration `AddYogaClassOpeningRequest`). PR #21 (yoga plan levels, migration `YogaPlanLevelReplacesClassType`) was merged on 24/11/2026.
 
 - **Yoga plans can't be renewed yet.** Renewal (`/my-memberships` → gia hạn) still only covers gym plans, so a yoga member buys a new yoga plan instead; it starts after the current one ends.

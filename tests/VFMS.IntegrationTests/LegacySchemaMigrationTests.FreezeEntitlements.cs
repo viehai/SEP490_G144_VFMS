@@ -24,7 +24,7 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.Contains("Restore the pre-migration backup", error.Message);
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task UpgradeUsesPurchasedTermsForTheGrantAndCurrentTermsForThePlanOverride()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();
@@ -77,7 +77,7 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.Equal(3, policy.TierQuotas.Count);
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task UnparseableLegacyTermsDoNotGrantAnUnverifiedFreezeAllowance()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();
@@ -94,7 +94,7 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.Equal("Legacy purchased terms", await database.ScalarAsync<string>("SELECT ComponentTermsSnapshot FROM dbo.OrderItems"));
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task CompositePlanWithConflictingLegacyRightsStopsTheUpgradeBeforeChangingData()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();

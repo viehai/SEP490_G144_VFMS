@@ -12,7 +12,7 @@ public sealed partial class LegacySchemaMigrationTests
     private const string BeforeUserIdentity = "20261121132212_AddTrainerInactivityAndDisputeReviewer";
     private const string UserIdentity = "20261121210000_EnforceApplicationUserIdentity";
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task ApplicationUserIdentityAppliedBeforeIncomingMigrationsStillUpgrades()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();
@@ -63,7 +63,7 @@ public sealed partial class LegacySchemaMigrationTests
             """));
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task ApplicationUserIdentityMigrationGuardsDuplicatesAndSupportsReconciledUpgradeAndDowngrade()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();

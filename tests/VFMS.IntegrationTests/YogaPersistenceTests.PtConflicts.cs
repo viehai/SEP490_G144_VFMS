@@ -4,6 +4,7 @@ using VFMS.Contracts.Yoga;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
 using VFMS.Infrastructure.Repositories;
+using VFMS.Infrastructure.Data;
 
 namespace VFMS.IntegrationTests;
 
@@ -13,7 +14,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task PtBookingSeesYogaSessionsAsInstructorAndAsLearnerForEitherSide()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await db.Gyms.FirstAsync();
         db.AddRange(new ApplicationUser
         {
@@ -54,7 +55,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task YogaSessionIsRejectedWhileTheInstructorTrainsWithAPt()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await db.Gyms.FirstAsync();
         db.Add(new ApplicationUser
         {
@@ -99,7 +100,7 @@ public sealed partial class YogaPersistenceTests
         Assert.True(free.IsSuccess, free.ErrorMessage);
     }
 
-    private static async Task<YogaClassSchedule> SeedClassAndPtSession(SqliteTestContext db, int ptHour,
+    private static async Task<YogaClassSchedule> SeedClassAndPtSession(VfmsDbContext db, int ptHour,
         int daysAfterYoga = 0)
     {
         var gym = await db.Gyms.FirstAsync();
@@ -151,7 +152,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task YogaBookingRejectsAPtTrainerWhoIsTeachingAtThatTime()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var classId = (await SeedClassAndPtSession(db, 9)).YogaClassId;
 
         var service = new YogaBookingService(new YogaBookingRepository(db), TimeProvider.System);
@@ -169,7 +170,7 @@ public sealed partial class YogaPersistenceTests
     [InlineData("pt-client")]
     public async Task MovingYogaKeepsTheOriginalTimeWhenABookedParticipantHasPt(string user)
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var session = await SeedClassAndPtSession(db, 11);
         var bookings = new YogaBookingService(new YogaBookingRepository(db), TimeProvider.System);
         Assert.True((await bookings.BookAsync(user, new(session.YogaClassId))).IsSuccess);
@@ -189,7 +190,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task AddingYogaSessionsChecksExistingBookingsAndRejectsTheWholeWeeklyBatch()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var session = await SeedClassAndPtSession(db, 11, daysAfterYoga: 7);
         var bookings = new YogaBookingService(new YogaBookingRepository(db), TimeProvider.System);
         Assert.True((await bookings.BookAsync("pt-teacher", new(session.YogaClassId))).IsSuccess);
@@ -218,7 +219,7 @@ public sealed partial class YogaPersistenceTests
     [InlineData(PTSessionStatus.Cancelled, 10, true)]
     public async Task YogaBookingChecksPersistedPtReservations(PTSessionStatus status, int holdMinutes, bool allowed)
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await db.Gyms.FirstAsync();
         db.AddRange(new ApplicationUser
         {

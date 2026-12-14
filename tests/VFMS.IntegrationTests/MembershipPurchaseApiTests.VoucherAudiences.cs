@@ -175,12 +175,9 @@ public sealed partial class MembershipPurchaseApiTests
         return grant.Id;
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task VoucherSqlServerLastGlobalSlotAndGymRacingPTAccountLimit()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         using var buyer = Client("buyer", "Customer");
         using var member = Client("member", "Member");
         var first = await CreateAsync(buyer, Purchase([new(_basic)]));
@@ -216,18 +213,15 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.True(statuses.SequenceEqual([HttpStatusCode.OK, HttpStatusCode.Conflict]), string.Join(Environment.NewLine, details));
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task VoucherSqlServerExpiryAndSettlementLeaveOtherOrdersWritable()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         using var buyer = Client("buyer", "Customer");
         await SeedCheckoutVoucherAsync();
         var first = await CreateAsync(buyer, Purchase([new(_basic)]));
         var second = await CreateAsync(buyer, Purchase([new(_basic)]));
         await ApplyCheckoutVoucherAsync(buyer, second);
-        await using var writer = database.Context();
+        await using var writer = testDb.Context();
         var keys = await writer.Orders.Select(o => new { o.OrderNumber, o.Id, PaymentId = o.PaymentTransaction!.Id })
             .ToDictionaryAsync(o => o.OrderNumber);
         var cutoff = second.ExpiresAt.UtcDateTime;
@@ -236,7 +230,7 @@ public sealed partial class MembershipPurchaseApiTests
         // open and require a separate connection to update the other order without waiting.
         foreach (var expiring in new[] { true, false })
         {
-            await using var reader = database.Context();
+            await using var reader = testDb.Context();
             var repository = new MembershipPurchaseRepository(reader);
             await repository.ExecuteInSerializableTransactionAsync(async () =>
             {
@@ -260,12 +254,9 @@ public sealed partial class MembershipPurchaseApiTests
         }
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task VoucherSqlServerGrantReleaseReapplyAndPaymentAgainstExpiry()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         using var buyer = Client("buyer", "Customer");
         var campaign = await SeedCheckoutVoucherAsync();
         await using (var scope = _app.Services.CreateAsyncScope())

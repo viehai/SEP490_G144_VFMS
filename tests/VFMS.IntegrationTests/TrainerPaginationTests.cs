@@ -1,7 +1,6 @@
 using Mapster;
 using MapsterMapper;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Mappings;
 using VFMS.Application.Services;
@@ -14,15 +13,13 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class TrainerPaginationTests
+public sealed class TrainerPaginationTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>
 {
     [Fact]
     public async Task ApplicationsHaveTenItemsPerPageAndReturnToLastPageAfterReview()
     {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using var db = new SqliteTestContext(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(connection).Options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
         var gym = new Gym { GymName = "Pagination test gym" };
         var role = await db.ApplicationRoles.FirstOrDefaultAsync(r => r.RoleName == "Manager")
             ?? new ApplicationRole { RoleName = "Manager" };

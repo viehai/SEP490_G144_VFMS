@@ -17,11 +17,9 @@ public sealed partial class MembershipPurchaseRepository
 
     public Task<TransferReview?> LockTransferReviewAsync(int gymId, string orderNumber, int reviewId, CancellationToken ct)
     {
-        // Serialize concurrent resolutions before checking ResolvedAt. SQLite uses the surrounding write transaction.
-        var reviews = context.Database.IsSqlServer()
-            ? context.TransferReviews.FromSqlInterpolated(
-                $"SELECT * FROM [TransferReviews] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {reviewId}")
-            : context.TransferReviews;
+        // Serialize concurrent resolutions before checking ResolvedAt.
+        var reviews = context.TransferReviews.FromSqlInterpolated(
+            $"SELECT * FROM [TransferReviews] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {reviewId}");
         return reviews.Include(r => r.Order).SingleOrDefaultAsync(r => r.Id == reviewId &&
             r.Order.OrderNumber == orderNumber && r.Order.Purchaser.GymId == gymId, ct);
     }

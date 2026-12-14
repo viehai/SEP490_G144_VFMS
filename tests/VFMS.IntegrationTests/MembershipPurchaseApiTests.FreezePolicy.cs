@@ -227,10 +227,7 @@ public sealed partial class MembershipPurchaseApiTests
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         await db.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER reject_freeze_policy_audit BEFORE INSERT ON AuditLogs
-            BEGIN
-                SELECT RAISE(ABORT, 'test freeze policy audit failure');
-            END;
+            ALTER TABLE dbo.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_TestWriteFailure CHECK (1 = 0);
             """);
 
         using var failed = await manager.PutAsJsonAsync(FreezePolicyRoute, new MembershipFreezePolicyRequest(9, 30, 0, 14,

@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -31,7 +30,7 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class ProfileApiTests : IAsyncLifetime
+public sealed class ProfileApiTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private const string ProfileRoute = "/api/users/me";
     private const string ChangePasswordRoute = "/api/users/me/change-password";
@@ -40,13 +39,12 @@ public sealed class ProfileApiTests : IAsyncLifetime
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly SqliteConnection _connection = new("Data Source=:memory:;Foreign Keys=True");
     private WebApplication _app = null!;
     private int _gymId;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
+        await testDb.ResetAsync();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
         builder.Services.AddControllers().AddApplicationPart(typeof(UsersController).Assembly);
@@ -54,10 +52,7 @@ public sealed class ProfileApiTests : IAsyncLifetime
         builder.Services.AddValidatorsFromAssemblyContaining<LoginRequestValidator>();
         builder.Services.AddValidatorsFromAssemblyContaining<WalkInCustomerRequestValidator>();
 
-        var dbOptions = new DbContextOptionsBuilder<VfmsDbContext>()
-            .UseSqlite(_connection)
-            .Options;
-        builder.Services.AddScoped<VfmsDbContext>(_ => new SqliteTestContext(dbOptions));
+        builder.Services.AddScoped(_ => testDb.Context());
         builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
         builder.Services.AddScoped<IUserAdministrationRepository, UserAdministrationRepository>();
         builder.Services.AddScoped<IUserAdministrationService, UserAdministrationService>();
@@ -80,7 +75,6 @@ public sealed class ProfileApiTests : IAsyncLifetime
 
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-        await db.Database.EnsureCreatedAsync();
 
         var gym = new Gym { GymName = "Profile test gym" };
         db.Gyms.Add(gym);
@@ -98,7 +92,6 @@ public sealed class ProfileApiTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
     }
 
     [Theory]
@@ -669,13 +662,4 @@ public sealed class ProfileApiTests : IAsyncLifetime
         }
     }
 
-    private sealed class SqliteTestContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Entity<FaceData>().Property(face => face.FaceNetEmbedding).HasColumnType("BLOB");
-            modelBuilder.Entity<Voucher>().Property(voucher => voucher.Code).UseCollation("NOCASE");
-        }
-    }
 }

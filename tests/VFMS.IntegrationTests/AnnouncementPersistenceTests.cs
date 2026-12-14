@@ -1,5 +1,4 @@
 using FluentValidation;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Services;
 using VFMS.Contracts.Announcements;
@@ -12,12 +11,12 @@ using VFMS.Infrastructure.Repositories;
 namespace VFMS.IntegrationTests;
 
 /// <summary>UC 6.2 / 6.3 with GBR-22 and GBR-23 against the real EF model.</summary>
-public sealed class AnnouncementPersistenceTests : IAsyncLifetime
+public sealed class AnnouncementPersistenceTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     [Fact]
     public async Task ScheduledPostAppearsAtPublicationTimeWithoutWaitingForTheWorker()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = Service(db);
         var now = _clock.GetUtcNow().UtcDateTime;
         var request = System.Text.Json.JsonSerializer.Deserialize<AnnouncementRequest>(
@@ -46,7 +45,7 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task ExpiryBeforeScheduledPublicationIsRejected()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var now = _clock.GetUtcNow().UtcDateTime;
         var request = System.Text.Json.JsonSerializer.Deserialize<AnnouncementRequest>(
             System.Text.Json.JsonSerializer.Serialize(new
@@ -63,16 +62,12 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
         Assert.Empty(await db.GymAnnouncements.ToListAsync());
     }
 
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly SettableClock _clock = new(new DateTimeOffset(2026, 11, 29, 3, 0, 0, TimeSpan.Zero));
-    private DbContextOptions<VfmsDbContext> _options = null!;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
-        await using var db = new SqliteTestContext(_options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
         var gym = new Gym { GymName = "Announcement gym" };
         db.Add(gym);
         var phone = 0;
@@ -95,7 +90,7 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private AnnouncementService Service(VfmsDbContext db) =>
         new(new AnnouncementRepository(db), new AnnouncementRequestValidator(), _clock);
@@ -108,7 +103,7 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task ScheduledPostCanBeRescheduledPublishedImmediatelyOrArchived()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = Service(db);
         var now = _clock.GetUtcNow().UtcDateTime;
         var request = Request() with { PublishAt = now.AddDays(2) };
@@ -131,7 +126,7 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task PublicationInThePastOrWithTooLongALifetimeCreatesNoRecord()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = Service(db);
         var now = _clock.GetUtcNow().UtcDateTime;
         Assert.Equal("ANNOUNCEMENT_PUBLISH_INVALID", (await service.CreateAsync(Request() with { PublishAt = now.AddMinutes(-1) }, "manager", null)).ErrorCode);
@@ -142,7 +137,7 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task ExpiryMustBeInTheFutureAndWithinSixtyDays()   // GBR-22
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = Service(db);
 
         Assert.False((await service.CreateAsync(Request(days: -1), "manager", null)).IsSuccess);
@@ -155,7 +150,7 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task PublishingNotifiesOnlyTheTargetAudienceAndNotThePublisher()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = Service(db);
 
         // Publishing is a public bulletin only (UC 6.2): it sends no in-app notifications to the audience.
@@ -170,7 +165,7 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task FeedShowsActiveForTheViewerAudienceAndHidesArchivedAndExpired()   // UC 6.3
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = Service(db);
         await service.CreateAsync(Request("Old plain", days: 3), "manager", null);
         _clock.Advance(TimeSpan.FromHours(1));
@@ -201,7 +196,7 @@ public sealed class AnnouncementPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task ExpiredAnnouncementCannotBeEdited()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var service = Service(db);
         var created = await service.CreateAsync(Request(days: 2), "manager", null);
         _clock.Advance(TimeSpan.FromDays(3));

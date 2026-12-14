@@ -118,12 +118,9 @@ public sealed partial class MembershipPurchaseApiTests
         return (await response.Content.ReadFromJsonAsync<T>())!;
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task DashboardsTranslateDailyRevenueAndRoleGroupsOnSqlServer()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         await DashboardsReflectConfirmedPaymentWithoutCountingUnpaidOrdersOrAnotherGym();
         using var admin = Client("manager", "Admin");
         var overview = await Overview<AdminOverview>(admin, "admin");

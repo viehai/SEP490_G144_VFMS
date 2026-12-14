@@ -17,12 +17,6 @@ internal static class AccountIdentityConflict
                 if (current.Message.Contains("'IX_ApplicationUsers_PhoneNumber'", StringComparison.Ordinal))
                     return nameof(ApplicationUser.PhoneNumber);
             }
-
-            // SQLite is used by the relational integration tests.
-            if (current.Message.Contains("UNIQUE constraint failed: ApplicationUsers.Email'", StringComparison.Ordinal))
-                return nameof(ApplicationUser.Email);
-            if (current.Message.Contains("UNIQUE constraint failed: ApplicationUsers.PhoneNumber'", StringComparison.Ordinal))
-                return nameof(ApplicationUser.PhoneNumber);
         }
 
         return null;

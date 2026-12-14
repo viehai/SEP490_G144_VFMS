@@ -8,7 +8,7 @@ namespace VFMS.IntegrationTests;
 
 public sealed class VoucherGrantMigrationTests
 {
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task UpgradeKeepsLegacyPromotionAndCreatesNoEntitlements()
     {
         await using var isolated = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();

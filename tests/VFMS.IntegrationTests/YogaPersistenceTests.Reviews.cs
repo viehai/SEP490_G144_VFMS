@@ -12,7 +12,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task CompletedClassIsReopenedAsALinkedDraftOnce()   // GBR-149
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var classId = await CreatePublishedClassAsync(db, max: 2);
         var first = await db.YogaClasses.SingleAsync(c => c.Id == classId);
         first.ClassStatus = YogaClassStatus.Completed;
@@ -37,7 +37,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task ReviewIsUniquePerMemberAndClassAndCanBeWrittenAgainAfterDelete()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await db.Gyms.FirstAsync();
         foreach (var id in new[] { "r1", "r2" })
             db.AddRange(new ApplicationUser { UserId = id, Gym = gym, Email = id + "@example.com", FullName = id, PhoneNumber = "090100004" + id[1], PasswordHash = "x", AccountStatus = AccountStatus.Active },

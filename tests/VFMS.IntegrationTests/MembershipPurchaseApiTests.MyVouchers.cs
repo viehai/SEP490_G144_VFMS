@@ -100,12 +100,9 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(MyVoucherStatus.Expired, Assert.Single((await winner.GetFromJsonAsync<MyVoucherResponse[]>("/api/my-vouchers"))!).Status);
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task MyVoucherSqlServerNewCustomerMemberAccountLoadsEligibleVoucher()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
 
         _clock.Now = new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.FromHours(7));
 

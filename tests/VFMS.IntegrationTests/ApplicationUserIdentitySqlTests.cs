@@ -22,7 +22,7 @@ public sealed class ApplicationUserIdentitySqlTests
     private const string Password = "Synthetic@2026Password";
     private const string Actor = "manager";
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task RegisterWalkInInternalAndProfileAgreeOnCanonicalIdentityAndLogin()
     {
         await using var fixture = await InitializeAsync();
@@ -55,7 +55,7 @@ public sealed class ApplicationUserIdentitySqlTests
         Assert.Equal(profile.Data.UserId, (await auth.LoginAsync(new("0912 000 005", Password), null)).Data!.UserId);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task RegisterAndWalkInRacingCanonicalEmailAndPhoneHaveOneWinnerPerIdentity()
     {
         await using var fixture = await InitializeAsync();
@@ -71,11 +71,11 @@ public sealed class ApplicationUserIdentitySqlTests
             var register = Auth(fixture, registerDb).RegisterAsync(new("Synthetic register", email, registerPhone, Password, Password));
             var walkIn = WalkIn(Administration(walkInDb), walkInEmail, walkInPhone);
             await Task.WhenAll(register, walkIn);
-            AssertOneIdentityWrite(register.Result, walkIn.Result, errorCode);
+            AssertOneIdentityWrite(await register, await walkIn, errorCode);
         }
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task ProfileUpdateAndWalkInRacingCanonicalPhoneHaveOneWinner()
     {
         await using var fixture = await InitializeAsync();
@@ -88,11 +88,11 @@ public sealed class ApplicationUserIdentitySqlTests
         var profile = Administration(profileDb).UpdateMyProfileAsync(registered.Data!.UserId, new("Synthetic profile", "(0912) 000-021"));
         var walkIn = WalkIn(Administration(walkInDb), "walkin-race@example.test", "0912000021");
         await Task.WhenAll(profile, walkIn);
-        AssertOneIdentityWrite(profile.Result, walkIn.Result, "USER_PHONE_EXISTS");
+        AssertOneIdentityWrite(await profile, await walkIn, "USER_PHONE_EXISTS");
         Assert.Equal(1, await seed.ApplicationUsers.CountAsync(user => user.PhoneNumber == "0912000021"));
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task TrainerHiringAndWalkInRacingCanonicalPhoneNeverCreateDuplicateAccounts()
     {
         await using var fixture = await InitializeAsync();
@@ -107,19 +107,21 @@ public sealed class ApplicationUserIdentitySqlTests
         var hire = fixture.CreateService(trainerDb).Review(application.Id, new("Hire", "Verified", "Junior", null), Actor, default);
         var walkIn = WalkIn(Administration(walkInDb), "trainer-race@example.test", "(0912) 000 030");
         await Task.WhenAll(hire, walkIn);
-        Assert.NotEqual(hire.Result.IsSuccess, walkIn.Result.IsSuccess);
-        Assert.Equal(409, hire.Result.IsSuccess ? walkIn.Result.StatusCode : hire.Result.StatusCode);
+        var hireResult = await hire;
+        var walkInResult = await walkIn;
+        Assert.NotEqual(hireResult.IsSuccess, walkInResult.IsSuccess);
+        Assert.Equal(409, hireResult.IsSuccess ? walkInResult.StatusCode : hireResult.StatusCode);
         Assert.Equal(1, await fixture.Db.ApplicationUsers.CountAsync(user => user.PhoneNumber == "0912000030"));
 
         await using var checkDb = fixture.CreateContext();
         var repeat = await fixture.CreateService(checkDb).Review(application.Id, new("Hire", "Verified", "Junior", null), Actor, default);
-        if (walkIn.Result.IsSuccess)
+        if (walkInResult.IsSuccess)
             Assert.Equal("TRAINER_IDENTITY_CONFLICT", repeat.ErrorCode);
         else
             Assert.True(repeat.IsSuccess);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task TrainerHiringCannotCreateAnAccountForAPendingCustomerEmailOrPhone()
     {
         await using var fixture = await InitializeAsync();
