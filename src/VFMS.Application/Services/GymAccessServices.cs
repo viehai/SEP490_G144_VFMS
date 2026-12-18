@@ -173,7 +173,7 @@ public sealed class CheckInService : ICheckInService
         {
             var plan = EntryPlan.Best(plans[r.User.UserId]);
             return new FrontDeskMemberResponse(r.User.UserId, r.User.FullName, r.User.PhoneNumber,
-                plan?.Status ?? "None", plan?.ValidThrough, r.IsCheckedIn, r.User.AccountStatus == AccountStatus.Locked);
+                plan?.Status ?? "None", plan?.ValidThrough, r.OpenCheckInId is not null, r.User.AccountStatus == AccountStatus.Locked, r.OpenCheckInId);
         }).ToList());
     }
 
@@ -187,7 +187,7 @@ public sealed class CheckInService : ICheckInService
         var (userId, method) = await IdentifyAsync(request, cancellationToken);
         if (userId is null)
             return Result<CheckOutResultResponse>.Failure(GymAccessMessages.Denied, GymAccessMessages.DeniedCode, 403);
-        return await WithUnlockedMemberAsync(userId, async member =>
+        return await WithMemberAsync(userId, async member =>
         {
             var open = await _repository.GetOpenCheckInAsync(userId, cancellationToken);
             return open is null
@@ -203,9 +203,10 @@ public sealed class CheckInService : ICheckInService
         if (userId is null)
             return Result<KioskScanResultResponse>.Failure(GymAccessMessages.Denied, GymAccessMessages.NotRecognisedCode, 403);
 
-        return await WithUnlockedMemberAsync(userId, member => ScanMemberAsync(member, method, cancellationToken), cancellationToken);
+        return await WithMemberAsync(userId, member => ScanMemberAsync(member, method, cancellationToken), cancellationToken);
     }
 
+    /// <summary>BF-02: a member who is inside is checked out, even when the account is locked; only check-in checks the lock.</summary>
     private async Task<Result<KioskScanResultResponse>> ScanMemberAsync(ApplicationUser member, CheckInMethod method, CancellationToken cancellationToken)
     {
         if (await _repository.GetOpenCheckInAsync(member.UserId, cancellationToken) is { } open)
@@ -215,18 +216,20 @@ public sealed class CheckInService : ICheckInService
                 ? Result<KioskScanResultResponse>.Success(new KioskScanResultResponse("CheckOut", null, outcome.Data))
                 : Result<KioskScanResultResponse>.Failure(outcome.ErrorMessage!, outcome.ErrorCode!, outcome.StatusCode);
         }
+        if (member.AccountStatus == AccountStatus.Locked)
+            return Result<KioskScanResultResponse>.Failure(GymAccessMessages.AccountLocked, GymAccessMessages.AccountLockedCode, 403);
         var entry = await CheckInMemberAsync(member, method, null, cancellationToken);
         return entry.IsSuccess
             ? Result<KioskScanResultResponse>.Success(new KioskScanResultResponse("CheckIn", entry.Data, null), entry.StatusCode)
             : Result<KioskScanResultResponse>.Failure(entry.ErrorMessage!, entry.ErrorCode!, entry.StatusCode);
     }
 
-    /// <summary>UC-47: Staff close an open visit from Active Check-ins, recorded as Manual with their ID.</summary>
+    /// <summary>UC-47: Staff close an open visit, recorded as Manual with their ID. A locked account can still leave.</summary>
     public async Task<Result<CheckOutResultResponse>> ManualCheckOutAsync(int checkInId, string staffUserId, CancellationToken cancellationToken = default)
     {
         var visit = await _repository.GetCheckInAsync(checkInId, cancellationToken);
         if (visit is not { Status: CheckInStatus.Active }) return NoOpenVisit();
-        return await WithUnlockedMemberAsync(visit.MemberUserId, async member =>
+        return await WithMemberAsync(visit.MemberUserId, async member =>
         {
             var open = await _repository.GetOpenCheckInAsync(member.UserId, cancellationToken);
             return open is not null && open.Id == checkInId
@@ -238,6 +241,7 @@ public sealed class CheckInService : ICheckInService
     private static Result<CheckOutResultResponse> NoOpenVisit() =>
         Result<CheckOutResultResponse>.Failure(GymAccessMessages.NoOpenVisit, "NO_OPEN_CHECKIN", 404);
 
+    /// <summary>Check-in paths: the member must exist and the account must not be locked.</summary>
     private Task<Result<T>> WithUnlockedMemberAsync<T>(string userId, Func<ApplicationUser, Task<Result<T>>> action, CancellationToken ct)
     {
         return _repository.WithMemberVisitAsync(userId, member => member switch
@@ -248,6 +252,12 @@ public sealed class CheckInService : ICheckInService
             _ => action(member)
         }, ct);
     }
+
+    /// <summary>Check-out paths: the member must exist; a locked account can still leave (BF-02).</summary>
+    private Task<Result<T>> WithMemberAsync<T>(string userId, Func<ApplicationUser, Task<Result<T>>> action, CancellationToken ct) =>
+        _repository.WithMemberVisitAsync(userId, member => member is null
+            ? Task.FromResult(Result<T>.Failure(GymAccessMessages.Denied, GymAccessMessages.DeniedCode, 403))
+            : action(member), ct);
 
     /// <summary>Closes an open visit and saves (GBR-91). Occupancy is the count of open visits, so it drops here.</summary>
     private async Task<Result<CheckOutResultResponse>> CheckOutAsync(

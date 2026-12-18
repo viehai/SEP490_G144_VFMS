@@ -30,7 +30,8 @@ public sealed record KioskScanResultResponse(string Action, CheckInResultRespons
 
 /// <summary>A member found at the front desk. MembershipStatus is "Active" when they may enter today.</summary>
 public sealed record FrontDeskMemberResponse(
-    string MemberUserId, string FullName, string? PhoneNumber, string MembershipStatus, DateOnly? ValidThrough, bool IsCheckedIn, bool IsAccountLocked = false);
+    string MemberUserId, string FullName, string? PhoneNumber, string MembershipStatus, DateOnly? ValidThrough, bool IsCheckedIn, bool IsAccountLocked = false,
+    int? OpenCheckInId = null);
 
 public sealed record ManualCheckInRequest(string MemberUserId);
 

@@ -195,7 +195,7 @@ public sealed partial class CheckInTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LockedMemberCannotEnterOrLeaveAtTheGateOrDesk(bool useFace)
+    public async Task LockedMemberCannotEnterButCanStillLeave(bool useFace)   // BF-02: only check-in checks the lock
     {
         var (repo, service, qr) = Kiosk();
         repo.Memberships.Add(Membership("m1"));
@@ -207,15 +207,23 @@ public sealed partial class CheckInTests
         Assert.Equal("MEMBER_ACCOUNT_LOCKED", (await service.ManualCheckInAsync("m1", "staff")).ErrorCode);
         Assert.Empty(repo.Active);
 
-        repo.MemberStatus = AccountStatus.Active;
-        var entry = await service.KioskCheckInAsync(scan);
-        repo.MemberStatus = AccountStatus.Locked;
-        Assert.Equal("MEMBER_ACCOUNT_LOCKED", (await service.KioskCheckOutAsync(scan)).ErrorCode);
-        Assert.Equal("MEMBER_ACCOUNT_LOCKED", (await service.KioskScanAsync(scan)).ErrorCode);
-        Assert.Equal("MEMBER_ACCOUNT_LOCKED", (await service.ManualCheckOutAsync(entry.Data!.CheckInId, "staff")).ErrorCode);
-        Assert.Null(Assert.Single(repo.Active).CheckoutTime);
-        repo.MemberStatus = AccountStatus.Active;
+        // Locked while inside: the kiosk scan, the kiosk check-out and the desk check-out all let the member leave.
+        async Task<int> EnterThenLock()
+        {
+            repo.MemberStatus = AccountStatus.Active;
+            var entry = await service.KioskCheckInAsync(scan);
+            repo.MemberStatus = AccountStatus.Locked;
+            return entry.Data!.CheckInId;
+        }
+        await EnterThenLock();
+        var byScan = await service.KioskScanAsync(scan);
+        Assert.Equal("CheckOut", byScan.Data!.Action);
+        await EnterThenLock();
         Assert.True((await service.KioskCheckOutAsync(scan)).IsSuccess);
+        var visitId = await EnterThenLock();
+        Assert.True((await service.ManualCheckOutAsync(visitId, "staff")).IsSuccess);
+        Assert.All(repo.Active, c => Assert.Equal(CheckInStatus.CheckedOut, c.Status));
+        Assert.Equal("MEMBER_ACCOUNT_LOCKED", (await service.KioskScanAsync(scan)).ErrorCode);   // out again, so the scan is a check-in
     }
 
     [Fact]
@@ -316,7 +324,8 @@ public sealed partial class CheckInTests
         var visit = repo.Active.Single(c => c.MemberUserId == "m-active");
         Assert.Equal((CheckInMethod.ManualStaff, "staff-1"), (visit.CheckinMethod, visit.HandledByUserId));
         Assert.Equal(403, refused.StatusCode);
-        Assert.True((await service.SearchMembersAsync("m-active")).Data!.Single().IsCheckedIn);
+        var inside = (await service.SearchMembersAsync("m-active")).Data!.Single();
+        Assert.Equal((true, visit.Id), (inside.IsCheckedIn, inside.OpenCheckInId));   // the desk checks out from the search row
     }
 
     [Fact]
@@ -414,12 +423,12 @@ public sealed partial class CheckInTests
             Task.FromResult(Active.FirstOrDefault(c => c.Id == id));
         public Task<CheckIn?> GetOpenCheckInAsync(string userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Active.FirstOrDefault(c => c.MemberUserId == userId && c.Status == CheckInStatus.Active));
-        public Task<IReadOnlyList<(ApplicationUser User, bool IsCheckedIn)>> SearchMembersAsync(
+        public Task<IReadOnlyList<(ApplicationUser User, int? OpenCheckInId)>> SearchMembersAsync(
             string term, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<(ApplicationUser, bool)>>(Memberships
+            Task.FromResult<IReadOnlyList<(ApplicationUser, int?)>>(Memberships
                 .Select(m => m.MemberUserId).Distinct().Where(id => id.Contains(term))
                 .Select(id => (new ApplicationUser { UserId = id, FullName = "Member " + id },
-                    Active.Any(c => c.MemberUserId == id && c.Status == CheckInStatus.Active)))
+                    Active.FirstOrDefault(c => c.MemberUserId == id && c.Status == CheckInStatus.Active)?.Id))
                 .ToList());
 
         public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
