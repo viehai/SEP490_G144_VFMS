@@ -141,6 +141,8 @@ public sealed class CompetitionServiceTests
     public async Task RecordResultUpdatesPreliminaryScoreAndCleansNote()
     {
         var join = Join(22, null, CompetitionJoinStatus.Registered);
+        join.Competition = Competition(5, "Finals");
+        join.Competition.StartDate = Now;
         var (service, repository) = Create();
         repository.Returns("GetParticipantAsync", join);
 
@@ -157,6 +159,26 @@ public sealed class CompetitionServiceTests
         Assert.Equal("staff-1", audit.ActorUserId);
         Assert.Equal(nameof(CompetitionJoin), audit.AuditEntity);
         Assert.Equal(1, repository.Count("SaveChangesAsync"));
+    }
+
+    [Fact]
+    public async Task RecordResultRejectsCompetitionThatHasNotStarted()
+    {
+        var join = Join(22, null, CompetitionJoinStatus.Registered);
+        join.Competition = Competition(5, "Upcoming");
+        join.Competition.StartDate = Now.AddTicks(1);
+        var (service, repository) = Create();
+        repository.Returns("GetParticipantAsync", join);
+
+        var result = await service.RecordResultAsync(
+            join.Id, new RecordCompetitionResultRequest(Score: 92.5m, Rank: 1), "staff-1", null);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("COMPETITION_NOT_STARTED", result.ErrorCode);
+        Assert.Null(join.Score);
+        Assert.Null(join.Rank);
+        Assert.Empty(repository.Added);
+        Assert.Equal(0, repository.Count("SaveChangesAsync"));
     }
 
     [Fact]
