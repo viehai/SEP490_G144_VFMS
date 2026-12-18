@@ -53,7 +53,7 @@ public sealed class CheckInRepository : AuditedRepositoryBase, ICheckInRepositor
     public Task<CheckIn?> GetCheckInAsync(int id, CancellationToken cancellationToken = default) =>
         Context.CheckIns.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
-    public async Task<IReadOnlyList<(ApplicationUser User, bool IsCheckedIn)>> SearchMembersAsync(
+    public async Task<IReadOnlyList<(ApplicationUser User, int? OpenCheckInId)>> SearchMembersAsync(
         string term, CancellationToken cancellationToken = default)
     {
         var users = await Context.ApplicationUsers.AsNoTracking().Include(u => u.Gym).WithTrainerInfo().AsSplitQuery()
@@ -66,8 +66,8 @@ public sealed class CheckInRepository : AuditedRepositoryBase, ICheckInRepositor
             .ToListAsync(cancellationToken);
         var ids = users.Select(u => u.UserId).ToList();
         var inside = await Context.CheckIns.Where(c => ids.Contains(c.MemberUserId) && c.Status == CheckInStatus.Active && c.CheckoutTime == null)
-            .Select(c => c.MemberUserId).ToListAsync(cancellationToken);
-        return users.Select(u => (u, inside.Contains(u.UserId))).ToList();
+            .Select(c => new { c.MemberUserId, c.Id }).ToListAsync(cancellationToken);
+        return users.Select(u => (u, inside.FirstOrDefault(c => c.MemberUserId == u.UserId)?.Id)).ToList();
     }
 
     public Task<int?> GetManagerGymAsync(string managerId, CancellationToken cancellationToken) =>

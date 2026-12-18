@@ -22,8 +22,8 @@ public interface ICheckInRepository : IAuditedRepository
     Task<CheckIn?> GetOpenCheckInAsync(string userId, CancellationToken cancellationToken = default);
     Task<CheckIn?> GetCheckInAsync(int id, CancellationToken cancellationToken = default);
     /// <summary>Up to 20 users whose name or phone contains the term, or who hold a membership bought on that order number;
-    /// with their open-visit status.</summary>
-    Task<IReadOnlyList<(ApplicationUser User, bool IsCheckedIn)>> SearchMembersAsync(
+    /// with their open check-in, if any.</summary>
+    Task<IReadOnlyList<(ApplicationUser User, int? OpenCheckInId)>> SearchMembersAsync(
         string term, CancellationToken cancellationToken = default);
     Task<int?> GetManagerGymAsync(string managerId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ApplicationUser>> GetGymTrainersAsync(int gymId, CancellationToken cancellationToken);
