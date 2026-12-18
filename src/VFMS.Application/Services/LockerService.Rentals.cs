@@ -26,8 +26,6 @@ public sealed partial class LockerService
             var collectCash = request.CashAmount is not null && rental.ContractStatus == LockerContractStatus.PendingPayment;
             if (payment is null || rental.CollectBy <= now || rental.Locker.LockerStatus != LockerStatus.Reserved)
                 return Conflict<LockerRentalView>("Hợp đồng không còn hiệu lực hoặc đã quá hạn nhận chìa.");
-            if (!await Eligible(rental.CustomerUserId, now, ct))
-                return MembershipRequired<LockerRentalView>();
 
             if (collectCash)
             {
@@ -85,8 +83,6 @@ public sealed partial class LockerService
             OverdueDays(rental, now) > 7 || Type(rental) == RentalType.Daily ||
             rental.Locker.LockerStatus is LockerStatus.Maintenance or LockerStatus.Damaged)
             return Conflict<LockerCheckout>("Hợp đồng không đủ điều kiện gia hạn.");
-        if (!await Eligible(rental.CustomerUserId, now, ct))
-            return MembershipRequired<LockerCheckout>();
         if (rental.Payments.Any(p => Pending(p, now) || IsPaidSettlement(p)))
             return Conflict<LockerCheckout>("Hợp đồng đang có khoản thu gia hạn hoặc tất toán cần xử lý.");
         var policy = await repo.GetActivePolicyAsync(request.PolicyId, ct);
@@ -94,14 +90,10 @@ public sealed partial class LockerService
             return Invalid<LockerCheckout>("Chọn một gói thuê theo tháng.");
         var overdue = OverdueFees(rental, now);
         var charge = BuildCharge(rental, LockerPaymentPurpose.Renewal, method.Value,
-            role == UserRole.Member ? OrderChannel.Online : OrderChannel.Counter, policy.RentalPrice + overdue, now);
+            role == UserRole.Member ? OrderChannel.Online : OrderChannel.Counter, policy.RentalPrice + overdue, now,
+            request.ChooseAtCheckout);
         charge.RenewalMonths = Months(policy);
         charge.PaymentStartedAt = request.ChooseAtCheckout ? null : now;
-        if (request.ChooseAtCheckout)
-        {
-            charge.HoldExpiresAt = now.Add(HoldWindow);
-            charge.GatewayName = PendingGateway;
-        }
         charge.RentalExpiryAtQuote = RentalExpiry(rental);
         charge.OverdueFees = overdue;
         var qr = ChoosingPayment(charge) ? null : Qr(charge);
@@ -172,7 +164,7 @@ public sealed partial class LockerService
         if (string.IsNullOrEmpty(search) || search.Length > 100)
             return Invalid<IReadOnlyList<LockerMember>>("Nhập tên, số điện thoại hoặc email để tìm hội viên.");
         var now = Now.UtcDateTime;
-        var users = await repo.SearchMembersAsync(staff.GymId, search, now, LocalDate(now), ct);
+        var users = await repo.SearchMembersAsync(staff.GymId, search, now, ct);
         return Result<IReadOnlyList<LockerMember>>.Success(users);
     }
 

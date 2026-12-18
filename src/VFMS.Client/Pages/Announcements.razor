@@ -3,6 +3,7 @@
 @using VFMS.Client.Components.Announcements
 @using VFMS.Contracts.Announcements
 @inject VfmsApiClient Api
+@inject RealtimeUpdates Realtime
 @implements IDisposable
 
 <PageTitle>Tin tức &amp; Thông báo | Victor Fitness</PageTitle>
@@ -35,41 +36,38 @@
     {
         <p role="status" class="py-10 text-center text-sm text-[#71717A]">Đang tải tin tức...</p>
     }
-    else if (_pinned.Count == 0 && _items.Count == 0)
+    else if (_items.Count == 0)
     {
         <p role="status" class="py-10 text-center text-sm text-[#71717A]">Hiện chưa có thông báo nào đang hiển thị.</p>
     }
     else
     {
-        @if (_pinned.Count > 0)
-        {
-            <section aria-labelledby="pinned-title" class="space-y-4">
-                <h2 id="pinned-title" class="workspace-heading text-sm font-extrabold uppercase tracking-wider">Tin ghim</h2>
-                @foreach (var item in _pinned) { @Card(item, true) }
-            </section>
-        }
         <section aria-labelledby="latest-title" class="space-y-4">
             <h2 id="latest-title" class="workspace-heading text-sm font-extrabold uppercase tracking-wider">Mới nhất</h2>
-            @foreach (var item in _items) { @Card(item, false) }
+            @foreach (var item in _items) { @Card(item) }
         </section>
     }
 </div>
 
 @code {
     private readonly CancellationTokenSource _lifetime = new();
-    private IReadOnlyList<AnnouncementResponse> _allPinned = [], _allItems = [];
+    private IReadOnlyList<AnnouncementResponse> _allItems = [];
     private string _category = string.Empty;
-    private int? _openId;
     private bool _loading;
     private string? _error;
 
-    private IReadOnlyList<AnnouncementResponse> _pinned => Filter(_allPinned);
     private IReadOnlyList<AnnouncementResponse> _items => Filter(_allItems);
 
     private IReadOnlyList<AnnouncementResponse> Filter(IReadOnlyList<AnnouncementResponse> rows) =>
         rows.Where(a => _category.Length == 0 || a.Category == _category).ToArray();
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.AnnouncementsChanged += OnAnnouncementsChanged;
+        await Realtime.EnsureConnectedAsync();
+        await LoadAsync();
+    }
+    private void OnAnnouncementsChanged() => _ = InvokeAsync(LoadAsync);
 
     private async Task LoadAsync()
     {
@@ -78,36 +76,35 @@
         try
         {
             var feed = await Api.GetAsync<AnnouncementFeedResponse>("api/announcements", _lifetime.Token);
-            (_allPinned, _allItems) = (feed.Pinned, feed.Items);
+            _allItems = feed.Items;
         }
         catch (ApiException ex) { _error = ex.Message; }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _loading = false; }
     }
 
-    private void Toggle(int id) => _openId = _openId == id ? null : id;
-
-    private RenderFragment Card(AnnouncementResponse item, bool pinned) => @<article class="overflow-hidden rounded-2xl border @(pinned ? "border-[#B83A3A]" : "border-[#D8DED2]") bg-white shadow-sm">
+    private RenderFragment Card(AnnouncementResponse item) => @<article class="overflow-hidden rounded-2xl border border-[#D8DED2] bg-white shadow-sm">
         @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
         {
             <img src="@item.ImageUrl" alt="" loading="lazy" class="h-48 w-full object-cover" />
         }
         <div class="space-y-3 p-5 sm:p-6">
             <p class="text-xs text-[#69706A]">@AnnouncementText.Category(item.Category) · Đăng ngày @AnnouncementText.Date(item.PublishedAt)@(item.ExpiresAt is null ? null : $" · Đến {AnnouncementText.Date(item.ExpiresAt)}")</p>
-            <h3 class="text-lg font-bold">@item.Title</h3>
-            <p class="whitespace-pre-line text-sm leading-6 text-[#383E43]">@(_openId == item.Id ? item.Content : Preview(item.Content))</p>
-            @if (item.Content.Length > PreviewLength)
-            {
-                <button type="button" class="min-h-[44px] rounded-lg border border-[#D8D1CD] bg-white px-4 py-2 text-xs font-bold hover:border-[#B83A3A] hover:text-[#B83A3A]"
-                        aria-expanded="@(_openId == item.Id ? "true" : "false")" @onclick="() => Toggle(item.Id)">
-                    @(_openId == item.Id ? "Thu gọn" : "Đọc tiếp")<span class="sr-only"> @item.Title</span>
-                </button>
-            }
+            <h3 class="text-lg font-bold"><a href="@($"/announcements/{item.Id}")" class="hover:text-[#B83A3A] hover:underline">@item.Title</a></h3>
+            <p class="whitespace-pre-line text-sm leading-6 text-[#383E43]">@Preview(item.Content)</p>
+            <a href="@($"/announcements/{item.Id}")" class="inline-flex min-h-[44px] items-center rounded-lg border border-[#D8D1CD] bg-white px-4 py-2 text-xs font-bold hover:border-[#B83A3A] hover:text-[#B83A3A]">
+                Đọc bài<span class="sr-only"> @item.Title</span>
+            </a>
         </div>
     </article>;
 
     private const int PreviewLength = 220;
     private static string Preview(string content) => content.Length <= PreviewLength ? content : content[..PreviewLength].TrimEnd() + "…";
 
-    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+    public void Dispose()
+    {
+        Realtime.AnnouncementsChanged -= OnAnnouncementsChanged;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
 }

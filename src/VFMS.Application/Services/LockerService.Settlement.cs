@@ -213,15 +213,13 @@ public sealed partial class LockerService
 
             if (quote.RefundAmount > 0)
             {
-                if (ParseRefund(request.RefundMethod) is not { } method ||
-                    (method == PaymentMethod.BankTransfer && string.IsNullOrWhiteSpace(request.RefundReference)))
-                    return Invalid<LockerRentalView>("Cần ghi nhận cách hoàn cọc và mã tham chiếu nếu chuyển khoản.");
+                // The key deposit is always handed back in cash at the front desk.
                 var initial = rental.Payments.SingleOrDefault(p => p.LockerPurpose == LockerPaymentPurpose.Rental);
                 if (initial is null || initial.RefundStatus is not null)
                     return Conflict<LockerRentalView>("Không tìm thấy khoản cọc có thể hoàn.");
                 initial.RefundAmount = quote.RefundAmount;
                 initial.RefundReason = DepositReturnReason;
-                repo.ResolveRefund(initial, actor, method, request.RefundReference?.Trim(), now);
+                repo.ResolveRefund(initial, actor, PaymentMethod.Cash, null, now);
             }
             if (request.KeyLostOrDamaged && rental.KeyLossConfirmedAt is null)
                 MarkKeyLoss(actor, rental, now);

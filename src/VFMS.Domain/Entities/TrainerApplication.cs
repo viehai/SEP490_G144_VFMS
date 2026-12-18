@@ -21,6 +21,8 @@ public class TrainerApplication : BaseEntity
     public int ExperienceYears { get; set; }
     public string Bio { get; set; } = string.Empty;
     public DateTime? ConsentAt { get; set; }
+    /// <summary>Gym memberships this applicant agreed to end on hire. Legacy applications have no recorded IDs.</summary>
+    public int[]? AcknowledgedGymMembershipIds { get; set; }
     public string? HiredUserId { get; set; }
     public string? ApplicantUserId { get; set; }   // null if submitted as Guest
     /// <summary>The trainer role applied for (PT or Yoga).</summary>

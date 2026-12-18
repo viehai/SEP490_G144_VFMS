@@ -20,7 +20,7 @@
     <form class="trainer-panel trainer-stack" @onsubmit="FilterAsync" @onsubmit:preventDefault>
         <fieldset class="trainer-grid" disabled="@Busy">
             <label>Loại hồ sơ<select class="trainer-input" @bind="_type"><option value="">Tất cả</option><option value="Recruitment">Tuyển dụng</option><option value="ProfileUpdate">Cập nhật chứng chỉ</option></select></label>
-            <label>Trạng thái<select class="trainer-input" @bind="_status"><option value="">Tất cả</option><option value="Pending">Chờ duyệt</option><option value="Interviewing">Đang phỏng vấn</option><option value="Hired">Đã tuyển</option><option value="Approved">Đã duyệt</option><option value="Rejected">Từ chối</option></select></label>
+            <label>Trạng thái<select class="trainer-input" @bind="_status"><option value="">Tất cả</option><option value="Pending">Chờ duyệt</option><option value="Interviewing">Đang phỏng vấn</option><option value="UnderReview">Đang xem xét</option><option value="Hired">Đã tuyển</option><option value="Approved">Đã duyệt</option><option value="Rejected">Từ chối</option></select></label>
             <label>Vị trí<select class="trainer-input" @bind="_trainerRole"><option value="">Tất cả</option><option value="PT">PT</option><option value="Yoga">Yoga</option></select></label>
             <label>Tên ứng viên<input class="trainer-input" maxlength="200" placeholder="Nhập tên" @bind="_name" /></label>
             <label>Mã theo dõi<input class="trainer-input" maxlength="64" placeholder="TR-…" @bind="_trackingCode" /></label>
@@ -354,9 +354,9 @@
     {
         ("ProfileUpdate", "Pending" or "UnderReview") => ["Approve", "Reject"],
         ("Recruitment", "Pending") => ["Interview", "Reject"],
-        ("Recruitment", "UnderReview") => ["Interview", "Hire", "Reject"],
-        // The interview is recorded once; an interviewed application is hired or rejected.
-        ("Recruitment", "Interviewing") => ["Hire", "Reject"],
+        // Submitting the interview note (from Interviewing) moves the application to UnderReview, where it is hired or rejected.
+        ("Recruitment", "Interviewing") => ["Interview", "Reject"],
+        ("Recruitment", "UnderReview") => ["Hire", "Reject"],
         _ => []
     };
 
@@ -370,11 +370,7 @@
 
     private string? AccountMatchError(TrainerApplicationResponse app) => app.AccountMatch?.Status switch
     {
-        "Matched" when app.AccountMatch.HasUnfinishedPTContract =>
-            "Ứng viên còn hợp đồng PT với tư cách hội viên. Chỉ tuyển được sau khi hợp đồng đó kết thúc.",
         "Matched" or "None" => null,
-        "Ambiguous" when ChosenCandidate(app) is { HasUnfinishedPTContract: true } =>
-            "Ứng viên còn hợp đồng PT với tư cách hội viên. Chỉ tuyển được sau khi hợp đồng đó kết thúc.",
         "Ambiguous" when _chosenAccount is not null => null,
         "Ambiguous" => "Xác minh danh tính rồi chọn tài khoản khớp đủ điều kiện ở danh sách trên.",
         "Ineligible" => "Tài khoản khớp không phải tài khoản khách hàng/hội viên đang hoạt động nên không thể liên kết.",
@@ -387,7 +383,6 @@
     private static string ErrorText(AuthApiException ex) => ex.ErrorCode switch
     {
         "TRAINER_VALIDATION" => "Thông tin quyết định chưa hợp lệ. Kiểm tra ghi chú, cấp huấn luyện viên và xác nhận danh tính.",
-        "TRAINER_MEMBER_PT_CONTRACT" => "Ứng viên còn hợp đồng PT với tư cách hội viên. Chỉ tuyển được sau khi hợp đồng đó kết thúc.",
         "TRAINER_IDENTITY_CONFLICT" => "Tài khoản khớp với hồ sơ đã thay đổi hoặc không đủ điều kiện. Mở lại hồ sơ, xác minh và chọn lại tài khoản.",
         "TRAINER_INVALID_STATE" => "Hồ sơ không còn ở trạng thái cho phép thao tác này (hoặc tài khoản đã kích hoạt). Mở lại hồ sơ để tải trạng thái mới nhất.",
         "TRAINER_INTERVIEW_REQUIRED" => "Cần ghi nhận phỏng vấn trước khi tuyển.",

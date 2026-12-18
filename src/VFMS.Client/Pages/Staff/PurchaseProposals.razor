@@ -17,7 +17,7 @@
         <button type="button" class="@Ui.PrimaryButton" @onclick="StartCreate">+ Tạo đề xuất</button>
     </PageHeader>
 
-    <Alerts Notice="@_notice" Error="@_error" />
+    <PopupAlerts Notice="@_notice" Error="@_error" />
 
     @if (_formOpen)
     {
@@ -180,7 +180,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        try { _equipment = (await Api.GetEquipmentAsync(new(null, null, null, 1, 100), _lifetime.Token)).Items.ToList(); }
+        try { _equipment = await Api.GetAllEquipmentAsync(_lifetime.Token); }
         catch (AuthApiException error) { _error = error.Message; }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         await LoadAsync(1);

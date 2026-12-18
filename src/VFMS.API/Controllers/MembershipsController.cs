@@ -8,7 +8,7 @@ namespace VFMS.API.Controllers;
 
 [ApiController]
 [Route("api/memberships")]
-[Authorize(Roles = "Customer,Member")]
+[Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class MembershipsController(IMembershipPurchaseService service) : ControllerBase
 {

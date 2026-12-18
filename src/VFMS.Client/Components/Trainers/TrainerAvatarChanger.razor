@@ -1,0 +1,57 @@
+@using Microsoft.AspNetCore.Components.Forms
+@using VFMS.Contracts.Trainers
+@inject TrainerApiClient Api
+<div class="trainer-avatar-change">
+    <label class="trainer-button" for="@_inputId">@(_saving ? "Đang đổi ảnh…" : "Đổi ảnh đại diện")</label>
+    <InputFile @key="_version" id="@_inputId" class="trainer-visually-hidden" accept=".jpg,.jpeg,.png" data-quick-avatar="true"
+               disabled="@_saving" OnChange="ChangedAsync" aria-describedby="@(_error is not null ? _errorId : null)" />
+    <span class="trainer-muted">JPG hoặc PNG, tối đa 5 MB</span>
+    @if (_error is not null)
+    {
+        <p id="@_errorId" class="trainer-feedback trainer-error" role="alert">@_error</p>
+    }
+</div>
+@code {
+    private readonly string _inputId = "avatar-change-" + Guid.NewGuid().ToString("N");
+    private readonly string _errorId = "avatar-change-error-" + Guid.NewGuid().ToString("N");
+    private bool _saving;
+    private int _version;
+    private string? _error;
+
+    /// <summary>Raised after the new picture is saved, so the host can refresh its data in place.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private async Task ChangedAsync(InputFileChangeEventArgs args)
+    {
+        if (_saving) return;
+        _saving = true;
+        _error = null;
+        try
+        {
+            await using var stream = args.File.OpenReadStream(5 * 1024 * 1024);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            var avatar = new TrainerFileInput(args.File.Name, buffer.ToArray());
+            if (TrainerFileRules.ContentType(avatar, avatar: true) is null)
+            {
+                _error = "Chọn ảnh JPG hoặc PNG hợp lệ.";
+                return;
+            }
+            await Api.UpdateAsync(new UpdateTrainerProfileRequest(null, avatar));
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is IOException or JSException)
+        {
+            _error = "Không đọc được ảnh. Dung lượng tối đa là 5 MB.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _version++;
+            _saving = false;
+        }
+    }
+}

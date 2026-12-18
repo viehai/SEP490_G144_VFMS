@@ -104,9 +104,11 @@ public sealed class BusinessReportService : IBusinessReportService
 
         var now = DateTime.UtcNow;
         var gymToday = DateOnly.FromDateTime(now + GymOffset);
-        if (end > gymToday)
+        // A saved report never changes (GBR-63), so the period must be over: a report of today (or of a week or month
+        // that ends today) would keep only the first hours of the day forever.
+        if (end >= gymToday)
             return Result<BusinessReportResponse>.Failure(
-                $"The selected period ends on {end:yyyy-MM-dd}, which is in the future. Choose a period that has ended.",
+                $"The selected period ends on {end:yyyy-MM-dd} and has not ended yet. Choose a period that ended before today.",
                 "BUSINESS_REPORT_PERIOD_IN_FUTURE");
 
         // UC-86 AF3: the same period was already reported; only generate another snapshot when asked to.

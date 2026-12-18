@@ -174,15 +174,22 @@ public sealed class PurchaseProposalService : IPurchaseProposalService
         if (prices.Count != items.Count || items.Any(i => !prices.ContainsKey(i.Id)))
             return Result<PurchaseProposalResponse>.Failure(
                 "Enter the price paid for every item of this proposal.", "PROPOSAL_PRICES_REQUIRED");
-        foreach (var item in items)
-            item.UnitPrice = prices[item.Id];
-
-        proposal.ProposalStatus = PurchaseProposalStatus.Completed;
-        var audit = AuditedWriter.Audit(managerUserId, AuditActionType.Update, Entity, ipAddress,
-            $"Status={PurchaseProposalStatus.Approved}",
-            $"Status={proposal.ProposalStatus}; Items={Describe(items)}; Total={items.Sum(i => i.Quantity * i.UnitPrice!.Value)}");
-        await AuditedWriter.SaveChangedAsync(_repository, proposal, audit, null, cancellationToken);
-        return await Reload(proposal.Id, 200, cancellationToken);
+        var saved = false;
+        await _repository.ExecuteInTransactionAsync(async () =>
+        {
+            // Another Manager may have completed it meanwhile.
+            if (!await _repository.LockAsync(proposal.Id, PurchaseProposalStatus.Approved, cancellationToken))
+                return;
+            foreach (var item in items)
+                item.UnitPrice = prices[item.Id];
+            proposal.ProposalStatus = PurchaseProposalStatus.Completed;
+            var audit = AuditedWriter.Audit(managerUserId, AuditActionType.Update, Entity, ipAddress,
+                $"Status={PurchaseProposalStatus.Approved}",
+                $"Status={proposal.ProposalStatus}; Items={Describe(items)}; Total={items.Sum(i => i.Quantity * i.UnitPrice!.Value)}");
+            await AuditedWriter.SaveChangedAsync(_repository, proposal, audit, null, cancellationToken);
+            saved = true;
+        }, cancellationToken);
+        return saved ? await Reload(proposal.Id, 200, cancellationToken) : Conflict(proposal);
     }
 
     // ── Helpers ──────────────────────────────────────────────────
@@ -206,6 +213,21 @@ public sealed class PurchaseProposalService : IPurchaseProposalService
             return InvalidState(proposal, "This proposal has already been processed.");
 
         var cleanNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        var saved = false;
+        await _repository.ExecuteInTransactionAsync(async () =>
+        {
+            if (!await _repository.LockAsync(proposal.Id, PurchaseProposalStatus.Submitted, cancellationToken))
+                return;
+            await SaveDecisionAsync(proposal, action, newStatus, cleanNote, managerUserId, ipAddress, cancellationToken);
+            saved = true;
+        }, cancellationToken);
+        return saved ? await Reload(proposal.Id, 200, cancellationToken) : Conflict(proposal);
+    }
+
+    private async Task SaveDecisionAsync(
+        PurchaseProposal proposal, PurchaseProposalReviewAction action, PurchaseProposalStatus newStatus, string? cleanNote,
+        string managerUserId, string? ipAddress, CancellationToken cancellationToken)
+    {
         _repository.Add(new PurchaseProposalReview
         {
             PurchaseProposalId = proposal.Id,
@@ -233,7 +255,6 @@ public sealed class PurchaseProposalService : IPurchaseProposalService
                     $"{proposal.ProposalNumber}{(cleanNote is null ? "" : ": " + cleanNote)}", Entity, NotificationType.SystemAlert)
             };
         await AuditedWriter.SaveChangedAsync(_repository, proposal, audit, notifications, cancellationToken);
-        return await Reload(proposal.Id, 200, cancellationToken);
     }
 
     private async Task<Result<PagedResponse<PurchaseProposalResponse>>> SearchAsync(
@@ -314,6 +335,11 @@ public sealed class PurchaseProposalService : IPurchaseProposalService
     private static Result<PurchaseProposalResponse> InvalidState(PurchaseProposal proposal, string message) =>
         Result<PurchaseProposalResponse>.Failure(
             $"{message} Current status: {proposal.ProposalStatus}.", "PROPOSAL_INVALID_STATE", 409);
+
+    private static Result<PurchaseProposalResponse> Conflict(PurchaseProposal proposal) =>
+        Result<PurchaseProposalResponse>.Failure(
+            $"Proposal {proposal.ProposalNumber} was just processed by someone else. Reload it and try again.",
+            "PROPOSAL_CONFLICT", 409);
 
     private static Result<PurchaseProposalResponse> NotFound() =>
         Result<PurchaseProposalResponse>.Failure("Purchase proposal was not found.", "PROPOSAL_NOT_FOUND", 404);

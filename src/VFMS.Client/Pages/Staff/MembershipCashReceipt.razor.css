@@ -1,0 +1,19 @@
+.review-badge {
+    display: block;
+    width: fit-content;
+    margin-top: .35rem;
+    padding: .15rem .5rem;
+    border-radius: 999px;
+    font-size: .75rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.review-badge.pending { background: #fff0ce; color: #824206; }
+.review-badge.resolved { background: #dbf4e7; color: #155c41; }
+
+@media (max-width: 640px) {
+    /* The shared cards use Bootstrap's p-5 (3rem), which crowds the mobile form. */
+    .order-detail, .order-filters { padding: 1rem !important; }
+    .order-filters fieldset, .order-filters label { min-width: 0; }
+    .order-detail { overflow-wrap: anywhere; }
+}

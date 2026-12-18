@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using VFMS.Client.Auth;
 using VFMS.Client.Layout;
+using VFMS.Client.Pages.Member.PTPackage;
 using VFMS.Client.Services;
 using VFMS.Contracts.Auth;
 using Xunit;
@@ -26,7 +28,7 @@ public sealed partial class RouterAuthenticationTests
                 "Vận hành phòng tập", "/staff/check-ins", "/kiosk", "/manager/yoga", "/manager/competitions",
                 "Gói hội viên & chính sách", "/manager/membership-plans", "/manager/membership-freeze-policy",
                 "/manager/membership-freeze-requests", "/manager/general-policies",
-                "Huấn luyện viên & PT", "/manager/trainer-applications", "/manager/pt-packages",
+                "Huấn luyện viên & PT", "/manager/trainer-applications", "/manager/trainer-access", "/manager/pt-packages",
                 "/manager/pt-freeze-requests", "/manager/pt-attendance-disputes",
                 "Thiết bị & mua sắm", "/manager/equipment", "/manager/exercises", "/manager/equipment-issues", "/manager/purchase-proposals",
                 "Tủ đồ", "/manager/lockers", "/manager/locker-pricing", "/manager/locker-operations", "/manager/locker-clearances",
@@ -59,6 +61,7 @@ public sealed partial class RouterAuthenticationTests
             [
                 "Lịch huấn luyện", "/pt/availability", "/pt/teaching-schedule",
                 "Hội viên", "/pt/assigned-members",
+                "Tập luyện cá nhân", "/my-pt-packages",
                 "Hồ sơ", "/pt/trainer-profile"
             ]
         }
@@ -97,14 +100,33 @@ public sealed partial class RouterAuthenticationTests
     }
 
     [Theory]
-    [InlineData(typeof(StaffPTLayout), "/pt/yoga", "PT,YogaInstructor", "/pt/availability /pt/teaching-schedule /pt/yoga /pt/yoga/class-requests /pt/assigned-members /pt/trainer-profile")]
-    [InlineData(typeof(StaffPTLayout), "/pt/yoga", "YogaInstructor", "/profile /competitions / /pt/trainer-profile /pt/yoga /pt/yoga/class-requests")]
+    [InlineData(typeof(StaffPTLayout), "/pt/yoga", "PT,YogaInstructor", "/pt/availability /pt/teaching-schedule /pt/yoga /pt/yoga/class-requests /pt/assigned-members /yoga/my-bookings /my-pt-packages /pt/trainer-profile")]
+    [InlineData(typeof(StaffPTLayout), "/pt/yoga", "YogaInstructor", "/profile /competitions / /pt/trainer-profile /pt/yoga /pt/yoga/class-requests /yoga/my-bookings /my-pt-packages")]
     [InlineData(typeof(AccountLayout), "/my-pt-packages", "Member", "/profile /competitions / /my-vouchers /my-memberships /my-pt-packages")]
     [InlineData(typeof(AccountLayout), "/my-pt-packages", "Customer", "/profile /competitions / /my-vouchers /my-memberships /my-pt-packages")]
     public async Task SharedLayoutsOnlyShowTheLinksForTheAuthenticatedRoles(Type layout, string path, string roles, string expected)
     {
         var nav = await RenderWorkspaceMenu(layout, path, roles.Split(','));
         Assert.Equal(expected.Split(' ').Order(StringComparer.Ordinal), MenuLinks(nav).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(typeof(MemberPackages), "/my-pt-packages", "PT", "page")]
+    [InlineData(typeof(MemberPackages), "/my-pt-packages?contract=42", "PT", "page")]
+    [InlineData(typeof(MemberPackages), "/trainers/9/my-pt-schedule", "PT", "location")]
+    [InlineData(typeof(RescheduleRequest), "/my-pt-packages/42/reschedule?session=5", "PT", "location")]
+    [InlineData(typeof(FreezeRequest), "/my-pt-packages/42/freeze", "PT", "location")]
+    [InlineData(typeof(FreezeRequest), "/my-pt-packages/42/freeze", "YogaInstructor", "location")]
+    public async Task TrainerLearningPagesKeepTheTrainerMenuAndHighlightPersonalPackages(
+        Type page, string path, string role, string current)
+    {
+        var layout = page.GetCustomAttribute<LayoutAttribute>()!.LayoutType;
+        var menu = await RenderWorkspaceMenu(layout, path, role);
+        var trainerMenu = await RenderWorkspaceMenu(typeof(StaffPTLayout), "/pt/dashboard", role);
+        Assert.Equal(MenuLinks(trainerMenu), MenuLinks(menu));
+        var active = Assert.Single(menu.Descendants("a").Where(link => link.Attribute("aria-current") is not null));
+        Assert.Equal("/my-pt-packages", active.Attribute("href")?.Value);
+        Assert.Equal(current, active.Attribute("aria-current")?.Value);
     }
 
     private static string[] MenuLinks(XElement menu) =>

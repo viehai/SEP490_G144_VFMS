@@ -22,6 +22,22 @@ public static class VoucherCheckoutRules
         return deadline.AddHours(-7);
     }
 
+    // Reclaim only the original discount and grant. A later award to the same customer
+    // cannot silently pay for an earlier order. The caller already holds the campaign lock.
+    internal static async Task<bool> CanRestoreAsync(IMembershipPurchaseRepository repository, Voucher? campaign,
+        VoucherRedemption redemption, ApplicationUser purchaser, decimal subtotal, DateTime nowUtc, CancellationToken ct)
+    {
+        if (campaign is null || campaign.Id != redemption.VoucherId || redemption.IsDeleted ||
+            redemption.RedemptionStatus != VoucherRedemptionStatus.Released || redemption.DiscountAmount <= 0 ||
+            (campaign.Audience == VoucherAudience.AssignedUsers) != redemption.VoucherGrantId.HasValue)
+            return false;
+
+        var capacity = await repository.ReadVoucherCapacityAsync(campaign.Id, purchaser, ct, redemption.VoucherGrantId);
+        var check = Check(campaign, purchaser.CreatedAt, nowUtc, capacity, subtotal);
+        return check.IsSuccess && check.Data == redemption.DiscountAmount &&
+            (redemption.VoucherGrantId is null || capacity.AvailableGrantId == redemption.VoucherGrantId);
+    }
+
     public static Result<decimal> Check(Voucher voucher, DateTime accountCreatedAtUtc, DateTime nowUtc,
         VoucherCapacity capacity, decimal? subtotal = null)
     {

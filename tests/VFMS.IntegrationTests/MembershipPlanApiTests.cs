@@ -12,7 +12,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,7 +29,7 @@ using MembershipDurationUnit = VFMS.Contracts.Memberships.MembershipDurationUnit
 
 namespace VFMS.IntegrationTests;
 
-public sealed class MembershipPlanApiTests : IAsyncLifetime
+public sealed class MembershipPlanApiTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private const string ManagementRoute = "/api/manager/membership-plans";
     private const string CatalogRoute = "/api/membership-plans";
@@ -38,21 +37,20 @@ public sealed class MembershipPlanApiTests : IAsyncLifetime
     private const string MemberUserId = "membership-plan-member";
     private const string RoleHeader = "Test-Role";
 
-    private readonly SqliteConnection _connection = new("Data Source=:memory:;Foreign Keys=True");
     private readonly SelectCounter _selectCounter = new();
     private WebApplication _app = null!;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
+        await testDb.ResetAsync();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
         builder.Services.AddControllers().AddApplicationPart(typeof(ManagerMembershipPlansController).Assembly);
         builder.Services.AddFluentValidationAutoValidation();
         builder.Services.AddValidatorsFromAssemblyContaining<LoginRequestValidator>();
         var dbOptions = new DbContextOptionsBuilder<VfmsDbContext>()
-            .UseSqlite(_connection).AddInterceptors(_selectCounter).Options;
-        builder.Services.AddScoped<VfmsDbContext>(_ => new TestContext(dbOptions));
+            .UseSqlServer(testDb.ConnectionString).AddInterceptors(_selectCounter).Options;
+        builder.Services.AddScoped<VfmsDbContext>(_ => new VfmsDbContext(dbOptions));
         builder.Services.AddMembershipPlanModule();
         builder.Services.AddSystemAdministrationModule();
         var mapsterConfig = new TypeAdapterConfig();
@@ -72,7 +70,6 @@ public sealed class MembershipPlanApiTests : IAsyncLifetime
 
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-        await db.Database.EnsureCreatedAsync();
         var gym = new Gym { GymName = "Membership plan test gym" };
         db.ApplicationUsers.AddRange(TestUser(ManagerUserId, "0900000021", gym), TestUser(MemberUserId, "0900000022", gym));
         await db.SaveChangesAsync();
@@ -81,7 +78,6 @@ public sealed class MembershipPlanApiTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
     }
 
     [Theory]
@@ -645,10 +641,7 @@ public sealed class MembershipPlanApiTests : IAsyncLifetime
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         await db.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER reject_membership_audit BEFORE INSERT ON AuditLogs
-            BEGIN
-                SELECT RAISE(ABORT, 'test audit failure');
-            END;
+            ALTER TABLE dbo.AuditLogs WITH NOCHECK ADD CONSTRAINT CK_TestWriteFailure CHECK (1 = 0);
             """);
 
         using var client = CreateClient();
@@ -835,16 +828,6 @@ public sealed class MembershipPlanApiTests : IAsyncLifetime
             var userId = roleName == "Manager" ? ManagerUserId : MemberUserId;
             var identity = new ClaimsIdentity([new(ClaimTypes.NameIdentifier, userId), new(ClaimTypes.Role, roleName)], Scheme.Name);
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)));
-        }
-    }
-
-    private sealed class TestContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Entity<FaceData>().Property(face => face.FaceNetEmbedding).HasColumnType("BLOB");
-            modelBuilder.Entity<Voucher>().Property(voucher => voucher.Code).UseCollation("NOCASE");
         }
     }
 

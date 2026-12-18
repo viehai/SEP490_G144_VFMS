@@ -12,14 +12,24 @@ public sealed partial class PersonalTrainingService
 {
     private static readonly TimeSpan PaymentDuration = TimeSpan.FromMinutes(PackageOrderTiming.OnlinePaymentMinutes);
     private static readonly TimeSpan HoldDuration = TimeSpan.FromMinutes(PackageOrderTiming.PtOnlineHoldMinutes);
-    // Counter (cash) orders hold the slots as long as a membership cash order (NewScope: UC 4.4).
+    // Counter (cash) orders hold the slots as long as a membership cash order (UC 4.4).
     private static readonly TimeSpan CounterHold = TimeSpan.FromHours(PackageOrderTiming.CounterPaymentHours);
     private static DateTime PaymentDeadline(Order order) =>
         order.CreatedAt.Add(order.Channel == OrderChannel.Counter ? CounterHold : PaymentDuration);
-    private async Task<ApplicationUser?> Purchaser(string actor, CancellationToken ct) =>
-        await User(actor, UserRole.Member, ct) ?? await User(actor, UserRole.Customer, ct);
+    private async Task<ApplicationUser?> Purchaser(string actor, CancellationToken ct)
+    {
+        foreach (var role in PTBookingAccess.LearnerRoleNames)
+            if (await repo.GetActiveUserInRoleAsync(actor, role, ct) is { } user)
+                return user;
+        return null;
+    }
+
     private sealed record Booking(PTBookingPreview Preview, Package Package, TrainerProfile Trainer,
         ApplicationUser TrainerUser, PTAvailability[] Pattern);
+
+    private static bool OverlapsPattern(PTAvailability slot, IEnumerable<PTAvailability> pattern) =>
+        pattern.Any(other => other.Id != slot.Id && other.DayOfWeek == slot.DayOfWeek &&
+            PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, other.StartTime, other.EndTime));
 
     private async Task<Result<Booking>> BuildBooking(string actor, PTBookingRequest request, CancellationToken ct)
     {
@@ -33,8 +43,11 @@ public sealed partial class PersonalTrainingService
         var member = await Purchaser(actor, ct);
         if (member is null)
             return Forbidden<Booking>();
+        // One PT at a time: a Member learning with a PT, or paying for one, cannot buy another.
+        if (await repo.HasOpenPTContractAsync(actor, today, now, ct))
+            return Conflict<Booking>("Bạn đang học PT hoặc đang thanh toán gói PT khác. Chỉ học một PT tại một thời điểm.");
         var trainer = await User(request.TrainerId, UserRole.PT, ct);
-        if (trainer is null || actor == request.TrainerId)
+        if (trainer is null || actor == trainer.UserId)
             return Missing<Booking>();
         var profile = await repo.GetPTProfileAsync(request.TrainerId, ct);
         var package = await repo.GetPTPackageAsync(request.PackageId, activeOnly: true, ct);
@@ -44,9 +57,11 @@ public sealed partial class PersonalTrainingService
             return Conflict<Booking>("Huấn luyện viên hiện không nhận học viên mới.");
         var terms = package.Components.Single();
         var pattern = (await Templates(request.TrainerId, ct)).Where(x => request.TemplateIds.Contains(x.Id))
-            .OrderBy(x => x.DayOfWeek).ToArray();
-        if (pattern.Length != request.TemplateIds.Length || pattern.Select(x => x.DayOfWeek).Distinct().Count() != pattern.Length)
-            return Invalid<Booking>("Chọn một ca đã công bố cho mỗi ngày tập.");
+            .OrderBy(x => x.DayOfWeek).ThenBy(x => x.StartTime).ToArray();
+        if (pattern.Length != request.TemplateIds.Length)
+            return Invalid<Booking>("Chọn các ca đã công bố của huấn luyện viên.");
+        if (pattern.Any(slot => OverlapsPattern(slot, pattern)))
+            return Invalid<Booking>("Các ca đã chọn không được trùng giờ nhau.");
         var count = terms.SessionCount.GetValueOrDefault();
         var candidates = Candidates(request.StartDate, pattern, count, now);
         var (dates, skipped) = Schedule(request.StartDate, candidates,
@@ -64,23 +79,27 @@ public sealed partial class PersonalTrainingService
             package, profile, trainer, pattern));
     }
 
-    // UC 4.2 / GBR-12: a slot busy in the start week cannot be used (another schedule holds it). A later busy date is
-    // skipped and the session moves to the next free occurrence of the pattern after the last session.
-    // shortcut: looks ahead at most twice the session count; a pattern busy more often than that cannot be booked.
+    // UC 4.2 / GBR-12: a busy date is skipped and the session moves to the next free occurrence of the pattern after the
+    // last session. At most 20% of the sessions (rounded down) may be moved; more busy dates make the slot unavailable.
+    // Candidates = count + 20% of count occurrences: enough free dates exist exactly when at most 20% are busy.
     // Only session dates after today in Vietnam are offered, regardless of the number of hours remaining.
-    private static PTCalendarSlot[] Candidates(DateOnly start, PTAvailability[] pattern, int count, DateTime now) =>
-        count <= 0 ? [] : ProposedDates(start, pattern, count * 2 + pattern.Length)
-            .Where(slot => PersonalTrainingRules.HasBookingNotice(slot.Date, now)).Take(count * 2).ToArray();
+    private static PTCalendarSlot[] Candidates(DateOnly start, PTAvailability[] pattern, int count, DateTime now)
+    {
+        if (count <= 0)
+            return [];
+        var horizon = count + count / 5;
+        return ProposedDates(start, pattern, horizon + pattern.Length)
+            .Where(slot => PersonalTrainingRules.HasBookingNotice(slot.Date, now)).Take(horizon).ToArray();
+    }
 
     private static (PTCalendarSlot[] Dates, PTCalendarSlot[] Skipped) Schedule(DateOnly start, PTCalendarSlot[] candidates,
         IReadOnlySet<PTCalendarSlot> busy, int count)
     {
         var dates = candidates.Where(slot => !busy.Contains(slot)).Take(count).ToArray();
-        // The start week ends on Sunday.
-        var startWeekEnds = start.DayNumber + 7 - (((int)start.DayOfWeek + 6) % 7);
-        if (count <= 0 || dates.Length < count || candidates.Any(slot => slot.Date.DayNumber < startWeekEnds && busy.Contains(slot)))
+        if (count <= 0 || dates.Length < count)
             return ([], []);
-        return (dates, candidates.Where(slot => busy.Contains(slot) && slot.Date <= dates[^1].Date).ToArray());
+        // Only missed occurrences from the original pattern need a replacement shown to the customer.
+        return (dates, candidates.Take(count).Where(busy.Contains).ToArray());
     }
 
     private static PTCalendarSlot[] ProposedDates(DateOnly start, PTAvailability[] pattern, int count)
@@ -107,23 +126,17 @@ public sealed partial class PersonalTrainingService
         if (await HasConflict(booking.Preview.TrainerId, actor, dates, now, ct))
             return await HasMemberBookingConflict(actor, dates, now, ct)
                 ? Result<bool>.Failure("Lịch dự kiến trùng lịch PT hoặc Yoga của bạn.", "PT_MEMBER_SCHEDULE_CONFLICT", 409)
-                : Result<bool>.Failure("Ca của PT đã được giữ, đã đặt hoặc trùng lịch Yoga.", "PT_TRAINER_SLOT_UNAVAILABLE", 409);
+                : SlotUnavailable<bool>();
         return Result<bool>.Success(true);
     }
 
+    /// <summary>MSG-30.</summary>
+    private static Result<T> SlotUnavailable<T>() =>
+        Result<T>.Failure("Ca của PT đã được giữ, đã đặt hoặc trùng lịch Yoga.", "PT_TRAINER_SLOT_UNAVAILABLE", 409);
+
     private async Task<bool> HasMemberBookingConflict(string actor, IReadOnlyList<PTCalendarSlot> slots, DateTime now,
-        CancellationToken ct, int? ignoreSession = null)
-    {
-        var dates = slots.Select(s => s.Date).Distinct().ToArray();
-        var pt = (await repo.GetOccupyingSessionsAsync(now, dates.Min(), dates.Max(), null, actor, ignoreSession, cancellationToken: ct))
-            .Where(s => dates.Contains(s.SessionDate)).ToList();
-        if (slots.Any(slot => pt.Any(s => s.SessionDate == slot.Date &&
-                PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime))))
-            return true;
-        var yoga = await repo.GetYogaSessionsAsync(null, actor, dates.Min(), dates.Max(), ct);
-        return slots.Any(slot => yoga.Any(s => s.ScheduledDate == slot.Date &&
-            PersonalTrainingRules.Overlaps(slot.StartTime, slot.EndTime, s.StartTime, s.EndTime)));
-    }
+        CancellationToken ct, int? ignoreSession = null) =>
+        (await ConflictingSlots(null, actor, slots, now, ct, ignoreSession)).Count != 0;
 
     public async Task<Result<PTBookingPreview>> Preview(string actor, PTBookingRequest request, CancellationToken ct)
     {
@@ -140,11 +153,16 @@ public sealed partial class PersonalTrainingService
         var member = await Purchaser(actor, ct);
         if (member is null)
             return Forbidden<PTWeeklySlot[]>();
+        if (await repo.HasOpenPTContractAsync(actor, Today, Now, ct))
+            return Conflict<PTWeeklySlot[]>("Bạn đang học PT hoặc đang thanh toán gói PT khác. Chỉ học một PT tại một thời điểm.");
         var trainer = await User(request.TrainerId, UserRole.PT, ct);
-        if (trainer is null || actor == request.TrainerId)
+        if (trainer is null || actor == trainer.UserId)
             return Missing<PTWeeklySlot[]>();
 
-        var level = (await repo.GetPTProfileAsync(request.TrainerId, ct))?.Level;
+        var profile = await repo.GetPTProfileAsync(request.TrainerId, ct);
+        if (profile is { AcceptingNewMembers: false })
+            return Conflict<PTWeeklySlot[]>("Huấn luyện viên hiện không nhận học viên mới.");
+        var level = profile?.Level;
         var package = await repo.GetPTPackageAsync(request.PackageId, activeOnly: true, ct);
         var component = package?.Components.Single();
         if (level is null || component is null || component.ApplicableTrainerLevel != level)
@@ -153,23 +171,24 @@ public sealed partial class PersonalTrainingService
         var templates = (await Templates(request.TrainerId, ct)).OrderBy(s => s.StartTime).ToArray();
         if (templates.Length == 0)
             return Result<PTWeeklySlot[]>.Success([]);
-        var selected = templates.Where(s => request.TemplateIds.Contains(s.Id))
-            .DistinctBy(s => s.DayOfWeek).ToArray();
+        var selected = templates.Where(s => request.TemplateIds.Contains(s.Id)).ToArray();
         var count = component.SessionCount.GetValueOrDefault();
         var now = Now;
         var candidates = templates.ToDictionary(s => s.Id, s => Candidates(request.StartDate,
-            selected.Where(item => item.DayOfWeek != s.DayOfWeek).Append(s).ToArray(), count, now));
-        var conflicts = await ConflictingSlots(request.TrainerId, actor,
-            candidates.Values.SelectMany(slots => slots).Distinct().ToArray(), now, ct);
+            selected.Where(item => item.Id != s.Id).Append(s).ToArray(), count, now));
+        var dates = candidates.Values.SelectMany(slots => slots).Distinct().ToArray();
+        var conflicts = await ConflictingSlots(request.TrainerId, actor, dates, now, ct);
         // GBR-12: busy dates move to the end, so a slot is blocked only when the schedule cannot be completed.
         var patterns = candidates.ToDictionary(item => item.Key, item => Schedule(request.StartDate, item.Value, conflicts, count).Dates);
-        var dates = candidates.Values.SelectMany(slots => slots).ToArray();
+        var memberConflicts = await ConflictingSlots(null, actor, dates, now, ct);
         var through = dates.Length == 0 ? request.StartDate : dates.Max(s => s.Date);
         var trainerBusy = await repo.GetOccupyingSessionsAsync(now, request.StartDate, through, request.TrainerId, null,
             cancellationToken: ct);
 
         return Result<PTWeeklySlot[]>.Success(templates.Select(slot =>
         {
+            if (OverlapsPattern(slot, selected))
+                return new PTWeeklySlot(slot.Id, slot.DayOfWeek!.Value, slot.StartTime, slot.EndTime, "Trùng giờ với ca đã chọn");
             var pattern = patterns[slot.Id];
             var proposed = pattern.Where(s => s.TemplateId == slot.Id).ToArray();
             // A slot that can still complete the schedule is available; its busy dates are moved to the end.
@@ -187,7 +206,9 @@ public sealed partial class PersonalTrainingService
                     : proposed.Any(d => trainerBusy.Any(s => s.SessionStatus == PTSessionStatus.CheckoutHold &&
                         s.SessionDate == d.Date && PersonalTrainingRules.Overlaps(d.StartTime, d.EndTime, s.StartTime, s.EndTime)))
                         ? "Đang giữ chỗ"
-                        : proposed.Any(conflicts.Contains) ? "Trùng lịch PT hoặc Yoga" : null;
+                        : proposed.Any(conflicts.Contains)
+                            ? (proposed.Any(memberConflicts.Contains) ? "Trùng lịch PT/Yoga của bạn" : "Ca đã được giữ hoặc đặt")
+                            : null;
             return new PTWeeklySlot(slot.Id, slot.DayOfWeek!.Value, slot.StartTime, slot.EndTime, reason);
         }).ToArray());
     }
@@ -301,7 +322,7 @@ public sealed partial class PersonalTrainingService
             if (due == 0 && voucher is not null)
             {
                 if (!await HeldSlotsStillValid(purchase, now, ct))
-                    return Conflict<PTCheckoutResponse>("Lịch PT không còn hợp lệ.");
+                    return SlotUnavailable<PTCheckoutResponse>();
                 order.VoucherRedemption = voucher;
                 order.PaymentTransaction = new PaymentTransaction
                 {
@@ -363,7 +384,7 @@ public sealed partial class PersonalTrainingService
                 return Result<PTCheckoutResponse>.Failure(
                     $"Số tiền nhận phải đúng {amountDue:N0} VND.", "PT_CASH_AMOUNT_MISMATCH", 409);
             if (!await HeldSlotsStillValid(contract, now.UtcDateTime, ct))
-                return Conflict<PTCheckoutResponse>("Lịch PT không còn hợp lệ.");
+                return SlotUnavailable<PTCheckoutResponse>();
 
             order.PaymentTransaction = new PaymentTransaction
             {
@@ -420,6 +441,8 @@ public sealed partial class PersonalTrainingService
             order.PaymentTransaction?.RefundStatus switch
             {
                 "Pending" => "RefundPending", // GBR-102: the transfer was received but not applied; the front desk settles it
+                "Resolved" or "Refunded" => "TransferResolved",
+                "Failed" => "RefundPending",
                 _ when order.OrderStatus == OrderStatus.Pending && purchase.HoldExpiresAt <= now => "Expired",
                 // Only an order that issued a payment can have a transfer to confirm after the 15-minute deadline.
                 _ when order.OrderStatus == OrderStatus.Pending && order.PaymentTransaction is not null &&
@@ -431,22 +454,7 @@ public sealed partial class PersonalTrainingService
             qr, order.PaymentTransaction?.Invoice?.InvoiceNumber, DateTime.SpecifyKind(purchase.HoldExpiresAt!.Value, DateTimeKind.Utc),
             PayAtCounter: order.Channel == OrderChannel.Counter);
 
-    private async Task<bool> RestoreReleasedVoucher(Order order, VoucherRedemption redemption, DateTime now, CancellationToken ct)
-    {
-        // The callback holds a serializable transaction. A released hold must qualify again
-        // before accepting a timely transfer that reached the system after JOB-01.
-        var voucher = redemption.Voucher;
-        if (voucher is null) return false;
-        var capacity = await payments.ReadVoucherCapacityAsync(voucher.Id, order.Purchaser, ct);
-        var check = VoucherCheckoutRules.Check(voucher, order.Purchaser.CreatedAt, now, capacity,
-            order.Items.Single().UnitPriceSnapshot);
-        if (!check.IsSuccess || check.Data != redemption.DiscountAmount) return false;
-        redemption.VoucherGrantId = voucher.Audience == VoucherAudience.AssignedUsers ? capacity.AvailableGrantId : null;
-        redemption.RedemptionStatus = VoucherRedemptionStatus.Reserved;
-        return true;
-    }
-
-    public async Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, CancellationToken ct)
+    public async Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, Voucher? campaign, CancellationToken ct)
     {
         var contract = await repo.GetContractForOrderAsync(order.Id, ct);
         if (contract is null)
@@ -456,8 +464,8 @@ public sealed partial class PersonalTrainingService
         if (await repo.IsTransferRecordedAsync(payment, transfer.TransactionId, ct))
             return Result<SepayWebhookResponse>.Success(new(true));
         var created = new DateTimeOffset(DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc));
-        if (transfer.TransferredAt.ToUnixTimeSeconds() < created.ToUnixTimeSeconds() ||
-            await payments.SepayReferenceUsedAsync(transfer.TransactionId, ct))
+        // A reference already stored on another payment cannot be stored again (unique index): that money is already on the ledger.
+        if (await payments.SepayReferenceUsedAsync(transfer.TransactionId, ct))
             return Result<SepayWebhookResponse>.Failure("Không thể xác nhận thanh toán PT.", "PT_PAYMENT_REJECTED", 409);
         if (payment.GatewayTransactionReference is not null || order.OrderStatus == OrderStatus.Paid)
         {
@@ -469,17 +477,22 @@ public sealed partial class PersonalTrainingService
         var slots = contract.Sessions.Select(s => new PTCalendarSlot(s.PTAvailabilityId ?? 0, s.SessionDate,
             s.StartTime, s.EndTime, "Available")).ToArray();
         var trainer = await User(contract.PTUserId, UserRole.PT, ct);
-        var redemption = await repo.GetRedemptionForOrderAsync(order.Id, ct);
+        var redemption = order.VoucherRedemption;
         if (contract.Status is not (PTPurchaseStatus.PendingPayment or PTPurchaseStatus.Expired) ||
             order.OrderStatus is not (OrderStatus.Pending or OrderStatus.Expired) ||
             payment.AmountDue != transfer.Amount || transfer.TransferredAt.UtcDateTime >= PaymentDeadline(order) ||
+            transfer.TransferredAt.ToUnixTimeSeconds() < created.ToUnixTimeSeconds() ||
             slots.Length != contract.TotalSessions || slots.Length == 0 ||
             trainer is null || slots.Any(s => Utc(s.Date, s.StartTime) <= now.UtcDateTime ||
                 !InHours(trainer.Gym, s.StartTime, s.EndTime)) ||
-            (contract.HoldExpiresAt <= now.UtcDateTime && !await OriginalTemplatesAvailable(contract.PTUserId, slots, ct)) ||
+            // A timely transfer can reach us after the hold expired and the learner booked a different package.
+            (contract.HoldExpiresAt <= now.UtcDateTime &&
+                (await repo.HasOpenPTContractAsync(contract.MemberUserId, Today, now.UtcDateTime, ct) ||
+                 !await OriginalTemplatesAvailable(contract.PTUserId, slots, ct))) ||
             await HasConflict(contract.PTUserId, contract.MemberUserId, slots, now.UtcDateTime, ct, ignorePurchase: contract.Id) ||
             (redemption?.RedemptionStatus == VoucherRedemptionStatus.Released &&
-                !await RestoreReleasedVoucher(order, redemption, now.UtcDateTime, ct)))
+                !await VoucherCheckoutRules.CanRestoreAsync(payments, campaign, redemption, order.Purchaser,
+                    order.Items.Single().UnitPriceSnapshot, now.UtcDateTime, ct)))
         {
             repo.RecordUnappliedTransfer(payment, transfer, now.UtcDateTime);
             contract.Status = PTPurchaseStatus.Expired;
@@ -495,6 +508,8 @@ public sealed partial class PersonalTrainingService
             return Result<SepayWebhookResponse>.Success(new(true));
         }
 
+        if (redemption?.RedemptionStatus == VoucherRedemptionStatus.Released)
+            redemption.RedemptionStatus = VoucherRedemptionStatus.Reserved;
         MembershipPurchaseService.RecordPaidOrder(order, transfer.Amount, transfer.TransferredAt, transfer.TransactionId, now);
         ActivatePTContract(contract);
         NotifyTrainerOfContract(contract);

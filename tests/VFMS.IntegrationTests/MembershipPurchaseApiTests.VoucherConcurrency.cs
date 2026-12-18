@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VFMS.Application.Interfaces;
@@ -126,24 +125,7 @@ public sealed partial class MembershipPurchaseApiTests
         });
     }
 
-    private async Task WithVoucherRaceDatabaseAsync(Func<string, Task> work)
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"vfms-voucher-race-{Guid.NewGuid():N}.db");
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = path, Pooling = false, DefaultTimeout = 30, ForeignKeys = true
-        }.ToString();
-        try
-        {
-            await using (var target = new SqliteConnection(connectionString))
-            {
-                await target.OpenAsync();
-                _connection.BackupDatabase(target);
-            }
-            await work(connectionString);
-        }
-        finally { File.Delete(path); }
-    }
+    private Task WithVoucherRaceDatabaseAsync(Func<string, Task> work) => work(testDb.ConnectionString);
 
     private Task<T> RunVoucherRaceAsync<T>(string connectionString, Barrier start,
         Func<IMembershipPurchaseService, Task<T>> work) => Task.Run(async () =>
@@ -156,8 +138,8 @@ public sealed partial class MembershipPurchaseApiTests
         return await work(service);
     });
 
-    private static TestContext VoucherRaceContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(connectionString).Options);
+    private static VfmsDbContext VoucherRaceContext(string connectionString) =>
+        new(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlServer(connectionString).Options);
 
     private (string Timestamp, string Signature, byte[] Body) SignedVoucherCallback(MembershipPurchaseResponse order, long id)
     {

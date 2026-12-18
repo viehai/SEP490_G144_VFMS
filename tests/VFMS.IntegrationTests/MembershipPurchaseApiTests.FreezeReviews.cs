@@ -1,7 +1,6 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VFMS.Application.Services;
@@ -397,10 +396,7 @@ public sealed partial class MembershipPurchaseApiTests
         var beforeNotifications = await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync();
         var beforeAudits = await db.AuditLogs.CountAsync();
         await db.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER reject_freeze_decision_notification BEFORE INSERT ON Notifications
-            BEGIN
-                SELECT RAISE(ABORT, 'test decision notification failure');
-            END;
+            ALTER TABLE dbo.Notifications WITH NOCHECK ADD CONSTRAINT CK_TestWriteFailure CHECK (1 = 0);
             """);
 
         var segment = early ? "/early-unfreeze" : "";
@@ -434,52 +430,32 @@ public sealed partial class MembershipPurchaseApiTests
             await db.SaveChangesAsync();
         }
 
-        var databasePath = Path.Combine(Path.GetTempPath(), $"vfms-freeze-review-{Guid.NewGuid():N}.db");
-        var connectionString = new SqliteConnectionStringBuilder
+        var connectionString = testDb.ConnectionString;
+        using var start = new Barrier(2);
+        var decisions = new[]
         {
-            DataSource = databasePath, Pooling = false, DefaultTimeout = 30, ForeignKeys = true
-        }.ToString();
-        try
-        {
-            await using (var target = new SqliteConnection(connectionString))
-            {
-                await target.OpenAsync();
-                _connection.BackupDatabase(target);
-            }
+            RunConcurrentReviewAsync(connectionString, request.FreezeRequestId, "manager", reject: false, start),
+            RunConcurrentReviewAsync(connectionString, request.FreezeRequestId, "review-manager-2", competingRejection, start)
+        };
+        var results = await Task.WhenAll(decisions);
+        Assert.Single(results, result => result.IsSuccess);
+        Assert.Single(results, result => !result.IsSuccess && result.StatusCode == 409);
 
-            using var start = new Barrier(2);
-            var decisions = new[]
-            {
-                RunConcurrentReviewAsync(connectionString, request.FreezeRequestId, "manager", reject: false, start),
-                RunConcurrentReviewAsync(connectionString, request.FreezeRequestId, "review-manager-2", competingRejection, start)
-            };
-            var results = await Task.WhenAll(decisions);
-            Assert.Single(results, result => result.IsSuccess);
-            Assert.Single(results, result => !result.IsSuccess && result.StatusCode == 409);
-
-            await using var verification = new TestContext(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(connectionString).Options);
-            var storedRequest = await verification.MembershipFreezes.SingleAsync();
-            var storedMembership = await verification.MemberMemberships.SingleAsync();
-            var approved = storedRequest.RequestStatus == FreezeRequestStatus.Approved;
-            Assert.Equal(approved ? membership.EndDate.AddDays(4) : membership.EndDate, storedMembership.EndDate);
-            Assert.Equal(approved ? 4 : 0, storedMembership.TotalFrozenDays);
-            Assert.Equal(approved ? 1 : 0, storedMembership.FreezeCount);
-            Assert.Equal(results[0].IsSuccess ? "manager" : "review-manager-2", storedRequest.ReviewedByUserId);
-            Assert.Single(await verification.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).ToListAsync());
-            Assert.Single(await verification.AuditLogs.Where(row => row.AuditEntity == nameof(MembershipFreeze)).ToListAsync());
-        }
-        finally
-        {
-            File.Delete(databasePath);
-        }
+        await using var verification = new VfmsDbContext(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlServer(connectionString).Options);
+        var storedRequest = await verification.MembershipFreezes.SingleAsync();
+        var storedMembership = await verification.MemberMemberships.SingleAsync();
+        var approved = storedRequest.RequestStatus == FreezeRequestStatus.Approved;
+        Assert.Equal(approved ? membership.EndDate.AddDays(4) : membership.EndDate, storedMembership.EndDate);
+        Assert.Equal(approved ? 4 : 0, storedMembership.TotalFrozenDays);
+        Assert.Equal(approved ? 1 : 0, storedMembership.FreezeCount);
+        Assert.Equal(results[0].IsSuccess ? "manager" : "review-manager-2", storedRequest.ReviewedByUserId);
+        Assert.Single(await verification.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).ToListAsync());
+        Assert.Single(await verification.AuditLogs.Where(row => row.AuditEntity == nameof(MembershipFreeze)).ToListAsync());
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task SqlServerSerializesOverlappingFreezeSubmissionsAndCompetingAllowanceApprovals()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         var membership = await PrepareFreezeReviewMembershipAsync();
         using var member = Client("member", "Member");
         using var secondMemberRequest = Client("member", "Member");
@@ -500,7 +476,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var accepted = Assert.Single(approvals, response => response.StatusCode == HttpStatusCode.OK);
         using var overAllowance = Assert.Single(approvals, response => response.StatusCode == HttpStatusCode.Conflict);
 
-        await using var verification = database.Context();
+        await using var verification = testDb.Context();
         var stored = await verification.MemberMemberships.SingleAsync();
         Assert.Equal(10, stored.GrantedFreezeAllowanceDays);
         Assert.Equal(7, stored.TotalFrozenDays);
@@ -515,7 +491,7 @@ public sealed partial class MembershipPurchaseApiTests
     private Task<Result<MembershipFreezeReviewDetailResponse>> RunConcurrentReviewAsync(
         string connectionString, int requestId, string actor, bool reject, Barrier start) => Task.Run(async () =>
     {
-        await using var db = new TestContext(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(connectionString).Options);
+        await using var db = new VfmsDbContext(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlServer(connectionString).Options);
         var service = new MembershipFreezeReviewService(new MembershipFreezeReviewRepository(db),
             new MembershipFreezeRequestRepository(db), new MembershipFreezePolicyRepository(db),
             new RejectMembershipFreezeRequestValidator(), _clock);

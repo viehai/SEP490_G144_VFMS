@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using VFMS.Client.Auth;
 using VFMS.Contracts.Common;
 using VFMS.Contracts.PersonalTraining;
@@ -42,6 +43,17 @@ public sealed class PersonalTrainingApiClient(HttpClient http, AuthSession sessi
 
     public Task<PTContractResponse[]> ContractsAsync(int? id = null) =>
         Send<PTContractResponse[]>(HttpMethod.Get, id is { } contract ? $"contracts/{contract}" : "contracts");
+
+    // The detail endpoint is shared by both sides. Only open the controls for the signed-in user's side.
+    public async Task<PTContractResponse> ContractAsync(int id, bool asTrainer)
+    {
+        var contract = (await ContractsAsync(id)).SingleOrDefault();
+        var actor = (await session.GetAuthenticationStateAsync()).User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (contract is null || actor is null || (asTrainer ? contract.TrainerId : contract.MemberId) != actor)
+            throw new AuthApiException("Không tìm thấy hợp đồng PT.", HttpStatusCode.NotFound);
+        return contract;
+    }
+
     public Task<PagedResponse<PTAssignedMember>> AssignedPageAsync(string search, bool historical, int page) =>
         Send<PagedResponse<PTAssignedMember>>(HttpMethod.Get,
             $"assigned-members/page?search={Uri.EscapeDataString(search)}&historical={(historical ? "true" : "false")}&page={page}");
@@ -51,6 +63,8 @@ public sealed class PersonalTrainingApiClient(HttpClient http, AuthSession sessi
             (completed is { } done ? $"&completed={(done ? "true" : "false")}" : ""));
     public Task<PTTeachingSlot[]> TeachingScheduleAsync(DateOnly monday, CancellationToken ct = default) =>
         Send<PTTeachingSlot[]>(HttpMethod.Get, $"teaching-schedule?from={monday:yyyy-MM-dd}", ct: ct);
+    public Task<MemberTrainingSlot[]> MemberScheduleAsync(DateOnly monday, CancellationToken ct = default) =>
+        Send<MemberTrainingSlot[]>(HttpMethod.Get, $"member-schedule?from={monday:yyyy-MM-dd}", ct: ct);
     public Task<PTRescheduleSlot[]> RescheduleOptionsAsync(int id, DateOnly from) =>
         Send<PTRescheduleSlot[]>(HttpMethod.Get, $"sessions/{id}/reschedule-options?from={from:yyyy-MM-dd}");
     public Task<PTSessionResponse> RequestRescheduleAsync(int id, PTRescheduleRequest request) =>

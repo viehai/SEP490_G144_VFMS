@@ -22,8 +22,13 @@ public sealed partial class YogaPersistenceTests
         for (var i = 0; i < ids.Length; i++)
             db.AddRange(new ApplicationUser
             {
-                UserId = ids[i], Gym = gym, Email = ids[i] + "@example.com", FullName = ids[i], PasswordHash = "x",
-                PhoneNumber = $"09020000{i:D2}", AccountStatus = AccountStatus.Active
+                UserId = ids[i],
+                Gym = gym,
+                Email = ids[i] + "@example.com",
+                FullName = ids[i],
+                PasswordHash = "x",
+                PhoneNumber = $"09020000{i:D2}",
+                AccountStatus = AccountStatus.Active
             }, TestSeed.Membership(ids[i], ComponentType.YOGA));
         await db.SaveChangesAsync();
     }
@@ -36,7 +41,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task IT_YBK_01_MemberBooksAChosenMatAndTheBookingIsSaved()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         await SeedYogaMembersAsync(db, "b1");
         var classId = await CreatePublishedClassAsync(db, max: 3);
 
@@ -54,7 +59,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task IT_YBK_02_BookingWithoutAMatChoiceGetsTheLowestFreeMat()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         await SeedYogaMembersAsync(db, "b1", "b2");
         var classId = await CreatePublishedClassAsync(db, max: 3);
         var service = Bookings(db);
@@ -69,7 +74,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task IT_YBK_03_LastSeatMakesTheClassFull()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         await SeedYogaMembersAsync(db, "b1", "b2");
         var classId = await CreatePublishedClassAsync(db, max: 2);
         var service = Bookings(db);
@@ -85,7 +90,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task IT_YBK_04_MembersBookingAFullClassJoinTheWaitlistInOrder()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         await SeedYogaMembersAsync(db, "b1", "b2", "b3");
         var classId = await CreatePublishedClassAsync(db, max: 1);
         var service = Bookings(db);
@@ -104,7 +109,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task IT_YBK_05_CancellationPlacesTheFirstWaitingMemberInTheFreedSeat()   // GBR-82, MSG-60
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         await SeedYogaMembersAsync(db, "b1", "b2", "b3");
         var classId = await CreatePublishedClassAsync(db, max: 1);
         var service = Bookings(db);
@@ -127,7 +132,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task IT_YBK_06_NextCancellationPlacesTheNextMemberInLine()   // GBR-82: first come, first placed
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         await SeedYogaMembersAsync(db, "b1", "b2", "b3");
         var classId = await CreatePublishedClassAsync(db, max: 1);
         var service = Bookings(db);
@@ -150,7 +155,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task IT_YBK_08_MemberCannotCancelOnceRegistrationHasClosed()   // GBR-83, MSG-62
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         await SeedYogaMembersAsync(db, "b1");
         var classId = await CreatePublishedClassAsync(db, max: 1);
         var service = Bookings(db);
@@ -171,7 +176,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task IT_YBK_07_WaitingMemberWhosePlanEndedIsSkippedForTheNextOne()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         await SeedYogaMembersAsync(db, "b1", "e2", "b3");
         var classId = await CreatePublishedClassAsync(db, max: 1);
         var service = Bookings(db);

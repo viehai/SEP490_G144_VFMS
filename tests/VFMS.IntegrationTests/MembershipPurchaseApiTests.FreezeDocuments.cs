@@ -193,10 +193,7 @@ public sealed partial class MembershipPurchaseApiTests
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         await db.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER reject_freeze_document_update BEFORE UPDATE OF SupportingDocumentContent ON MembershipFreezes
-            BEGIN
-                SELECT RAISE(ABORT, 'test document replacement failure');
-            END;
+            ALTER TABLE dbo.MembershipFreezes WITH NOCHECK ADD CONSTRAINT CK_TestWriteFailure CHECK (SupportingDocumentContent IS NULL);
             """);
         using var failed = await UploadFreezeDocumentAsync(member, request.FreezeRequestId, FreezeDocumentBytes("image/png"), "image/png");
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
@@ -217,7 +214,7 @@ public sealed partial class MembershipPurchaseApiTests
             using var start = new Barrier(2);
             var upload = Task.Run(async () =>
             {
-                await using var db = FileFreezeContext(connectionString);
+                await using var db = FreezeContext(connectionString);
                 var documents = new MembershipFreezeDocumentService(new MembershipFreezeRequestRepository(db),
                     new MembershipFreezeReviewRepository(db), new MembershipFreezePolicyRepository(db), new MembershipFreezeDocumentStore(db));
                 using var content = new MemoryStream(FreezeDocumentBytes("application/pdf"));
@@ -232,7 +229,7 @@ public sealed partial class MembershipPurchaseApiTests
             Assert.True(approvalResult.IsSuccess, approvalResult.ErrorMessage);
             Assert.True(uploadResult.IsSuccess || uploadResult.StatusCode == 409, uploadResult.ErrorMessage);
 
-            await using var verification = FileFreezeContext(connectionString);
+            await using var verification = FreezeContext(connectionString);
             var freeze = await verification.MembershipFreezes.AsNoTracking().SingleAsync();
             Assert.Equal(VFMS.Domain.Enums.FreezeRequestStatus.Approved, freeze.RequestStatus);
             Assert.Equal(uploadResult.IsSuccess ? uploadResult.Data!.DocumentId : request.SupportingDocument!.DocumentId, freeze.SupportingDocumentId);

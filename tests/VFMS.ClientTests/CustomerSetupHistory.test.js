@@ -5,7 +5,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const clientScript = fs.readFileSync(
-    path.resolve(__dirname, "../../src/VFMS.Client/wwwroot/js/customer-setup.js"),
+    path.resolve(__dirname, "../../src/VFMS.Client/wwwroot/js/password-links.js"),
     "utf8"
 );
 const origin = "https://client.example.test";
@@ -63,6 +63,22 @@ test("refresh of the cleaned URL has no token", () => {
 
     assert.equal(refreshed.window.vfmsCustomerSetup.takeFragment(), null);
     assert.equal(refreshed.replacements.length, 0);
+});
+
+test("hands a reset fragment only to recovery, once, after cleaning the email URL", () => {
+    const resetRoute = "/auth/reset-password";
+    const fragment = "#token=" + "B".repeat(64);
+    const page = loadPage(resetRoute + fragment);
+    assert.equal(page.window.location.href, origin + resetRoute);
+    assert.equal(page.window.vfmsCustomerSetup.takeFragment(), null);
+    assert.equal(page.window.vfmsPasswordReset.takeFragment(), fragment);
+    assert.equal(page.window.vfmsPasswordReset.takeFragment(), null);
+
+    const queryOnly = loadPage(resetRoute + "?token=" + "C".repeat(64));
+    assert.equal(queryOnly.window.location.href, origin + resetRoute);
+    assert.equal(queryOnly.window.vfmsPasswordReset.takeFragment(), null);
+    page.setFragment(fragment);
+    assert.equal(page.reloads, 1);
 });
 
 test("cleans a query-only URL without accepting its token", () => {

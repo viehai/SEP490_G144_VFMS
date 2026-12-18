@@ -23,6 +23,11 @@ public class Gym : BaseEntity
     public int RenewalAdvanceDays { get; set; } = DefaultRenewalAdvanceDays;
     public int RenewalGraceDays { get; set; } = DefaultRenewalGraceDays;
 
+    public const int DefaultPickupHoldHours = 48;
+
+    /// <summary>How long a supplement order waits at the counter once it is ready before VFMS cancels it.</summary>
+    public int PickupHoldHours { get; set; } = DefaultPickupHoldHours;
+
     // ── Navigation Properties ──────────────────────────────────
     public ICollection<ApplicationUser> Users { get; set; } = [];
     public ICollection<YogaStudio> YogaStudios { get; set; } = [];

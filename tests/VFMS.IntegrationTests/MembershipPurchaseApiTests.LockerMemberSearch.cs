@@ -12,8 +12,7 @@ public sealed partial class MembershipPurchaseApiTests
     [Theory]
     [InlineData("Minh An")]
     [InlineData("0901234567")]
-    [InlineData("AN.SEARCH@VFMS.TEST")]
-    public async Task LockerMemberSearchMatchesNamePhoneAndEmail(string search)
+    public async Task LockerMemberSearchMatchesNameAndPhoneOnly(string search)
     {
         await PrepareLocker();
         await using (var scope = _app.Services.CreateAsyncScope())
@@ -44,10 +43,8 @@ public sealed partial class MembershipPurchaseApiTests
 
     [Theory]
     [InlineData("0901234567", false)]
-    [InlineData("AN.SEARCH@VFMS.TEST", false)]
     [InlineData("a01", false)]
     [InlineData("0901234567", true)]
-    [InlineData("AN.SEARCH@VFMS.TEST", true)]
     public async Task LockerContractSearchMatchesContactInformation(string search, bool unpaid)
     {
         var (lockerId, policyId) = await PrepareLocker();

@@ -29,6 +29,8 @@ public sealed class GymSettingsRequestValidator : AbstractValidator<GymSettingsR
             .WithMessage("Opening time must be earlier than closing time.");
         RuleFor(x => x.RenewalAdvanceDays).GreaterThanOrEqualTo(0);
         RuleFor(x => x.RenewalGraceDays).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.PickupHoldHours).InclusiveBetween(1, 720)
+            .WithMessage("The pickup hold must be between 1 and 720 hours.");
     }
 }
 

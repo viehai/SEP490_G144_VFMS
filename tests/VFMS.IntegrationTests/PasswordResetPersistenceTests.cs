@@ -1,7 +1,7 @@
+using Microsoft.Data.SqlClient;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
 using VFMS.Application.Services;
@@ -13,28 +13,24 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class PasswordResetPersistenceTests : IAsyncLifetime
+public sealed class PasswordResetPersistenceTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private DbContextOptions<VfmsDbContext> _options = null!;
     private readonly PasswordHasher _hasher = new();
     private readonly EmailFake _email = new();
     private const string UserId = "reset-user";
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
+        await testDb.ResetAsync();
         await using var db = CreateContext();
-        await db.Database.EnsureCreatedAsync();
         var gym = new Gym { GymName = "Reset test gym" };
         db.Gyms.Add(gym);
-        db.ApplicationUsers.Add(new() { UserId = UserId, Gym = gym, Email = "member@example.com", FullName = "Test Member", PasswordHash = _hasher.Hash("OldPass@123"), AccountStatus = AccountStatus.Active });
+        db.ApplicationUsers.Add(new() { UserId = UserId, Gym = gym, Email = "member@example.com", PhoneNumber = "0901000001", FullName = "Test Member", PasswordHash = _hasher.Hash("OldPass@123"), AccountStatus = AccountStatus.Active });
         db.RefreshTokens.Add(new() { UserId = UserId, Token = "old-session", ExpiresAt = DateTime.UtcNow.AddDays(7) });
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task EmailTokenIsHashedAtRestAndCanOnlyBeUsedOnce()
@@ -119,8 +115,10 @@ public sealed class PasswordResetPersistenceTests : IAsyncLifetime
         user.ResetTokenHash = tokenHash;
         user.ResetTokenExpiresAt = DateTime.UtcNow.AddMinutes(15);
         await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER reject_revocation BEFORE UPDATE ON RefreshTokens BEGIN SELECT RAISE(ABORT, 'test failure'); END;");
-        await Assert.ThrowsAsync<SqliteException>(() => new PasswordResetRepository(db).TryResetAsync(
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE dbo.RefreshTokens WITH NOCHECK ADD CONSTRAINT CK_TestWriteFailure CHECK (RevokedAt IS NULL);
+            """);
+        await Assert.ThrowsAsync<SqlException>(() => new PasswordResetRepository(db).TryResetAsync(
             UserId, tokenHash, originalHash, _hasher.Hash("NewPass@123"), DateTime.UtcNow, default));
         Assert.Equal(originalHash, (await db.ApplicationUsers.AsNoTracking().SingleAsync()).PasswordHash);
         Assert.Equal(tokenHash, (await db.ApplicationUsers.AsNoTracking().SingleAsync()).ResetTokenHash);
@@ -176,7 +174,7 @@ public sealed class PasswordResetPersistenceTests : IAsyncLifetime
         Assert.Equal(Hash(RawToken()), (await db.ApplicationUsers.AsNoTracking().SingleAsync()).ResetTokenHash);
     }
 
-    private SqliteTestContext CreateContext() => new(_options);
+    private VfmsDbContext CreateContext() => testDb.Context();
     private PasswordResetService Service(VfmsDbContext db, TimeProvider? clock = null) => new(new PasswordResetRepository(db), _hasher, _email, new QueueFake(),
         new() { ResetUrl = "https://fitness.example/auth/reset-password" }, clock ?? TimeProvider.System);
     private string RawToken() => Regex.Match(_email.Body!, @"#token=([A-F0-9]{64})").Groups[1].Value;

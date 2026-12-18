@@ -21,7 +21,7 @@ public sealed partial class MembershipPurchaseApiTests
         using var trainer = Client("buyer", "PT");
         var (id, contract) = await ActivatedPTContract(member);
         var first = contract.Sessions[0];
-        using var requested = await member.PostAsJsonAsync($"/api/pt/contracts/{id}/freezes",
+        using var requested = await member.SubmitFreezeAsync($"/api/pt/contracts/{id}/freezes",
             PTFreezeTestDocument.Request(contract.StartDate, contract.StartDate.AddDays(7), "Travel"));
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         // UC 4.9: the request carries the contract's freeze policy for the Manager.
@@ -211,8 +211,16 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.DoesNotContain(moved.Sessions, s => s.Date == busy.Date);
         Assert.True(moved.ExpiresOn > plain.ExpiresOn);
 
-        // A slot busy in the start week is held by another schedule: it is blocked, not moved.
+        // GBR-12 applies in every week: two moved sessions fit within floor(12 * 20%).
         await AddOtherMemberSession(plain.Sessions[0]);
+        using var startWeekPreview = await member.PostAsJsonAsync("/api/pt/schedule/preview", request);
+        Assert.Equal(HttpStatusCode.OK, startWeekPreview.StatusCode);
+        var withStartWeek = (await startWeekPreview.Content.ReadFromJsonAsync<PTBookingPreview>())!;
+        Assert.Equal(2, withStartWeek.Skipped.Count);
+        Assert.Contains(withStartWeek.Skipped, s => s.Date == plain.Sessions[0].Date);
+
+        // A third moved session exceeds that limit and cannot be held.
+        await AddOtherMemberSession(plain.Sessions.First(s => s.Date != busy.Date && s.Date != plain.Sessions[0].Date));
         using var blocked = await member.PostAsJsonAsync("/api/pt/purchases", request);
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
         var options = (await (await member.PostAsJsonAsync("/api/pt/schedule/booking-slots",
@@ -228,9 +236,13 @@ public sealed partial class MembershipPurchaseApiTests
         var membership = await db.MemberMemberships.SingleAsync();
         db.PTPurchases.Add(new PTPurchase
         {
-            MemberUserId = "gift", PTUserId = "buyer", MemberMembershipId = membership.Id,
+            MemberUserId = "gift",
+            PTUserId = "buyer",
+            MemberMembershipId = membership.Id,
             Order = TestSeed.PaidPTOrder("gift", 1),
-            StartDate = slot.Date, EndDate = slot.Date, Status = PTPurchaseStatus.Active,
+            StartDate = slot.Date,
+            EndDate = slot.Date,
+            Status = PTPurchaseStatus.Active,
             Sessions = [new PTSession { PTUserId = "buyer", SessionDate = slot.Date,
                 StartTime = slot.StartTime, EndTime = slot.EndTime }]
         });

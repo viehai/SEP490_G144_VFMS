@@ -24,15 +24,6 @@ using VFMS.Infrastructure.Workers;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class SqlTrainerFactAttribute : FactAttribute
-{
-    public SqlTrainerFactAttribute()
-    {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VFMS_TEST_SQL")))
-            Skip = "Set VFMS_TEST_SQL for isolated SQL Server integration tests.";
-    }
-}
-
 internal sealed class TrainerTestDatabase : IAsyncDisposable
 {
     private readonly string databaseName = "VFMS_TrainerTest_" + Guid.NewGuid().ToString("N");
@@ -43,7 +34,7 @@ internal sealed class TrainerTestDatabase : IAsyncDisposable
     public TrainerService Service { get; }
     public TrainerTestDatabase()
     {
-        var connection = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable("VFMS_TEST_SQL"))
+        var connection = new SqlConnectionStringBuilder(SqlServerTestDatabase.ServerConnection)
         { InitialCatalog = databaseName, ConnectTimeout = 10 };
         Db = new(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlServer(connection.ConnectionString).Options);
         Configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -92,6 +83,7 @@ internal sealed class TrainerTestDatabase : IAsyncDisposable
     {
         Success(await Service.Submit(Request, null, default));
         var app = await Db.TrainerApplications.SingleAsync();
+        Success(await Service.Review(app.Id, new("Interview", null), "manager", default));
         Success(await Service.Review(app.Id, new("Interview", "Interview completed"), "manager", default));
         Success(await Service.Review(app.Id, new("Hire", "Verified", "Junior", null), "manager", default));
         Db.ChangeTracker.Clear();
@@ -129,7 +121,7 @@ internal sealed class TrainerTestDatabase : IAsyncDisposable
 
 public class TrainerWorkflowTests
 {
-    [SqlTrainerFact]
+    [Fact]
     public async Task ConcurrentTrainerSetupHasExactlyOneWinner()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -160,7 +152,7 @@ public class TrainerWorkflowTests
             log.AuditEntity == nameof(ApplicationUser) && log.NewValue!.Contains("TrainerPasswordSetup")));
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task TrainerSetupRechecksRoleWhenConsumingToken()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -183,7 +175,7 @@ public class TrainerWorkflowTests
         Assert.NotNull(user.PasswordSetupTokenHash);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task CustomerPurposeDigestDoesNotAuthorizeTrainerSetup()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -202,7 +194,7 @@ public class TrainerWorkflowTests
         Assert.Equal(customerHash, user.PasswordSetupTokenHash);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task LegacyTrainerTokenRequiresReissueAndReplacementRequiresHiredApplication()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -243,7 +235,7 @@ public class TrainerWorkflowTests
         public bool Verify(string password, string hash) => _hasher.Verify(password, hash);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task TrainerSetupEmailUsesSharedEmailServiceAndFrontendUrl()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -307,7 +299,7 @@ public class TrainerWorkflowTests
         }
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Verified_existing_account_can_update_with_current_email()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
@@ -328,6 +320,7 @@ public class TrainerWorkflowTests
         var passwordBefore = customer.PasswordHash;
         TrainerTestDatabase.Success(await service.Submit(request, null, default));
         var original = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(original.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(original.Id, new("Interview", "Identity checked"), "manager", default));
         var detail = TrainerTestDatabase.Success(await service.Application(original.Id, "manager", default));
         // UC 3.2 step 8.2: a phone-only match is never linked automatically; the Manager verifies and picks it.
@@ -360,7 +353,23 @@ public class TrainerWorkflowTests
         Assert.Equal(1, await db.ApplicationUserRoles.CountAsync(x => x.UserId == customer.UserId));
     }
 
-    [SqlTrainerFact]
+    [Fact]
+    public async Task TrainerAccessCanBeChangedUnderTheSqlServerVisitLock()
+    {
+        await using var fixture = new TrainerTestDatabase();
+        await fixture.Initialize();
+        var hired = await fixture.Hire();
+        var trainerId = hired.HiredUserId!;
+        await using (var db = fixture.CreateContext())
+        {
+            var service = new TrainerGymAccessService(new CheckInRepository(db), TimeProvider.System);
+            var revoked = TrainerTestDatabase.Success(await service.SetAccessAsync("manager", trainerId, false, default));
+            Assert.False(revoked.Enabled);
+        }
+        Assert.True((await fixture.Db.ApplicationUsers.AsNoTracking().SingleAsync(u => u.UserId == trainerId)).TrainerGymAccessRevoked);
+    }
+
+    [Fact]
     public async Task PT_not_accepting_for_more_than_60_days_loses_only_the_PT_role()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -370,6 +379,8 @@ public class TrainerWorkflowTests
             new(await fixture.SetupToken(hired.Id), "TestPassword1!"), default));
         var db = fixture.Db;
         var profile = await db.TrainerProfiles.SingleAsync();
+        if (!await db.ApplicationRoles.AnyAsync(r => r.RoleName == "Customer"))
+            db.Add(new ApplicationRole { RoleName = "Customer" });
         profile.NotAcceptingSince = new DateOnly(2026, 1, 1);
         profile.AcceptingNewMembers = false;
         await db.SaveChangesAsync();
@@ -378,8 +389,8 @@ public class TrainerWorkflowTests
         Assert.True((await db.TrainerProfiles.AsNoTracking().SingleAsync()).IsActive);
         await workerService.ExpireInactiveTrainers(new DateOnly(2026, 3, 3), default);
         Assert.False((await db.TrainerProfiles.SingleAsync()).IsActive);
-        Assert.DoesNotContain(await db.ApplicationUserRoles.Where(x => x.UserId == profile.PTUserId)
-            .Select(x => x.Role.RoleName).ToListAsync(), role => role == "PT");
+        Assert.Equal(["Customer"], await db.ApplicationUserRoles.Where(x => x.UserId == profile.PTUserId)
+            .Select(x => x.Role.RoleName).ToListAsync());
         Assert.Equal(AccountStatus.Active, (await db.ApplicationUsers.SingleAsync(x => x.UserId == profile.PTUserId)).AccountStatus);
 
         // The removed trainer can apply again and be rehired: the old profile is reactivated with the PT role.
@@ -388,6 +399,7 @@ public class TrainerWorkflowTests
         await db.SaveChangesAsync();
         TrainerTestDatabase.Success(await fixture.Service.Submit(TrainerTestDatabase.Request, null, default));
         var again = await db.TrainerApplications.OrderByDescending(x => x.Id).FirstAsync();
+        TrainerTestDatabase.Success(await fixture.Service.Review(again.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await fixture.Service.Review(again.Id, new("Interview", "Returning trainer"), "manager", default));
         var match = TrainerTestDatabase.Success(await fixture.Service.Application(again.Id, "manager", default)).AccountMatch;
         Assert.Equal(("Matched", profile.PTUserId), (match!.Status, match.UserId));
@@ -400,7 +412,7 @@ public class TrainerWorkflowTests
             .Select(x => x.Role.RoleName).ToListAsync());
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task PT_accepting_status_changes_immediately_and_tracks_the_not_accepting_start()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -418,8 +430,10 @@ public class TrainerWorkflowTests
         await fixture.Db.Database.ExecuteSqlRawAsync("ALTER TABLE PTPurchases NOCHECK CONSTRAINT ALL");
         var contract = new PTPurchase
         {
-            MemberUserId = "manager", PTUserId = stored.PTUserId,
-            StartDate = today, EndDate = today.AddDays(30)
+            MemberUserId = "manager",
+            PTUserId = stored.PTUserId,
+            StartDate = today,
+            EndDate = today.AddDays(30)
         };
         fixture.Db.Add(contract);
         await fixture.Db.SaveChangesAsync();
@@ -435,7 +449,7 @@ public class TrainerWorkflowTests
         Assert.Null(profile.NotAcceptingSince);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Profile_update_can_replace_and_add_certificate_urls_after_manager_approval()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -476,7 +490,7 @@ public class TrainerWorkflowTests
         Assert.Contains(certificates, certificate => certificate.DownloadUrl == "https://certificates.example.test/additional");
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Yoga_recruitment_hires_a_yoga_instructor_who_manages_the_profile_but_not_PT_features()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -489,6 +503,7 @@ public class TrainerWorkflowTests
         Assert.Single(TrainerTestDatabase.Success(await service.Applications(new(TrainerRole: "Yoga"), "manager", default)).Items);
         Assert.Empty(TrainerTestDatabase.Success(await service.Applications(new(TrainerRole: "PT"), "manager", default)).Items);
 
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Hire", "Verified", "Junior", null), "manager", default));
         db.ChangeTracker.Clear();
@@ -516,7 +531,7 @@ public class TrainerWorkflowTests
             profile.PTUserId, default)).ErrorCode);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Signed_in_member_without_customer_role_can_apply()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -544,7 +559,7 @@ public class TrainerWorkflowTests
         Assert.Equal("Pending", receipt.Status);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Manager_can_pause_and_resume_new_recruitment_submissions()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -559,7 +574,7 @@ public class TrainerWorkflowTests
         TrainerTestDatabase.Success(await service.Submit(TrainerTestDatabase.Request, null, default));
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task RecruitmentCertificateLinkIsPrivateUntilHireAndAccountConflictsBlockHire()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -577,6 +592,7 @@ public class TrainerWorkflowTests
         Assert.Equal(url, evidence.DownloadUrl);
         Assert.Equal(404, (await service.ApplicationDocument(application.Id, evidence.Id, null, default)).StatusCode);
         Assert.Empty(TrainerTestDatabase.Success(await service.Search(new(), default)).Items);
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Verified"), "manager", default));
 
         var gymId = await db.Gyms.Select(g => g.Id).SingleAsync();
@@ -622,8 +638,6 @@ public class TrainerWorkflowTests
                 Assert.False(match.EmailMatches);
                 Assert.True(match.PhoneMatches);
             });
-        // UC 3.2 step 7: each eligible candidate carries the PT contract and Gym/locker checks.
-        Assert.All(ambiguous.Matches!, match => Assert.False(match.HasUnfinishedPTContract));
         var blocked = await service.Review(application.Id, new("Hire", "Verified", "Senior"), "manager", default);
         Assert.Equal("TRAINER_IDENTITY_CONFLICT", blocked.ErrorCode);
 
@@ -639,7 +653,7 @@ public class TrainerWorkflowTests
         Assert.Equal(evidence, Assert.Single(published.Certificates));
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task RecruitmentCooldownMatchesEitherContactAndAllowsPendingResubmissionAfterTenMinutes()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -660,7 +674,7 @@ public class TrainerWorkflowTests
         Assert.Equal(3, await fixture.Db.TrainerApplications.CountAsync());
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task RecruitmentUsesTheSameGmailIdentityForCooldownHistoryAndHiring()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -694,13 +708,14 @@ public class TrainerWorkflowTests
         Assert.Equal(new[] { latest.Id, original.Id }, detail.SubmissionHistory!.Select(item => item.Id));
         Assert.Equal("gmail-existing", detail.AccountMatch!.UserId);
 
+        TrainerTestDatabase.Success(await service.Review(latest.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(latest.Id, new("Interview", "Verified"), "manager", default));
         TrainerTestDatabase.Success(await service.Review(latest.Id, new("Hire", "Verified", "Junior", detail.AccountMatch.UserId), "manager", default));
         Assert.Equal(2, await db.ApplicationUsers.CountAsync());
         Assert.Equal("gmail-existing", (await db.TrainerProfiles.SingleAsync()).PTUserId);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Recruitment_setup_reissue_and_real_auth_rotation_preserve_single_use_tokens()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
@@ -717,6 +732,7 @@ public class TrainerWorkflowTests
         Assert.Equal(404, (await service.ApplicationDocument(app.Id, file.Id, null, default)).StatusCode);
         Assert.Equal(TrainerTestDatabase.Request.Certificates[0].Content, TrainerTestDatabase.Success(await service.ApplicationDocument(app.Id, file.Id, "manager", default)).Content);
         Assert.Equal("TRAINER_INTERVIEW_REQUIRED", (await service.Review(app.Id, new("Hire", "Verified", "Junior", null), "manager", default)).ErrorCode);
+        TrainerTestDatabase.Success(await service.Review(app.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(app.Id, new("Interview", "Interview completed"), "manager", default));
         TrainerTestDatabase.Success(await service.Review(app.Id, new("Hire", "Verified", "Junior", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(app.Id, new("Hire", "Retry", "Junior", null), "manager", default));
@@ -757,7 +773,7 @@ public class TrainerWorkflowTests
         Assert.NotNull((await db.ApplicationUsers.SingleAsync(x => x.UserId == user.UserId)).LastLoginAt);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Profile_update_keeps_public_profile_until_approval_and_never_changes_accounts_or_roles()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
@@ -855,7 +871,7 @@ public class TrainerWorkflowTests
         return user;
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Employees_cannot_apply_and_hiring_closes_other_applications_with_the_same_phone()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
@@ -871,6 +887,7 @@ public class TrainerWorkflowTests
         first.SubmittedAt = DateTime.UtcNow.AddMinutes(-10); await db.SaveChangesAsync();
         TrainerTestDatabase.Success(await service.Submit(request with { Email = "second@example.test" }, null, default));
         var second = await db.TrainerApplications.SingleAsync(x => x.Id != first.Id);
+        TrainerTestDatabase.Success(await service.Review(second.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(second.Id, new("Interview", "Interview completed"), "manager", default));
         TrainerTestDatabase.Success(await service.Review(second.Id, new("Hire", "Verified", "Junior", null), "manager", default));
 
@@ -889,13 +906,14 @@ public class TrainerWorkflowTests
         Assert.Equal("TRAINER_NOT_ELIGIBLE", (await service.Submit(request with { Email = "third@example.test" }, null, default)).ErrorCode);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Manager_picks_one_eligible_account_when_application_matches_several()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
         var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
         TrainerTestDatabase.Success(await service.Submit(request, null, default));
         var application = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
         await AddUser(db, "email-match", request.Email, "0900000020", "Customer");
         await AddUser(db, "phone-staff", "phone@example.test", request.PhoneNumber, "Staff");
@@ -913,43 +931,174 @@ public class TrainerWorkflowTests
         Assert.Equal(3, await db.ApplicationUsers.CountAsync());
     }
 
-    // UC 3.2 step 8.3: a member with an unfinished PT contract cannot be hired, and nothing changes.
-    [SqlTrainerFact]
-    public async Task Hire_is_blocked_while_the_matching_member_still_has_a_PT_contract()
+    private static async Task<MemberMembership> AddMembership(VfmsDbContext db, string userId, ComponentType type,
+        MembershipStatus status, DateOnly end)
+    {
+        // Only the membership, its component and its order line matter here; skip the package/order graph.
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE [MemberMemberships] NOCHECK CONSTRAINT ALL; " +
+            "ALTER TABLE [PackageComponents] NOCHECK CONSTRAINT ALL; ALTER TABLE [OrderItems] NOCHECK CONSTRAINT ALL; " +
+            "ALTER TABLE [MembershipFreezes] NOCHECK CONSTRAINT ALL");
+        var component = new PackageComponent { ComponentType = type };
+        var item = new OrderItem { BeneficiaryUserId = userId, PackageNameSnapshot = $"{type} plan" };
+        db.AddRange(component, item); await db.SaveChangesAsync();
+        var membership = new MemberMembership
+        {
+            OrderItemId = item.Id,
+            PackageComponentId = component.Id,
+            MemberUserId = userId,
+            MembershipStatus = status,
+            StartDate = end.AddDays(-30),
+            EndDate = end
+        };
+        db.Add(membership); await db.SaveChangesAsync();
+        return membership;
+    }
+
+    // UC 3.1: a signed-in applicant with a live gym membership must confirm it ends on hire before the application is accepted.
+    [Fact]
+    public async Task Submit_requires_confirmation_while_the_applicant_has_a_live_gym_membership()
+    {
+        await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
+        var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
+        var customer = await AddUser(db, "gym-customer", request.Email, request.PhoneNumber, "Customer");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        await AddMembership(db, customer.UserId, ComponentType.GYM, MembershipStatus.Active, today.AddDays(20));
+        await AddMembership(db, customer.UserId, ComponentType.YOGA, MembershipStatus.Active, today.AddDays(20));
+        await AddMembership(db, customer.UserId, ComponentType.GYM, MembershipStatus.Expired, today.AddDays(-5));
+
+        var prefill = TrainerTestDatabase.Success(await service.ApplicantPrefill(customer.UserId, default));
+        Assert.Equal("GYM plan", Assert.Single(prefill.GymMemberships!).PackageName);
+        Assert.Equal("TRAINER_LOGIN_REQUIRED", (await service.Submit(request with
+            { Email = "different@example.test", AcknowledgeMembershipEnd = true }, null, default)).ErrorCode);
+        Assert.Equal("TRAINER_LOGIN_REQUIRED", (await service.Submit(request with
+            { PhoneNumber = "0900000033" }, null, default)).ErrorCode);
+        Assert.Equal("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED", (await service.Submit(request, customer.UserId, default)).ErrorCode);
+        Assert.Empty(await db.TrainerApplications.ToListAsync());
+        Assert.Equal("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED", (await service.Submit(
+            request with { AcknowledgeMembershipEnd = true }, customer.UserId, default)).ErrorCode);
+        TrainerTestDatabase.Success(await service.Submit(request with
+        {
+            AcknowledgeMembershipEnd = true,
+            AcknowledgedGymMembershipIds = [Assert.Single(prefill.GymMemberships!).MembershipId]
+        }, customer.UserId, default));
+        Assert.Single(await db.TrainerApplications.ToListAsync());
+    }
+
+    // UC 3.2 step 8.1: hiring ends the account's own gym membership and its open freezes; yoga plans and other people's plans stay.
+    [Fact]
+    public async Task Hire_ends_only_the_hired_accounts_gym_memberships()
+    {
+        await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
+        var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
+        var member = await AddUser(db, "gym-member", request.Email, request.PhoneNumber, "Member");
+        var friend = await AddUser(db, "gym-friend", "friend@example.test", "0900000031", "Member");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var gym = await AddMembership(db, member.UserId, ComponentType.GYM, MembershipStatus.Frozen, today.AddDays(20));
+        var yoga = await AddMembership(db, member.UserId, ComponentType.YOGA, MembershipStatus.Active, today.AddDays(20));
+        var others = await AddMembership(db, friend.UserId, ComponentType.GYM, MembershipStatus.Active, today.AddDays(20));
+        db.Add(new MembershipFreeze
+        {
+            MemberMembershipId = gym.Id,
+            RequestedByUserId = member.UserId,
+            RequestStatus = FreezeRequestStatus.Active,
+            RequestedStartDate = today,
+            RequestedEndDate = today.AddDays(5)
+        });
+        await db.SaveChangesAsync();
+
+        TrainerTestDatabase.Success(await service.Submit(request with
+        {
+            AcknowledgeMembershipEnd = true, AcknowledgedGymMembershipIds = [gym.Id]
+        }, member.UserId, default));
+        db.ChangeTracker.Clear();
+        var application = await db.TrainerApplications.SingleAsync();
+        Assert.Equal(gym.Id, Assert.Single(application.AcknowledgedGymMembershipIds!));
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Hire", "Verified", "Senior", member.UserId), "manager", default));
+
+        db.ChangeTracker.Clear();
+        Assert.Equal(MembershipStatus.Cancelled, (await db.MemberMemberships.SingleAsync(m => m.Id == gym.Id)).MembershipStatus);
+        Assert.Equal(FreezeRequestStatus.Cancelled, (await db.MembershipFreezes.SingleAsync(f => f.MemberMembershipId == gym.Id)).RequestStatus);
+        Assert.Equal(MembershipStatus.Active, (await db.MemberMemberships.SingleAsync(m => m.Id == yoga.Id)).MembershipStatus);
+        Assert.Equal(MembershipStatus.Active, (await db.MemberMemberships.SingleAsync(m => m.Id == others.Id)).MembershipStatus);
+        var notice = await db.Notifications.SingleAsync(n => n.RecipientUserId == member.UserId && n.NotificationType == "TrainerRoleGranted");
+        Assert.Contains("Trainer Access", notice.Message);
+        Assert.Contains("Yoga và PT vẫn tính phí riêng", notice.Message);
+    }
+
+    // An unpaid gym order for the applicant blocks the hire: paying it afterwards would create a gym membership nobody can use.
+    [Fact]
+    public async Task Hire_is_blocked_while_the_applicant_has_an_unpaid_gym_order()
+    {
+        await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
+        var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
+        var member = await AddUser(db, "gym-buyer", request.Email, request.PhoneNumber, "Member");
+        TrainerTestDatabase.Success(await service.Submit(request with { AcknowledgeMembershipEnd = true }, member.UserId, default));
+        var application = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
+        var package = new Package
+        {
+            Name = "Gym",
+            Price = 100_000m,
+            PackageStatus = PackageStatus.Active,
+            Components = [new PackageComponent { ComponentType = ComponentType.GYM, DurationDays = 30 }]
+        };
+        var order = new Order
+        {
+            PurchaserUserId = member.UserId,
+            OrderNumber = "ORD-TEST-PENDING",
+            Items = [new OrderItem { Package = package, BeneficiaryUserId = member.UserId, PackageNameSnapshot = "Gym", UnitPriceSnapshot = 100_000m }]
+        };
+        db.Add(order); await db.SaveChangesAsync();
+
+        var hire = new ReviewTrainerApplicationRequest("Hire", "Verified", "Senior", member.UserId);
+        Assert.Equal("TRAINER_MEMBER_PENDING_ORDER", (await service.Review(application.Id, hire, "manager", default)).ErrorCode);
+        Assert.Equal(["Member"], await db.ApplicationUserRoles.Where(x => x.UserId == member.UserId).Select(x => x.Role.RoleName).ToListAsync());
+
+        await db.Orders.Where(o => o.Id == order.Id).ExecuteUpdateAsync(u => u.SetProperty(o => o.OrderStatus, OrderStatus.Expired));
+        TrainerTestDatabase.Success(await service.Review(application.Id, hire, "manager", default));
+    }
+
+    // A member who still learns under a PT contract can be hired; the contract keeps running.
+    [Fact]
+    public async Task Hire_succeeds_while_the_matching_member_still_has_a_PT_contract()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
         var db = fixture.Db; var service = fixture.Service; var request = TrainerTestDatabase.Request;
         TrainerTestDatabase.Success(await service.Submit(request, null, default));
         var application = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "Interview completed"), "manager", default));
         var member = await AddUser(db, "member-pt", request.Email, "0900000030", "Member");
-        // Only the contract row matters for the check; skip the membership/package graph.
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE [PTPurchases] NOCHECK CONSTRAINT ALL");
         db.Add(new PTPurchase
         {
-            MemberUserId = member.UserId, PTUserId = "manager", Status = PTPurchaseStatus.Active,
+            MemberUserId = member.UserId,
+            PTUserId = "manager",
+            Status = PTPurchaseStatus.Active,
             EndDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30)
         });
         await db.SaveChangesAsync();
-        var users = await db.ApplicationUsers.CountAsync();
 
-        var blocked = await service.Review(application.Id, new("Hire", "Verified", "Senior", member.UserId), "manager", default);
-        Assert.Equal("TRAINER_MEMBER_PT_CONTRACT", blocked.ErrorCode);
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Hire", "Verified", "Senior", member.UserId), "manager", default));
         db.ChangeTracker.Clear();
-        Assert.Equal(users, await db.ApplicationUsers.CountAsync());
-        Assert.Empty(await db.TrainerProfiles.ToListAsync());
-        Assert.Equal(["Member"], await db.ApplicationUserRoles.Where(x => x.UserId == member.UserId).Select(x => x.Role.RoleName).ToListAsync());
-        Assert.Equal(TrainerApplicationStatus.Interviewing, (await db.TrainerApplications.SingleAsync()).ApplicationStatus);
+        Assert.Single(await db.TrainerProfiles.ToListAsync());
+        Assert.Equal(["PT"], await db.ApplicationUserRoles.Where(r => r.UserId == member.UserId)
+            .Select(r => r.Role.RoleName).ToListAsync());
+        Assert.Equal(PTPurchaseStatus.Active, (await db.PTPurchases.SingleAsync(p => p.MemberUserId == member.UserId)).Status);
     }
 
     // UC 3.2 steps 3 and 5: date filter; the interview can be recorded only once.
-    [SqlTrainerFact]
+    [Fact]
     public async Task A_second_interview_is_refused_and_the_list_filters_by_date()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
         var db = fixture.Db; var service = fixture.Service;
         TrainerTestDatabase.Success(await service.Submit(TrainerTestDatabase.Request, null, default));
         var application = await db.TrainerApplications.SingleAsync();
+        TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await service.Review(application.Id, new("Interview", "First round"), "manager", default));
         Assert.Equal("TRAINER_INTERVIEW_ALREADY_RECORDED", (await service.Review(application.Id,
             new("Interview", "Second round"), "manager", default)).ErrorCode);
@@ -964,7 +1113,7 @@ public class TrainerWorkflowTests
     }
 
     // UC 3.4 step 3: gender and minimum-rating filters; the rating counts only PT contract reviews (UC 4.10, GBR-108).
-    [SqlTrainerFact]
+    [Fact]
     public async Task Directory_filters_by_gender_and_by_average_PT_review_rating()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
@@ -979,8 +1128,12 @@ public class TrainerWorkflowTests
         db.PhysicalProfiles.Add(new PhysicalProfile { MemberUserId = userB.UserId, Gender = "Female" });
         var coachB = new TrainerProfile
         {
-            PTUserId = userB.UserId, Specialty = "Mobility", TrainerRoleId = coachA.TrainerRoleId,
-            Level = TrainerLevel.Junior, IsActive = true, AcceptingNewMembers = true
+            PTUserId = userB.UserId,
+            Specialty = "Mobility",
+            TrainerRoleId = coachA.TrainerRoleId,
+            Level = TrainerLevel.Junior,
+            IsActive = true,
+            AcceptingNewMembers = true
         };
         db.Add(coachB);
         var member = await AddUser(db, "member", "member@example.test", "0900000060", "Member");
@@ -991,8 +1144,13 @@ public class TrainerWorkflowTests
         await db.SaveChangesAsync();
         TrainerReview Review(string trainer, int? contract, int rating) => new()
         {
-            PTPurchaseId = contract, TrainerUserId = trainer, MemberUserId = member.UserId, Rating = rating,
-            Comment = "Review", ReviewStatus = TrainerReviewStatus.Approved, IsVisible = true
+            PTPurchaseId = contract,
+            TrainerUserId = trainer,
+            MemberUserId = member.UserId,
+            Rating = rating,
+            Comment = "Review",
+            ReviewStatus = TrainerReviewStatus.Approved,
+            IsVisible = true
         };
         db.AddRange(Review(coachA.PTUserId, contracts[0].Id, 5), Review(coachA.PTUserId, contracts[1].Id, 4),
             Review(userB.UserId, contracts[2].Id, 3),
@@ -1023,7 +1181,7 @@ public class TrainerWorkflowTests
     }
 
     // UC 3.4 step 7: a frozen contract still shows 'View My PT Schedule'.
-    [SqlTrainerFact]
+    [Fact]
     public async Task Member_with_a_frozen_contract_still_reaches_the_PT_schedule()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
@@ -1035,7 +1193,9 @@ public class TrainerWorkflowTests
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE [PTPurchases] NOCHECK CONSTRAINT ALL");
         var contract = new PTPurchase
         {
-            MemberUserId = member.UserId, PTUserId = profile.PTUserId, Status = PTPurchaseStatus.Frozen,
+            MemberUserId = member.UserId,
+            PTUserId = profile.PTUserId,
+            Status = PTPurchaseStatus.Frozen,
             EndDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30)
         };
         db.Add(contract);
@@ -1047,7 +1207,7 @@ public class TrainerWorkflowTests
     }
 
     // UC 3.1 step 11 / UC 3.2 step 10.1: a failed send keeps the data and queues a retry.
-    [SqlTrainerFact]
+    [Fact]
     public async Task Failed_email_stays_queued_for_retry_without_touching_the_application()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
@@ -1094,7 +1254,7 @@ public class TrainerWorkflowTests
             throw new InvalidOperationException("Gateway offline");
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Expired_setup_link_notifies_managers_once_per_link()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();
@@ -1109,7 +1269,7 @@ public class TrainerWorkflowTests
         Assert.Equal(1, await db.Notifications.CountAsync(n => n.RecipientUserId == "manager" && n.NotificationType == "TrainerSetupLinkExpired"));
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Banned_bio_lists_offending_words_and_reviews_show_member_name()
     {
         await using var fixture = new TrainerTestDatabase(); await fixture.Initialize();

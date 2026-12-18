@@ -20,9 +20,12 @@
 
     @if (_result is not null)
     {
-        <div aria-live="polite" class="border p-6 rounded-xl @(_ok ? "border-emerald-700 bg-emerald-50" : "border-red-700 bg-red-50")" role="status">
-            <p class="font-['Montserrat'] text-lg font-extrabold uppercase @(_ok ? "text-emerald-800" : "text-red-800")">@(_ok ? "Mở cổng" : "Từ chối")</p>
-            <p class="mt-2 text-sm">@_result</p>
+        <div role="status" aria-live="polite"
+             class="rounded-xl px-5 py-6 text-center text-white sm:px-8 sm:py-8 @(_ok ? "bg-emerald-800" : "bg-red-800")">
+            <p class="font-['Montserrat'] text-3xl font-extrabold uppercase leading-tight sm:text-4xl lg:text-5xl">
+                @(_ok ? "Mở cổng" : "Từ chối")
+            </p>
+            <p class="mx-auto mt-2 max-w-4xl break-words text-lg font-semibold leading-snug sm:text-2xl">@_result</p>
         </div>
     }
 

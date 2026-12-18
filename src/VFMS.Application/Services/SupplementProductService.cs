@@ -64,6 +64,8 @@ public sealed class SupplementProductService : ISupplementProductService
         if (!EquipmentService.TryParse(request.Status, out SupplementProductStatus status))
             return InvalidStatus();
 
+        if (IsFalseOutOfStock(status, request.StockQuantity))
+            return OutOfStockIsAutomatic();
         var product = new SupplementProduct { StockQuantity = request.StockQuantity };
         if (product.StockQuantity == 0 && status == SupplementProductStatus.Active)
             status = SupplementProductStatus.OutOfStock; // a tracked product with nothing in stock cannot be sold
@@ -87,6 +89,8 @@ public sealed class SupplementProductService : ISupplementProductService
             return InvalidStatus();
         if (status == SupplementProductStatus.Active && product.StockQuantity == 0)
             return NoStock();
+        if (IsFalseOutOfStock(status, product.StockQuantity))
+            return OutOfStockIsAutomatic();
 
         var before = Describe(product);
         Apply(product, request, name, status);
@@ -109,6 +113,8 @@ public sealed class SupplementProductService : ISupplementProductService
 
         if (newStatus == SupplementProductStatus.Active && product.StockQuantity == 0)
             return NoStock();
+        if (IsFalseOutOfStock(newStatus, product.StockQuantity))
+            return OutOfStockIsAutomatic();
         var before = product.ProductStatus;
         product.ProductStatus = newStatus;
         var audit = AuditedWriter.Audit(managerUserId, AuditActionType.Update, Entity, ipAddress,
@@ -226,6 +232,19 @@ public sealed class SupplementProductService : ISupplementProductService
     private static Result<SupplementProductResponse> NoStock() =>
         Result<SupplementProductResponse>.Failure(
             "The product has no stock left. Add stock before setting it Active.", "SUPPLEMENT_PRODUCT_NO_STOCK", 409);
+
+    /// <summary>
+    /// For a tracked product OutOfStock follows the stock: it can only be chosen while the stock is 0, otherwise the
+    /// next stock change would silently switch it back. To stop selling a product that still has stock, use Inactive.
+    /// An untracked product (no stock count) has nothing to sync with, so the Manager sets OutOfStock by hand.
+    /// </summary>
+    private static bool IsFalseOutOfStock(SupplementProductStatus status, int? stock) =>
+        status == SupplementProductStatus.OutOfStock && stock > 0;
+
+    private static Result<SupplementProductResponse> OutOfStockIsAutomatic() =>
+        Result<SupplementProductResponse>.Failure(
+            "OutOfStock is set automatically when the stock reaches 0. To stop selling a product that still has stock, set it Inactive.",
+            "SUPPLEMENT_PRODUCT_OUT_OF_STOCK_AUTOMATIC", 409);
 
     private static Result<SupplementProductResponse> InvalidStatus() =>
         Result<SupplementProductResponse>.Failure(

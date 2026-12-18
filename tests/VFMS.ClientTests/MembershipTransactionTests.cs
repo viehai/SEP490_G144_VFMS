@@ -83,7 +83,7 @@ public sealed partial class MembershipPlanApiClientTests
     [Theory]
     [InlineData(typeof(MyTransactions))]
     [InlineData(typeof(TransactionDetail))]
-    public async Task TransactionPages_AuthorizeCustomerAndMemberAndDenyOtherRoles(Type page)
+    public async Task TransactionPages_AuthorizeLearnersAndDenyStaffRoles(Type page)
     {
         using var services = new ServiceCollection().AddLogging().AddAuthorizationCore().BuildServiceProvider();
         var metadata = page.GetCustomAttributes<AuthorizeAttribute>().ToArray();
@@ -93,7 +93,7 @@ public sealed partial class MembershipPlanApiClientTests
         {
             var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "Test"));
             var allowed = await services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(principal, null, policy!);
-            Assert.Equal(role is "Customer" or "Member", allowed.Succeeded);
+            Assert.Equal(role is "Customer" or "Member" or "PT", allowed.Succeeded);
         }
         Assert.False((await services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(new ClaimsPrincipal(), null, policy!)).Succeeded);
     }
@@ -170,8 +170,8 @@ public sealed partial class MembershipPlanApiClientTests
     [InlineData("Manager", false)]
     [InlineData("Staff", false)]
     [InlineData("Admin", false)]
-    [InlineData("PT", false)]
-    public async Task PublicNavigation_ShowsTransactionHistoryOnlyForCustomerOrMember(string role, bool visible)
+    [InlineData("PT", true)]
+    public async Task PublicNavigation_ShowsTransactionHistoryForCustomerMemberAndPtLearners(string role, bool visible)
     {
         var html = await RenderTransactionLayoutAsync("<p>Portal</p>", role);
         Assert.Equal(visible, html.Contains("href=\"/my-transactions\"", StringComparison.Ordinal));
@@ -249,6 +249,27 @@ public sealed partial class MembershipPlanApiClientTests
         Assert.Contains("Gia hạn gói hội viên", decoded);
         Assert.Contains("Giao dịch này chưa có hóa đơn", decoded);
         Assert.DoesNotContain("Mã giảm giá của giao dịch", decoded);
+    }
+
+    [Fact]
+    public async Task TransactionDetail_ShowsEachTransferUnderThePurchasedServiceWithoutStaffActions()
+    {
+        var detail = TransactionDetailData();
+        var received = detail.Transaction.CreatedAt;
+        detail = detail with
+        {
+            Transaction = detail.Transaction with { Categories = TransactionCategory.PT, IsRenewal = false },
+            Transfers = [new(350_000, received, null), new(150_000, received, received.AddHours(1))]
+        };
+        var html = WebUtility.HtmlDecode(await RenderTransactionPageAsync<TransactionDetail>(detail,
+            parameters: new() { [nameof(TransactionDetail.OrderId)] = 7 }));
+        Assert.Contains("Mua gói PT", html);
+        Assert.Contains("350.000 ₫", html);
+        Assert.Contains("Chờ lễ tân xử lý", html);
+        Assert.Contains("150.000 ₫", html);
+        Assert.Contains("Đã xử lý ·", html);
+        Assert.DoesNotContain("Ghi chú xử lý nội bộ", html);
+        Assert.DoesNotContain("Xác nhận đã xử lý", html);
     }
 
     [Fact]
@@ -342,7 +363,9 @@ public sealed partial class MembershipPlanApiClientTests
         var session = new AuthSession(storage, new AuthApiClient(http));
         await using var services = new ServiceCollection().AddLogging().AddAuthorizationCore()
             .AddSingleton<IJSRuntime>(storage).AddSingleton(session)
+            .AddSingleton<AuthenticationStateProvider>(session)
             .AddSingleton(new VfmsApiClient(http, session))
+            .AddSingleton(new RealtimeUpdates(http.BaseAddress!, session))
             .AddSingleton(new ToastService())
             .AddSingleton<NavigationManager>(new TransactionPreviewNavigation()).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());

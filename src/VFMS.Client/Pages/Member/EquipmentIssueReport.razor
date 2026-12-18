@@ -17,7 +17,7 @@
         <p class="text-sm text-vfms-text-secondary">Thấy máy tập có vấn đề? Gửi báo cáo, nhân viên sẽ kiểm tra và cập nhật kết quả cho bạn.</p>
     </header>
 
-    <Alerts Notice="@_notice" Error="@_error" />
+    <PopupAlerts Notice="@_notice" Error="@_error" />
 
     <div class="@Ui.Card">
         <EquipmentIssueReportForm OnReported="ReportedAsync" />

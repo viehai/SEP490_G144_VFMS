@@ -46,6 +46,8 @@ public sealed class AuthNavigationTests
     [InlineData("Customer", "/membership-purchases/ORD-TEST?tab=payment", "/membership-purchases/ORD-TEST?tab=payment")]
     [InlineData("Member", "/membership-purchases/ORD-TEST?tab=payment#voucher", "/membership-purchases/ORD-TEST?tab=payment#voucher")]
     [InlineData("Member", "/my-memberships/17", "/my-memberships/17")]
+    [InlineData("Member", "/careers/trainer", "/careers/trainer")]
+    [InlineData("Customer", "/careers/trainer", "/careers/trainer")]
     [InlineData("Customer", "/pt-checkout/ORD-PT", "/pt-checkout/ORD-PT")]
     [InlineData("Customer", "/my-pt-packages", "/my-pt-packages")]
     [InlineData("Customer", "/my-pt-packages/17/reschedule", "/my-pt-packages/17/reschedule")]

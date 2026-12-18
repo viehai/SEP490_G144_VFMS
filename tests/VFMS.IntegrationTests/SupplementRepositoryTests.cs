@@ -1,26 +1,20 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
-using VFMS.Infrastructure.Data;
 using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-/// <summary>Product search against a real (SQLite) database. Local only.</summary>
-public sealed class SupplementRepositoryTests : IAsyncLifetime
+/// <summary>Product search against a real SQL Server database.</summary>
+public sealed class SupplementRepositoryTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private static readonly SupplementProductStatus[] Store = [SupplementProductStatus.Active, SupplementProductStatus.OutOfStock];
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private DbContextOptions<VfmsDbContext> _options = null!;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
-        await using var db = new PriceSortableContext(_options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
         db.SupplementProducts.AddRange(
             Product("Gold Standard 100% Whey", "Optimum Nutrition", "Whey Protein", 1_850_000m),
             Product("Impact Whey Protein", "Myprotein", "Whey Protein", 1_250_000m),
@@ -30,7 +24,7 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private static SupplementProduct Product(string name, string? brand, string? category, decimal price,
         SupplementProductStatus status = SupplementProductStatus.Active) => new()
@@ -45,7 +39,7 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
 
     private async Task<IReadOnlyList<SupplementProduct>> Search(SupplementProductQuery query)
     {
-        await using var db = new PriceSortableContext(_options);
+        await using var db = testDb.Context();
         return (await new SupplementRepository(db).SearchProductsAsync(query)).Items;
     }
 
@@ -104,7 +98,7 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task BrandsAreDistinctSortedAndSkipBlank()
     {
-        await using var db = new PriceSortableContext(_options);
+        await using var db = testDb.Context();
         var brands = await new SupplementRepository(db).GetBrandsAsync(Store);
 
         Assert.Equal(["Myprotein", "Optimum Nutrition", "Rule 1"], brands);
@@ -120,7 +114,7 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
 
     private async Task<int> StockedProduct(string name, int? stock, SupplementProductStatus status = SupplementProductStatus.Active)
     {
-        await using var db = new PriceSortableContext(_options);
+        await using var db = testDb.Context();
         var product = Product(name, "Brand", "Whey Protein", 100_000m, status);
         product.StockQuantity = stock;
         db.SupplementProducts.Add(product);
@@ -130,7 +124,7 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
 
     private async Task<SupplementProduct> Load(int id)
     {
-        await using var db = new PriceSortableContext(_options);
+        await using var db = testDb.Context();
         return await db.SupplementProducts.AsNoTracking().SingleAsync(p => p.Id == id);
     }
 
@@ -138,7 +132,7 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
     public async Task ReserveTakesStockAndSwitchesToOutOfStockAtZero()
     {
         var id = await StockedProduct("Stock A", 3);
-        await using (var db = new PriceSortableContext(_options))
+        await using (var db = testDb.Context())
             Assert.Empty(await new SupplementRepository(db).ReserveStockAsync([(id, 3)]));
 
         var product = await Load(id);
@@ -151,7 +145,7 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
     {
         var short1 = await StockedProduct("Stock B", 1);
         var untracked = await StockedProduct("Stock C", null);
-        await using var db = new PriceSortableContext(_options);
+        await using var db = testDb.Context();
 
         var shortages = await new SupplementRepository(db).ReserveStockAsync([(untracked, 50), (short1, 2)]);
 
@@ -163,8 +157,8 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
     public async Task TheLastUnitCanOnlyBeTakenOnce()
     {
         var id = await StockedProduct("Stock D", 1);
-        await using var first = new PriceSortableContext(_options);
-        await using var second = new PriceSortableContext(_options);
+        await using var first = testDb.Context();
+        await using var second = testDb.Context();
 
         var a = await new SupplementRepository(first).ReserveStockAsync([(id, 1)]);
         var b = await new SupplementRepository(second).ReserveStockAsync([(id, 1)]);
@@ -178,7 +172,7 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
     public async Task ReleasePutsStockBackAndReactivates()
     {
         var id = await StockedProduct("Stock E", 0, SupplementProductStatus.OutOfStock);
-        await using (var db = new PriceSortableContext(_options))
+        await using (var db = testDb.Context())
             await new SupplementRepository(db).ReleaseStockAsync([(id, 2)]);
 
         var product = await Load(id);
@@ -190,7 +184,7 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
     public async Task AdjustAddsSetsAndStopsTrackingButKeepsInactive()
     {
         var id = await StockedProduct("Stock F", null, SupplementProductStatus.Inactive);
-        await using var db = new PriceSortableContext(_options);
+        await using var db = testDb.Context();
         var repo = new SupplementRepository(db);
 
         Assert.Equal((null, 4), await repo.AdjustStockAsync(id, SupplementStockAction.Add, 4));
@@ -212,26 +206,11 @@ public sealed class SupplementRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task TheDatabaseRefusesNegativeStock()
     {
-        await using var db = new PriceSortableContext(_options);
+        await using var db = testDb.Context();
         var product = Product("Stock I", null, null, 1m);
         product.StockQuantity = -1;
         db.SupplementProducts.Add(product);
 
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
-    }
-}
-
-/// <summary>
-/// SQLite cannot ORDER BY decimal (SQL Server can), so this test context stores prices as REAL.
-/// The shared SqliteTestContext is sealed and left alone.
-/// </summary>
-internal sealed class PriceSortableContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-{
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        base.OnModelCreating(modelBuilder);
-        modelBuilder.Entity<FaceData>().Property(face => face.FaceNetEmbedding).HasColumnType("BLOB");
-        modelBuilder.Entity<Voucher>().Property(voucher => voucher.Code).UseCollation("NOCASE");
-        modelBuilder.Entity<SupplementProduct>().Property(p => p.UnitPrice).HasConversion<double>();
     }
 }

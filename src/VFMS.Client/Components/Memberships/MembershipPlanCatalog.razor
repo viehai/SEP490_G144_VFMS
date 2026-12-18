@@ -83,7 +83,7 @@ else if (_page is { Items.Count: > 0 } catalog)
                             Xem chi tiết
                         </a>
                     }
-                    <AuthorizeView Roles="Customer,Member" Context="buyer">
+                    <AuthorizeView Roles='@(IsYoga(plan.ServiceType) ? "Customer,Member,PT" : "Customer,Member")' Context="buyer">
                         <Authorized>
                             <button type="button" disabled="@(Cart.Count >= MembershipCart.MaximumItems)" aria-label="Thêm @plan.Name vào giỏ"
                                     class="w-full bg-[#B83A3A] hover:bg-[#9F3030] py-4 font-heading text-xs uppercase tracking-wider font-bold text-white rounded-lg transition-colors disabled:opacity-50"

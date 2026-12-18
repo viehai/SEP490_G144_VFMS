@@ -4,7 +4,7 @@
 @using VFMS.Client.Components.Operations
 @using VFMS.Client.Components.Lockers
 @using VFMS.Contracts.Lockers
-@attribute [Authorize(Roles = "Member")]
+@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 @inject LockerApiClient Api
 @inject ToastService Toasts
 @implements IDisposable
@@ -72,9 +72,13 @@
             {
                 <p role="alert" class="@Ui.Error">Thanh toán không thành công hoặc đã bị hủy. Bạn có thể thử lại hoặc chọn phương thức khác.</p>
             }
-            else if (order.Status.StartsWith("Refund", StringComparison.Ordinal) || order.Status == "Refunded")
+            else if (order.Status == "TransferResolved")
             {
-                <p class="text-sm">Đã nhận tiền nhưng không áp dụng được vào đơn này. Quầy lễ tân sẽ xử lý khoản tiền; theo dõi tại "Giao dịch".</p>
+                <p class="text-sm">Lễ tân đã xử lý khoản chuyển cho đơn này. Nếu cần hỗ trợ thêm, vui lòng liên hệ phòng tập.</p>
+            }
+            else if (order.Status.StartsWith("Refund", StringComparison.Ordinal))
+            {
+                <p class="text-sm">Đã ghi nhận khoản chuyển. Vui lòng cung cấp mã đơn cho lễ tân để được hỗ trợ.</p>
             }
 
             <div class="flex flex-wrap gap-2">

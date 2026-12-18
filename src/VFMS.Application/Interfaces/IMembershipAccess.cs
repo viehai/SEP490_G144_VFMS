@@ -21,6 +21,7 @@ public interface IMembershipAccessRepository
 /// <summary>A membership or PT contract as it stands on the requested gym day.</summary>
 public sealed record EntryPlan(string MemberUserId, int? MemberMembershipId, string Status, DateOnly? ValidThrough)
 {
+    public string? PackageName { get; init; }
     public bool IsActive => Status == "Active";
 
     public static EntryPlan? Best(IEnumerable<EntryPlan> plans) =>

@@ -27,7 +27,6 @@ public interface IAnnouncementRepository : IAuditedRepository
     Task<GymAnnouncement?> GetAsync(int id, CancellationToken ct);
     /// <summary>Published, unexpired announcements shown to the audiences, pinned first, then newest first.</summary>
     Task<IReadOnlyList<GymAnnouncement>> ListActiveAsync(DateTime now, IReadOnlyCollection<AnnouncementAudience> audiences, CancellationToken ct);
-    Task<int> CountActivePinnedAsync(int? excludingId, DateTime now, CancellationToken ct);
     Task<int> ExpireAsync(DateTime now, CancellationToken ct);
     Task ExecuteInSerializableTransactionAsync(Func<Task> work, CancellationToken ct);
 }

@@ -20,7 +20,7 @@
         <a href="/supplements" class="inline-flex items-center gap-1 rounded-lg border border-vfms-border-strong px-4 py-2 text-xs font-bold uppercase tracking-wide text-vfms-text hover:border-vfms-primary hover:text-vfms-primary"><span aria-hidden="true">←</span> Tiếp tục mua sắm</a>
     </header>
 
-    <Alerts Notice="@_notice" Error="@_error" />
+    <PopupAlerts Notice="@_notice" Error="@_error" />
 
     <div class="flex flex-wrap items-end justify-between gap-3 border-b border-vfms-border">
         <div class="flex gap-6" role="tablist" aria-label="Loại đơn">
@@ -73,20 +73,23 @@
                         {
                             <p class="rounded-lg bg-vfms-surface-alt px-3 py-2 text-xs text-vfms-text-secondary">Vận chuyển: <strong class="text-vfms-text">@courier</strong> · Mã vận đơn <strong class="text-vfms-text">@delivery.TrackingCode</strong></p>
                         }
+                        @if (order.Status == "ReadyForPickup" && order.PickupDeadline is { } deadline)
+                        {
+                            <p class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Đơn đã sẵn sàng tại quầy. Vui lòng đến nhận và thanh toán trước <strong>@OperationsText.Local(deadline)</strong>, sau thời điểm này đơn sẽ tự hủy.</p>
+                        }
+                        @if (order.Status == "Cancelled" && order.CancellationReason is { } why)
+                        {
+                            <p class="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">Phòng tập đã hủy đơn@(order.CancelledAt is { } at ? $" lúc {OperationsText.Local(at)}" : ""). Lý do: <strong>@why</strong></p>
+                        }
                         @if (order.CanCancel)
                         {
                             <div class="flex flex-wrap items-center justify-end gap-2">
-                                @if (_confirmCancelId == order.Id)
-                                {
-                                    <span class="text-sm text-vfms-text-secondary">Hủy đơn này? Đơn chưa thanh toán nên không phát sinh hoàn tiền.</span>
-                                    <button type="button" class="@Ui.DangerButton" disabled="@_working" @onclick="() => CancelAsync(order)">Xác nhận hủy</button>
-                                    <button type="button" class="@Ui.Button" @onclick="() => _confirmCancelId = null">Không</button>
-                                }
-                                else
-                                {
-                                    <button type="button" class="@Ui.DangerButton" disabled="@_working" @onclick="() => _confirmCancelId = order.Id">Hủy đơn</button>
-                                }
+                                <button type="button" class="@Ui.DangerButton" disabled="@_working" @onclick="() => _confirmCancelId = order.Id">Hủy đơn</button>
                             </div>
+                            <ConfirmDialog Open="_confirmCancelId == order.Id" Title="@($"Hủy đơn {order.OrderNumber}?")"
+                                           Message="Đơn chưa thanh toán nên không phát sinh hoàn tiền. Sau khi hủy, đơn không thể khôi phục."
+                                           ConfirmText="Xác nhận hủy" CancelText="Không" Busy="_working"
+                                           OnConfirm="() => CancelAsync(order)" OnCancel="() => _confirmCancelId = null" />
                         }
                     </li>
                 }
@@ -195,7 +198,12 @@
             _confirmCancelId = null;
             await LoadAsync(_page?.Page ?? 1);
         }
-        catch (AuthApiException error) { _error = error.Message; }
+        catch (AuthApiException error)
+        {
+            _error = error.Message;
+            _confirmCancelId = null;
+            await LoadAsync(_page?.Page ?? 1); // e.g. the gym already accepted it: show its current status
+        }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _working = false; }
     }

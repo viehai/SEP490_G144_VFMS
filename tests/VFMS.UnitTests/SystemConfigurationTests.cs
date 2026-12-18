@@ -50,6 +50,29 @@ public sealed class SystemConfigurationTests
         Assert.Contains("AcceptingMembers=False", audit.NewValue);
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(1, true)]
+    [InlineData(720, true)]
+    [InlineData(0, false)]
+    [InlineData(721, false)]
+    public void PickupHoldMustBeOneHourToThirtyDays(int? hours, bool valid) =>
+        Assert.Equal(valid, new GymSettingsRequestValidator().Validate(Settings() with { PickupHoldHours = hours }).IsValid);
+
+    [Fact]
+    public async Task PickupHoldIsSavedAndAuditedWhenSent()
+    {
+        var repo = new GymRepo();
+        var service = new GymSettingsService(repo);
+
+        var kept = await service.UpdateAsync(Settings(), Manager, null);
+        var changed = await service.UpdateAsync(Settings() with { PickupHoldHours = 24 }, Manager, null);
+
+        Assert.Equal(Gym.DefaultPickupHoldHours, kept.Data!.PickupHoldHours); // not sent: the current hold stays
+        Assert.Equal(24, changed.Data!.PickupHoldHours);
+        Assert.Contains("PickupHoldHours=24", repo.Audits.Last().NewValue);
+    }
+
     [Fact]
     public async Task UnchangedSettingsAreNotAudited()
     {
@@ -104,14 +127,17 @@ public sealed class SystemConfigurationTests
     }
 
     [Fact]
-    public async Task PeriodEndingInTheFutureIsRejected()
+    public async Task PeriodThatHasNotEndedIsRejected()
     {
         var service = new BusinessReportService(new ReportRepo());
         Assert.Equal("BUSINESS_REPORT_PERIOD_IN_FUTURE",
             (await service.GenerateAsync(new("Day", GymToday.AddDays(1)), Manager, null)).ErrorCode);
         Assert.Equal("BUSINESS_REPORT_PERIOD_IN_FUTURE",
             (await service.GenerateAsync(new("Month", GymToday.AddMonths(1)), Manager, null)).ErrorCode);
-        Assert.True((await service.GenerateAsync(new("Day", GymToday), Manager, null)).IsSuccess);
+        // Today has not ended: a saved report of it would keep only part of the day.
+        Assert.Equal("BUSINESS_REPORT_PERIOD_IN_FUTURE",
+            (await service.GenerateAsync(new("Day", GymToday), Manager, null)).ErrorCode);
+        Assert.True((await service.GenerateAsync(new("Day", GymToday.AddDays(-1)), Manager, null)).IsSuccess);
     }
 
     [Fact]

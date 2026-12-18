@@ -1,6 +1,6 @@
 @page "/face-id"
 @layout PublicLayout
-@attribute [Authorize(Roles = "Customer,Member")]
+@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 @using Microsoft.AspNetCore.Authorization
 @using VFMS.Contracts.CheckIn
 @inject VfmsApiClient Api

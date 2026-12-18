@@ -98,7 +98,7 @@ public sealed partial class MembershipPurchaseService
     {
         if (!await CanAlterCheckoutAsync(purchaserId, ct))
             return PurchaserForbidden();
-        var renewalPurchaser = await repository.FindRenewalPurchaserAsync(orderNumber, ct);
+        var renewalPurchaser = (await repository.FindSettlementKeysAsync(orderNumber, ct))?.RenewalPurchaserId;
         return await repository.ExecuteInSerializableTransactionAsync(async () =>
         {
             if (renewalPurchaser is not null)
@@ -145,7 +145,8 @@ public sealed partial class MembershipPurchaseService
         null => true,
         { RedemptionStatus: VoucherRedemptionStatus.Reserved } redemption =>
             redemption.DiscountAmount == order.Items.Sum(item => item.UnitPriceSnapshot) - order.PaymentTransaction!.AmountDue,
-        { RedemptionStatus: VoucherRedemptionStatus.Released } => order.OrderStatus == OrderStatus.Pending &&
+        // A voucher removed by the buyer left a history row but the order is full price.
+        { RedemptionStatus: VoucherRedemptionStatus.Released } =>
             order.PaymentTransaction!.AmountDue == order.Items.Sum(item => item.UnitPriceSnapshot),
         _ => false
     };

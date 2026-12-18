@@ -129,7 +129,7 @@ public sealed class SupplementTests
         var repo = new Repo();
         var service = ProductService(repo);
         await service.CreateAsync(Product("A") with { Brand = "Rule 1" }, Manager, null);
-        await service.CreateAsync(Product("B", "OutOfStock") with { Brand = "Dymatize" }, Manager, null);
+        await service.CreateAsync(Product("B", "OutOfStock") with { Brand = "Dymatize", StockQuantity = 0 }, Manager, null);
         await service.CreateAsync(Product("C", "Inactive") with { Brand = "BSN" }, Manager, null);
         await service.CreateAsync(Product("D"), Manager, null);
 
@@ -154,7 +154,7 @@ public sealed class SupplementTests
         var repo = new Repo();
         var service = ProductService(repo);
         var active = (await service.CreateAsync(Product("A"), Manager, null)).Data!;
-        var oos = (await service.CreateAsync(Product("B", "OutOfStock"), Manager, null)).Data!;
+        var oos = (await service.CreateAsync(Product("B", "OutOfStock") with { StockQuantity = 0 }, Manager, null)).Data!;
         var hidden = (await service.CreateAsync(Product("C", "Inactive"), Manager, null)).Data!;
 
         var store = await service.GetStoreProductsAsync(new SupplementProductListRequest());
@@ -340,6 +340,276 @@ public sealed class SupplementTests
 
         Assert.Equal("SUPPLEMENT_ORDER_CANCELLED", (await service.ProcessAsync(order.Id, Staff, null)).ErrorCode);
         Assert.Equal("SUPPLEMENT_ORDER_CANCELLED", (await service.CompleteAsync(order.Id, Staff, null)).ErrorCode);
+    }
+
+    // ── Staff / Manager cancel ───────────────────────────────────
+
+    [Fact]
+    public async Task StaffCancelsUncollectedOrderReturnsStockAndTellsCustomerWhy()
+    {
+        var repo = new Repo();
+        var a = repo.SeedProduct("A", 100m, stock: 3);
+        var service = OrderService(repo);
+        var order = (await service.PlaceOrderAsync(Pickup(L(a, 2)), Customer, null)).Data!;
+        await service.ProcessAsync(order.Id, Staff, null);
+        await service.ReadyForPickupAsync(order.Id, Staff, null);
+        Assert.Equal(1, repo.Products.Single().StockQuantity);
+
+        var cancelled = await service.StaffCancelAsync(order.Id, "  Khách không đến nhận hàng  ", Staff, null);
+
+        Assert.Equal("Cancelled", cancelled.Data!.Status);
+        Assert.Equal("Khách không đến nhận hàng", cancelled.Data.CancellationReason);
+        Assert.NotNull(cancelled.Data.CancelledAt);
+        Assert.Equal(3, repo.Products.Single().StockQuantity);
+        Assert.Equal(Staff, repo.Orders.Single().CancelledByUserId);
+        Assert.Contains(repo.Notifications, n => n.RecipientUserId == Customer && n.Message.Contains("Khách không đến nhận hàng"));
+        Assert.Contains(repo.Audits, a => a.ActorUserId == Staff && a.NewValue!.Contains("Reason=Khách không đến nhận hàng"));
+    }
+
+    [Theory]
+    [InlineData("Pending")]
+    [InlineData("Processing")]
+    [InlineData("OutForDelivery")]
+    public async Task StaffCanCancelEveryUnfinishedStatus(string status)
+    {
+        var repo = new Repo();
+        var a = repo.SeedProduct("A", 100m, stock: 5);
+        var service = OrderService(repo);
+        var order = (await service.PlaceOrderAsync(Delivery(L(a, 1)), Customer, null)).Data!;
+        if (status != "Pending") await service.ProcessAsync(order.Id, Staff, null);
+        if (status == "OutForDelivery")
+            await service.OutForDeliveryAsync(order.Id, new SupplementOutForDeliveryRequest("GHN", "T1"), Staff, null);
+
+        var cancelled = await service.StaffCancelAsync(order.Id, "Giao không thành công", Manager, null);
+
+        Assert.Equal("Cancelled", cancelled.Data!.Status);
+        Assert.Equal(5, repo.Products.Single().StockQuantity);
+    }
+
+    [Fact]
+    public async Task StaffCancelNeedsReasonAndAnUnfinishedOrder()
+    {
+        var repo = new Repo();
+        var a = repo.SeedProduct("A", 100m, stock: 5);
+        var service = OrderService(repo);
+        var order = (await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null)).Data!;
+
+        Assert.Equal("SUPPLEMENT_ORDER_REASON_REQUIRED", (await service.StaffCancelAsync(order.Id, "  ", Staff, null)).ErrorCode);
+        Assert.Equal(404, (await service.StaffCancelAsync(999, "Reason", Staff, null)).StatusCode);
+
+        await service.ProcessAsync(order.Id, Staff, null);
+        await service.ReadyForPickupAsync(order.Id, Staff, null);
+        await service.CompleteAsync(order.Id, Staff, null);
+        var completed = await service.StaffCancelAsync(order.Id, "Too late", Staff, null);
+        Assert.Equal("SUPPLEMENT_ORDER_INVALID_STATE", completed.ErrorCode);
+        Assert.Equal(4, repo.Products.Single().StockQuantity); // a completed sale keeps its stock out
+    }
+
+    [Fact]
+    public async Task CustomerCancelStoresNoReasonAndSendsNoNotice()
+    {
+        var repo = new Repo();
+        var a = repo.SeedProduct("A", 100m);
+        var service = OrderService(repo);
+        var order = (await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null)).Data!;
+        var before = repo.Notifications.Count(n => n.RecipientUserId == Customer);
+
+        var cancelled = await service.CancelAsync(order.Id, Customer, null);
+
+        Assert.Null(cancelled.Data!.CancellationReason);
+        Assert.Equal(Customer, repo.Orders.Single().CancelledByUserId);
+        Assert.Equal(before, repo.Notifications.Count(n => n.RecipientUserId == Customer));
+    }
+
+    // ── Pickup hold (auto-cancel) ────────────────────────────────
+
+    [Fact]
+    public async Task ReadyOrderShowsWhenThePickupHoldEnds()
+    {
+        var repo = new Repo { PickupHoldHours = 24 };
+        var a = repo.SeedProduct("A", 100m, stock: 5);
+        var service = OrderService(repo);
+        var order = (await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null)).Data!;
+        await service.ProcessAsync(order.Id, Staff, null);
+
+        var ready = (await service.ReadyForPickupAsync(order.Id, Staff, null)).Data!;
+
+        Assert.NotNull(ready.ReadyForPickupAt);
+        Assert.Equal(ready.ReadyForPickupAt!.Value.AddHours(24), ready.PickupDeadline);
+        var completed = (await service.CompleteAsync(order.Id, Staff, null)).Data!;
+        Assert.Null(completed.PickupDeadline); // only an order waiting at the counter has a deadline
+    }
+
+    [Fact]
+    public async Task UncollectedOrderIsCancelledAfterTheHoldAndItsStockReturns()
+    {
+        var repo = new Repo { PickupHoldHours = 48 };
+        var a = repo.SeedProduct("A", 100m, stock: 5);
+        var service = OrderService(repo);
+        var late = (await service.PlaceOrderAsync(Pickup(L(a, 2)), Customer, null)).Data!;
+        var fresh = (await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null)).Data!;
+        foreach (var id in new[] { late.Id, fresh.Id })
+        {
+            await service.ProcessAsync(id, Staff, null);
+            await service.ReadyForPickupAsync(id, Staff, null);
+        }
+        var now = DateTime.UtcNow;
+        repo.Orders.Single(o => o.Id == late.Id).ReadyForPickupAt = now.AddHours(-49);
+        repo.Orders.Single(o => o.Id == fresh.Id).ReadyForPickupAt = now.AddHours(-47);
+
+        var cancelled = await service.ExpireUncollectedAsync(now);
+
+        Assert.Equal(1, cancelled);
+        var lateOrder = repo.Orders.Single(o => o.Id == late.Id);
+        Assert.Equal(SupplementOrderStatus.Cancelled, lateOrder.OrderStatus);
+        Assert.Contains("48", lateOrder.CancellationReason);
+        Assert.Null(lateOrder.CancelledByUserId); // cancelled by the system
+        Assert.Equal(SupplementOrderStatus.ReadyForPickup, repo.Orders.Single(o => o.Id == fresh.Id).OrderStatus);
+        Assert.Equal(4, repo.Products.Single().StockQuantity); // 5 - 2 - 1 + 2 returned
+        Assert.Contains(repo.Notifications, n => n.RecipientUserId == Customer && n.SenderUserId == null);
+        Assert.Contains(repo.Audits, a => a.ActorUserId == null && a.NewValue!.Contains("Status=Cancelled"));
+    }
+
+    [Fact]
+    public async Task OnlyOrdersWaitingAtTheCounterExpire()
+    {
+        var repo = new Repo { PickupHoldHours = 1 };
+        var a = repo.SeedProduct("A", 100m, stock: 5);
+        var service = OrderService(repo);
+        var pending = (await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null)).Data!;
+        var shipping = (await service.PlaceOrderAsync(Delivery(L(a, 1)), Customer, null)).Data!;
+        await service.ProcessAsync(shipping.Id, Staff, null);
+        await service.OutForDeliveryAsync(shipping.Id, new SupplementOutForDeliveryRequest("GHN", "T1"), Staff, null);
+
+        Assert.Equal(0, await service.ExpireUncollectedAsync(DateTime.UtcNow.AddDays(30)));
+        Assert.Equal(SupplementOrderStatus.Pending, repo.Orders.Single(o => o.Id == pending.Id).OrderStatus);
+        Assert.Equal(SupplementOrderStatus.OutForDelivery, repo.Orders.Single(o => o.Id == shipping.Id).OrderStatus);
+    }
+
+    // ── Open order limit and automatic OutOfStock ────────────────
+
+    [Fact]
+    public async Task FourthOpenOrderIsRefusedUntilOneIsFinished()
+    {
+        var repo = new Repo();
+        var a = repo.SeedProduct("A", 100m, stock: 10);
+        var service = OrderService(repo);
+        var first = (await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null)).Data!;
+        await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null);
+        await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null);
+
+        var fourth = await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null);
+        Assert.Equal("SUPPLEMENT_ORDER_LIMIT", fourth.ErrorCode);
+        Assert.Equal(409, fourth.StatusCode);
+        Assert.Equal(7, repo.Products.Single().StockQuantity); // the refused order took nothing
+        Assert.True((await service.PlaceOrderAsync(Pickup(L(a, 1)), OtherCustomer, null)).IsSuccess); // the limit is per customer
+
+        await service.CancelAsync(first.Id, Customer, null);
+        Assert.True((await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task OutOfStockIsAutomaticForTrackedStockOnly()
+    {
+        var repo = new Repo();
+        var products = new SupplementProductService(repo, Mapper());
+        var tracked = (await products.CreateAsync(Product("Tracked") with { StockQuantity = 5 }, Manager, null)).Data!;
+        var untracked = (await products.CreateAsync(Product("Untracked"), Manager, null)).Data!;
+
+        Assert.Equal("SUPPLEMENT_PRODUCT_OUT_OF_STOCK_AUTOMATIC",
+            (await products.ChangeStatusAsync(tracked.Id, "OutOfStock", Manager, null)).ErrorCode);
+        Assert.Equal("SUPPLEMENT_PRODUCT_OUT_OF_STOCK_AUTOMATIC",
+            (await products.CreateAsync(Product("New", "OutOfStock") with { StockQuantity = 3 }, Manager, null)).ErrorCode);
+        Assert.Equal("Inactive", (await products.ChangeStatusAsync(tracked.Id, "Inactive", Manager, null)).Data!.Status);
+
+        // An untracked product has no stock count to follow, so the Manager marks it sold out by hand.
+        Assert.Equal("OutOfStock", (await products.ChangeStatusAsync(untracked.Id, "OutOfStock", Manager, null)).Data!.Status);
+        Assert.Equal("Active", (await products.ChangeStatusAsync(untracked.Id, "Active", Manager, null)).Data!.Status);
+
+        // With the tracked stock at 0, OutOfStock is true and allowed.
+        await products.AdjustStockAsync(tracked.Id, new SupplementStockRequest("Set", 0), Manager, null);
+        Assert.Equal("OutOfStock", (await products.ChangeStatusAsync(tracked.Id, "OutOfStock", Manager, null)).Data!.Status);
+    }
+
+    // ── Price changed while the customer was shopping ────────────
+
+    [Fact]
+    public async Task OrderIsRefusedWhenThePriceChangedSinceTheCartWasFilled()
+    {
+        var repo = new Repo();
+        var a = repo.SeedProduct("A", 120m, stock: 5); // the cart showed 100, the Manager has since raised it to 120
+        var service = OrderService(repo);
+
+        var refused = await service.PlaceOrderAsync(Pickup(L(a, 2)) with { ExpectedTotal = 200m }, Customer, null);
+
+        Assert.Equal("SUPPLEMENT_ORDER_PRICE_CHANGED", refused.ErrorCode);
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Empty(repo.Orders);
+        Assert.Equal(5, repo.Products.Single().StockQuantity); // nothing was taken from stock
+
+        var placed = await service.PlaceOrderAsync(Pickup(L(a, 2)) with { ExpectedTotal = 240m }, Customer, null);
+        Assert.Equal(240m, placed.Data!.TotalAmount);
+    }
+
+    // ── Two people acting on one order at the same moment ────────
+
+    [Fact]
+    public async Task CancelLosesToAnOrderCompletedMeanwhileAndStockIsNotReturned()
+    {
+        var repo = new Repo();
+        var a = repo.SeedProduct("A", 100m, stock: 5);
+        var service = OrderService(repo);
+        var order = (await service.PlaceOrderAsync(Pickup(L(a, 2)), Customer, null)).Data!;
+        await service.ProcessAsync(order.Id, Staff, null);
+        await service.ReadyForPickupAsync(order.Id, Staff, null);
+        // Another Staff completes the order at the counter between loading and saving.
+        repo.BeforeLock = o => o.OrderStatus = SupplementOrderStatus.Completed;
+
+        var cancelled = await service.StaffCancelAsync(order.Id, "Khách không đến", Staff, null);
+
+        Assert.Equal("SUPPLEMENT_ORDER_CONFLICT", cancelled.ErrorCode);
+        Assert.Equal(409, cancelled.StatusCode);
+        Assert.Equal(3, repo.Products.Single().StockQuantity); // the 2 units stay sold
+        Assert.Equal(SupplementOrderStatus.Completed, repo.Orders.Single().OrderStatus);
+    }
+
+    [Fact]
+    public async Task ProcessingLosesToTheCustomerCancellingMeanwhile()
+    {
+        var repo = new Repo();
+        var a = repo.SeedProduct("A", 100m, stock: 5);
+        var service = OrderService(repo);
+        var order = (await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null)).Data!;
+        repo.BeforeLock = o => o.OrderStatus = SupplementOrderStatus.Cancelled;
+
+        var processed = await service.ProcessAsync(order.Id, Staff, null);
+
+        Assert.Equal("SUPPLEMENT_ORDER_CONFLICT", processed.ErrorCode);
+        Assert.Equal(SupplementOrderStatus.Cancelled, repo.Orders.Single().OrderStatus);
+    }
+
+    [Fact]
+    public async Task PickupWorkerSkipsAnOrderCompletedMeanwhile()
+    {
+        var repo = new Repo();
+        var a = repo.SeedProduct("A", 100m, stock: 5);
+        var service = OrderService(repo);
+        var order = (await service.PlaceOrderAsync(Pickup(L(a, 1)), Customer, null)).Data!;
+        await service.ProcessAsync(order.Id, Staff, null);
+        await service.ReadyForPickupAsync(order.Id, Staff, null);
+        repo.BeforeLock = o => o.OrderStatus = SupplementOrderStatus.Completed;
+
+        Assert.Equal(0, await service.ExpireUncollectedAsync(DateTime.UtcNow.AddDays(30)));
+        Assert.Equal(4, repo.Products.Single().StockQuantity);
+    }
+
+    [Fact]
+    public void CancelValidatorRequiresShortReason()
+    {
+        var v = new SupplementOrderCancelRequestValidator();
+        Assert.True(v.Validate(new SupplementOrderCancelRequest("Khách không đến")).IsValid);
+        Assert.False(v.Validate(new SupplementOrderCancelRequest(" ")).IsValid);
+        Assert.False(v.Validate(new SupplementOrderCancelRequest(new string('x', 501))).IsValid);
     }
 
     // ── Helpers ──────────────────────────────────────────────────
@@ -725,5 +995,28 @@ public sealed class SupplementTests
 
         public Task<bool> OrderNumberExistsAsync(string orderNumber, CancellationToken cancellationToken = default) =>
             Task.FromResult(Orders.Any(o => o.OrderNumber == orderNumber));
+
+        public Task<int> CountOpenOrdersAsync(string customerUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Orders.Count(o => o.CustomerUserId == customerUserId
+                && o.OrderStatus is not (SupplementOrderStatus.Completed or SupplementOrderStatus.Cancelled)));
+
+        public int PickupHoldHours { get; set; } = Gym.DefaultPickupHoldHours;
+
+        public Task<int> GetPickupHoldHoursAsync(CancellationToken cancellationToken = default) => Task.FromResult(PickupHoldHours);
+
+        /// <summary>Runs just before the lock, to act as another person changing the order first.</summary>
+        public Action<SupplementOrder>? BeforeLock { get; set; }
+
+        public Task<bool> LockOrderAsync(int orderId, SupplementOrderStatus expected, CancellationToken cancellationToken = default)
+        {
+            var order = Orders.First(o => o.Id == orderId);
+            BeforeLock?.Invoke(order);
+            return Task.FromResult(order.OrderStatus == expected);
+        }
+
+        public Task<IReadOnlyList<SupplementOrder>> GetUncollectedOrdersAsync(DateTime readyBeforeUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<SupplementOrder>>(Orders
+                .Where(o => o.OrderStatus == SupplementOrderStatus.ReadyForPickup && o.ReadyForPickupAt < readyBeforeUtc)
+                .ToList());
     }
 }

@@ -96,6 +96,10 @@ public sealed class YogaBookingService : IYogaBookingService
                     $"Lớp vẫn đang đủ chỗ. Bạn đang ở vị trí số {myWaitlistEntry.Position} trong danh sách chờ.", "ALREADY_WAITLISTED", 409)
                 : await JoinWaitlistAsync(memberUserId, yogaClass, waitlist, now, cancellationToken);
 
+        if (await HasPtConflictAsync(memberUserId, yogaClass, now, cancellationToken))
+            return Result<YogaBookingResponse>.Failure(
+                "Lịch lớp Yoga trùng lịch PT của bạn.", "YOGA_MEMBER_SCHEDULE_CONFLICT", 409);
+
         var taken = confirmed.Where(b => b.MatNumber is not null).Select(b => b.MatNumber!.Value).ToHashSet();
         var mat = request.MatNumber ?? Enumerable.Range(1, yogaClass.MaxParticipants).FirstOrDefault(n => !taken.Contains(n));
         if (mat > yogaClass.MaxParticipants)
@@ -129,6 +133,20 @@ public sealed class YogaBookingService : IYogaBookingService
             booking.Id, yogaClass.Id, yogaClass.ClassName, "Confirmed", mat, null, "Đặt lớp yoga thành công."), 201);   // MSG-04
     }
 
+    private async Task<bool> HasPtConflictAsync(string memberUserId, YogaClass yogaClass, DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var sessions = yogaClass.Schedules.Where(s =>
+            s.ScheduleStatus is YogaScheduleStatus.Scheduled or YogaScheduleStatus.Ongoing &&
+            YogaTime.ToUtc(s.ScheduledDate, s.EndTime) > now).ToList();
+        if (sessions.Count == 0)
+            return false;
+        var pt = await _repository.GetMemberPtSessionsAsync(memberUserId,
+            sessions.Min(s => s.ScheduledDate), sessions.Max(s => s.ScheduledDate), now, cancellationToken);
+        return sessions.Any(yoga => pt.Any(s => s.SessionDate == yoga.ScheduledDate &&
+            PersonalTrainingRules.Overlaps(yoga.StartTime, yoga.EndTime, s.StartTime, s.EndTime)));
+    }
+
     public async Task<Result<YogaMyPlanResponse>> GetMyPlanAsync(string userId, CancellationToken cancellationToken = default)
     {
         var today = YogaTime.Today(_clock);
@@ -136,9 +154,24 @@ public sealed class YogaBookingService : IYogaBookingService
             .Where(m => MembershipRules.Usable([m], today, ComponentType.YOGA) is not null)
             .Select(m => m.PackageComponent.YogaDifficultyLevel)
             .ToList();
-        return Result<YogaMyPlanResponse>.Success(plans.Count == 0 ? new(false, null)
-            : plans.Any(l => l is null) ? new(true, null)   // an old plan without a level books every class
-            : new(true, plans.MaxBy(YogaRules.LevelRank)));
+        var busy = await BusyClassesAsync(userId, today, cancellationToken);
+        return Result<YogaMyPlanResponse>.Success(plans.Count == 0 ? new(false, null, busy)
+            : plans.Any(l => l is null) ? new(true, null, busy)   // an old plan without a level books every class
+            : new(true, plans.MaxBy(YogaRules.LevelRank), busy));
+    }
+
+    /// <summary>Classes with a session that overlaps one of the user's PT sessions (learn or teach), with the first such date.</summary>
+    private async Task<Dictionary<int, DateOnly>?> BusyClassesAsync(string userId, DateOnly today, CancellationToken cancellationToken)
+    {
+        var sessions = await _repository.GetUpcomingSessionsAsync(today, cancellationToken);
+        if (sessions.Count == 0)
+            return null;
+        var pt = await _repository.GetMemberPtSessionsAsync(userId, today, sessions.Max(s => s.ScheduledDate),
+            _clock.GetUtcNow().UtcDateTime, cancellationToken);
+        var busy = sessions.Where(yoga => pt.Any(s => s.SessionDate == yoga.ScheduledDate &&
+            PersonalTrainingRules.Overlaps(yoga.StartTime, yoga.EndTime, s.StartTime, s.EndTime)))
+            .GroupBy(s => s.YogaClassId).ToDictionary(g => g.Key, g => g.Min(s => s.ScheduledDate));
+        return busy.Count == 0 ? null : busy;
     }
 
     public async Task<Result<MyYogaBookingsResponse>> GetMyBookingsAsync(string memberUserId, CancellationToken cancellationToken = default)
@@ -283,6 +316,8 @@ public sealed class YogaBookingService : IYogaBookingService
         foreach (var waiting in await _repository.GetWaitlistAsync(yogaClass.Id, cancellationToken))
         {
             if (confirmed.Any(b => b.MemberUserId == waiting.MemberUserId))
+                continue;
+            if (await HasPtConflictAsync(waiting.MemberUserId, yogaClass, now, cancellationToken))
                 continue;
             var memberships = await _repository.GetMembershipsAsync(waiting.MemberUserId, cancellationToken);
             var plan = MembershipRules.Usable(

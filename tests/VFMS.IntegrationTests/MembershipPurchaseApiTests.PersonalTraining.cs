@@ -47,6 +47,49 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Contains("Đã thanh toán gói PT", notices);
     }
 
+    // A PT trainer can learn with another PT; each side of the same session is told apart by the contract, not the role.
+    [Fact]
+    public async Task APTTrainerCanBuyAndManageAPTContractWithAnotherPT()
+    {
+        var booking = await PreparePTCheckout();
+        using var learner = Client("pt-trainer", "PT");
+        using var hold = await learner.PostAsJsonAsync("/api/pt/purchases", booking);
+        Assert.Equal(HttpStatusCode.Created, hold.StatusCode);
+        var order = (await hold.Content.ReadFromJsonAsync<PTCheckoutResponse>())!;
+        var checkout = await IssueQr(learner, order);
+        var transferAt = new DateTimeOffset(checkout.ExpiresAt.ToUniversalTime()).AddMinutes(-14);
+        _clock.Now = transferAt.AddSeconds(1);
+        using var paid = await NotifyTransferAsync(checkout.VietQr!.TransferContent, checkout.AmountDue, 78, transferAt);
+        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+
+        var contract = Assert.Single((await learner.GetFromJsonAsync<PTContractResponse[]>($"/api/pt/contracts/{order.ContractId}"))!);
+        Assert.Equal("Active", contract.Status);
+        var sessionId = contract.Sessions[0].Id;
+        using var asLearner = await learner.GetAsync($"/api/pt/sessions/{sessionId}/reschedule-options");
+        using var trainer = Client("buyer", "PT");
+        using var asTrainer = await trainer.GetAsync($"/api/pt/sessions/{sessionId}/reschedule-options");
+        Assert.Equal(HttpStatusCode.OK, asLearner.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, asTrainer.StatusCode);
+
+        // Both people are busy in either role: the learner PT blocks time as a student, the trainer PT as a teacher.
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<VFMS.Application.Interfaces.IPersonalTrainingRepository>();
+            var from = contract.Sessions.Min(x => x.Date);
+            var through = contract.Sessions.Max(x => x.Date);
+            var learnerAsChosenTrainer = await repo.GetOccupyingSessionsAsync(_clock.Now.UtcDateTime, from, through, "pt-trainer", null);
+            var trainerAsBuyer = await repo.GetOccupyingSessionsAsync(_clock.Now.UtcDateTime, from, through, null, "buyer");
+            Assert.NotEmpty(learnerAsChosenTrainer);
+            Assert.NotEmpty(trainerAsBuyer);
+        }
+
+        // The learner is not the trainer of this contract, and a PT cannot buy their own package.
+        using var notTrainer = await learner.GetAsync($"/api/pt/contracts/{order.ContractId}/teaching-sessions/{sessionId}");
+        Assert.Equal(HttpStatusCode.NotFound, notTrainer.StatusCode);
+        using var self = await trainer.PostAsJsonAsync("/api/pt/purchases", booking with { TrainerId = "buyer" });
+        Assert.Equal(HttpStatusCode.NotFound, self.StatusCode);
+    }
+
     [Fact]
     public async Task PTBookingUsesPublishedWeeklyTemplateAndAnyFutureStartingDate()
     {
@@ -266,6 +309,24 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
+    public async Task PTTransferOlderThanTheOrderIsRecordedAsUnappliedAndTheMemberIsNotified()
+    {
+        var request = await PreparePTCheckout();
+        using var member = Client("member", "Member");
+        using var response = await member.PostAsJsonAsync("/api/pt/purchases", request);
+        var checkout = await IssueQr(member, (await response.Content.ReadFromJsonAsync<PTCheckoutResponse>())!);
+        using var payment = await NotifyTransferAsync(checkout.VietQr!.TransferContent, checkout.AmountDue, 92,
+            new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        Assert.Equal(HttpStatusCode.OK, payment.StatusCode);
+
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+        Assert.Equal("Pending", Assert.Single(await db.PaymentTransactions.Where(p => p.RefundStatus != null).ToListAsync()).RefundStatus);
+        Assert.Contains(await db.Notifications.ToListAsync(), n => n.Title == "Thanh toán PT chưa được áp dụng");
+        Assert.Single((await member.GetFromJsonAsync<VFMS.Contracts.Common.CheckoutRefundView[]>("/api/checkout-refunds/mine"))!);
+    }
+
+    [Fact]
     public async Task PTBookingSlotsShowHeldSlotsWithoutGivingSuggestionsOrMemberDetails()
     {
         var request = await PreparePTCheckout();
@@ -279,10 +340,13 @@ public sealed partial class MembershipPurchaseApiTests
         using var member = Client("member", "Member");
         using var hold = await member.PostAsJsonAsync("/api/pt/purchases", request);
         Assert.Equal(HttpStatusCode.Created, hold.StatusCode);
-        using var response = await member.PostAsJsonAsync("/api/pt/schedule/preview", request);
+        // The buyer already holds an open PT contract; inspect the trainer's held slots as a different learner.
+        using var otherMember = Client("gift", "Customer");
+        using var response = await otherMember.PostAsJsonAsync("/api/pt/schedule/preview", request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var preview = (await response.Content.ReadFromJsonAsync<PTBookingPreview>())!;
         Assert.Equal(12, preview.Sessions.Count);
-        using var bookingSlots = await member.PostAsJsonAsync("/api/pt/schedule/booking-slots",
+        using var bookingSlots = await otherMember.PostAsJsonAsync("/api/pt/schedule/booking-slots",
             new PTBookingSlotsRequest(request.TrainerId, request.PackageId, request.StartDate, request.TemplateIds));
         Assert.Equal(HttpStatusCode.OK, bookingSlots.StatusCode);
         var options = (await bookingSlots.Content.ReadFromJsonAsync<PTWeeklySlot[]>())!;
@@ -410,7 +474,11 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.True(accepted.StatusCode == HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
         var after = (await member.GetFromJsonAsync<PTContractResponse[]>(path))!.Single();
         Assert.Equal(0, after.AvailableCredits);
-        Assert.Contains(after.Sessions, s => s.Id == old.Id && s.Status == "Cancelled");
+        // The calendar hides a cancelled original once its replacement is confirmed; history stays persisted.
+        Assert.DoesNotContain(after.Sessions, s => s.Id == old.Id);
+        await using (var scope = _app.Services.CreateAsyncScope())
+            Assert.Equal(PTSessionStatus.Cancelled, (await scope.ServiceProvider.GetRequiredService<VfmsDbContext>()
+                .PTSessions.SingleAsync(s => s.Id == old.Id)).SessionStatus);
         Assert.Contains(after.Sessions, s => s.Id == pending.Id && s.Status == "Scheduled");
     }
 
@@ -569,20 +637,20 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal("PT 13", afterEdit.PackageName);
         Assert.Equal(13, afterEdit.TotalCredits);
         var start = before.Sessions[0].Date;
-        using var missingReason = await member.PostAsJsonAsync($"{contractPath}/freezes",
+        using var missingReason = await member.SubmitFreezeAsync($"{contractPath}/freezes",
             PTFreezeTestDocument.Request(start, start.AddDays(7), " "));
         Assert.Equal(HttpStatusCode.BadRequest, missingReason.StatusCode);
-        using var first = await member.PostAsJsonAsync($"{contractPath}/freezes",
+        using var first = await member.SubmitFreezeAsync($"{contractPath}/freezes",
             PTFreezeTestDocument.Request(start, start.AddDays(7), "Travel"));
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         var firstFreeze = (await first.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
-        using var duplicate = await member.PostAsJsonAsync($"{contractPath}/freezes",
+        using var duplicate = await member.SubmitFreezeAsync($"{contractPath}/freezes",
             PTFreezeTestDocument.Request(start.AddDays(8), start.AddDays(15), "Second"));
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         using var rejected = await manager.PostAsJsonAsync($"/api/pt/manager/freezes/{firstFreeze.Id}/decision",
             new PTFreezeDecision(false, "Try again"));
         Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
-        using var requested = await member.PostAsJsonAsync($"{contractPath}/freezes",
+        using var requested = await member.SubmitFreezeAsync($"{contractPath}/freezes",
             PTFreezeTestDocument.Request(start, start.AddDays(7), "Travel"));
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         var freeze = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
@@ -608,17 +676,28 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(13, after.ReservedCredits);
         Assert.Equal(0, after.RemainingFreezeDays); // GBR-15: the single freeze is used
         Assert.Equal(0, after.UsedCredits);
-        Assert.Equal(3, after.Sessions.Count(s => s.Status == "Cancelled"));
+        Assert.DoesNotContain(after.Sessions, s => s.Status == "Cancelled");
+        await using (var scope = _app.Services.CreateAsyncScope())
+            Assert.Equal(3, await scope.ServiceProvider.GetRequiredService<VfmsDbContext>().PTSessions
+                .CountAsync(s => s.PTPurchaseId == checkout.ContractId && s.SessionStatus == PTSessionStatus.Cancelled));
         Assert.Equal(13, after.Sessions.Count(s => s.Status == "Scheduled"));
-        using var afterApproval = await member.PostAsJsonAsync($"{contractPath}/freezes",
+        using var afterApproval = await member.SubmitFreezeAsync($"{contractPath}/freezes",
             PTFreezeTestDocument.Request(start.AddDays(8), start.AddDays(15), "Second"));
         Assert.Equal(HttpStatusCode.Conflict, afterApproval.StatusCode);
 
-        using var nextCheckout = await member.PostAsJsonAsync("/api/pt/purchases",
+        // A new customer gets the edited policy; the first customer keeps the original terms.
+        // Do not create a second running contract for the first customer.
+        using var nextBuyer = Client("gift", "Customer");
+        using var nextCheckout = await nextBuyer.PostAsJsonAsync("/api/pt/purchases",
             request with { StartDate = NextMonday(after.EndDate.AddDays(1)) });
         Assert.True(nextCheckout.StatusCode == HttpStatusCode.Created, await nextCheckout.Content.ReadAsStringAsync());
         var next = (await nextCheckout.Content.ReadFromJsonAsync<PTCheckoutResponse>())!;
-        var newContract = (await member.GetFromJsonAsync<PTContractResponse[]>($"/api/pt/contracts/{next.ContractId}"))!.Single();
+        next = await IssueQr(nextBuyer, next);
+        var nextTransfer = new DateTimeOffset(next.ExpiresAt).AddMinutes(-14);
+        _clock.Now = nextTransfer.AddSeconds(1);
+        using var nextPaid = await NotifyTransferAsync(next.VietQr!.TransferContent, next.AmountDue, 94, nextTransfer);
+        Assert.Equal(HttpStatusCode.OK, nextPaid.StatusCode);
+        var newContract = (await nextBuyer.GetFromJsonAsync<PTContractResponse[]>($"/api/pt/contracts/{next.ContractId}"))!.Single();
         Assert.Equal(5, newContract.RemainingFreezeDays);
     }
 
@@ -642,7 +721,7 @@ public sealed partial class MembershipPurchaseApiTests
         var start = original.Sessions[0].Date;
         var newResumeDate = original.Sessions[1].Date;
         var previousResumeDate = start.AddDays(7);
-        using var requested = await member.PostAsJsonAsync($"{contractPath}/freezes",
+        using var requested = await member.SubmitFreezeAsync($"{contractPath}/freezes",
             PTFreezeTestDocument.Request(start, previousResumeDate, "Travel"));
         Assert.Equal(HttpStatusCode.Created, requested.StatusCode);
         var freeze = (await requested.Content.ReadFromJsonAsync<PTFreezeResponse>())!;
@@ -857,21 +936,27 @@ public sealed partial class MembershipPurchaseApiTests
     {
         var evening = await PreparePTCheckout();
         using var member = Client("member", "Member");
-        using var first = await member.PostAsJsonAsync("/api/pt/purchases", evening);
-        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
-
         var template = (await member.GetFromJsonAsync<PTWeeklySlot[]>("/api/pt/trainers/buyer/weekly-template"))!;
-        var morning = evening with
+        var combined = evening with
         {
-            TemplateIds = template.Where(s => s.StartTime.Hour == 9 &&
+            TemplateIds = template.Where(s => s.StartTime.Hour is 9 or 18 &&
                 s.DayOfWeek is DayOfWeek.Monday or DayOfWeek.Wednesday or DayOfWeek.Friday).Select(s => s.TemplateId).ToArray()
         };
-        using var sameDays = await member.PostAsJsonAsync("/api/pt/purchases", morning);
+        using var duplicateSlot = await member.PostAsJsonAsync("/api/pt/purchases", combined with { TemplateIds = [combined.TemplateIds[0], combined.TemplateIds[0]] });
+        Assert.Equal(HttpStatusCode.BadRequest, duplicateSlot.StatusCode);
+        using var sameDays = await member.PostAsJsonAsync("/api/pt/purchases", combined);
         Assert.True(sameDays.StatusCode == HttpStatusCode.Created, await sameDays.Content.ReadAsStringAsync());
-
+        var checkout = (await sameDays.Content.ReadFromJsonAsync<PTCheckoutResponse>())!;
+        var sessions = (await ContractOf(member, checkout.ContractId)).Sessions;
+        Assert.Contains(sessions.GroupBy(s => s.Date), day => day.Count() == 2);
+        foreach (var day in sessions.GroupBy(s => s.Date))
+        {
+            var ordered = day.OrderBy(s => s.StartTime).ToArray();
+            for (var i = 1; i < ordered.Length; i++) Assert.True(ordered[i - 1].EndTime <= ordered[i].StartTime);
+        }
         using var sameTime = await member.PostAsJsonAsync("/api/pt/purchases", evening);
         Assert.Equal(HttpStatusCode.Conflict, sameTime.StatusCode);
-        Assert.Contains("PT_MEMBER_SCHEDULE_CONFLICT", await sameTime.Content.ReadAsStringAsync());
+        Assert.Contains("PT_CONFLICT", await sameTime.Content.ReadAsStringAsync());
     }
 
     private async Task<PTBookingRequest> PreparePTCheckout(int credits = 12, int minimum = 7, int maximum = 15)

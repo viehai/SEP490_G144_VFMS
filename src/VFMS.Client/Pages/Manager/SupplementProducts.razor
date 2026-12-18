@@ -17,7 +17,7 @@
         <button type="button" class="@Ui.PrimaryButton" @onclick="StartCreate">+ Thêm sản phẩm</button>
     </PageHeader>
 
-    <Alerts Notice="@_notice" Error="@_error" />
+    <PopupAlerts Notice="@_notice" Error="@_error" />
 
     @if (_formOpen)
     {
@@ -67,7 +67,7 @@
                     }
                     <label class="@Ui.Label" for="product-status">Trạng thái <span class="text-vfms-primary" aria-hidden="true">*</span>
                         <InputSelect aria-required="true" id="product-status" class="@Ui.Field" @bind-Value="_form.Status">
-                            @foreach (var status in OperationsText.ProductStatuses) { <option value="@status">@OperationsText.Label(status)</option> }
+                            @foreach (var status in StatusChoices(_form.StockQuantity, _form.Status)) { <option value="@status">@OperationsText.Label(status)</option> }
                         </InputSelect>
                     </label>
                     <label class="@Ui.Label sm:col-span-2" for="product-image">Hoặc dán link ảnh (png, jpg, jpeg, webp)
@@ -241,7 +241,7 @@
                                         <button type="button" class="@Ui.Button" disabled="@Busy" aria-label="Kho @row.Name" @onclick="() => StartStock(row)">Kho</button>
                                         <select class="rounded-lg border border-vfms-border bg-vfms-surface px-2 py-1.5 text-xs font-semibold text-vfms-text" disabled="@Busy"
                                                 aria-label="Đổi trạng thái @row.Name" value="@row.Status" @onchange="args => ChangeStatusAsync(row, args.Value?.ToString())">
-                                            @foreach (var status in OperationsText.ProductStatuses) { <option value="@status">@OperationsText.Label(status)</option> }
+                                            @foreach (var status in StatusChoices(row.StockQuantity, row.Status)) { <option value="@status">@OperationsText.Label(status)</option> }
                                         </select>
                                     </div>
                                 </td>
@@ -260,6 +260,10 @@
 </div>
 
 @code {
+    /// <summary>"Hết hàng" follows the stock, so it is only offered while the tracked stock is 0 (otherwise use "Ngừng bán").</summary>
+    private static IEnumerable<string> StatusChoices(int? stock, string? current) =>
+        OperationsText.ProductStatuses.Where(s => s != "OutOfStock" || stock is null or 0 || current == "OutOfStock");
+
     private const int PageSize = 10;
     private readonly CancellationTokenSource _lifetime = new();
     private ProductModel _form = new();

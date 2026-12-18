@@ -60,7 +60,7 @@ public sealed partial class MembershipPurchaseApiTests
             await db.SaveChangesAsync();
         }
         var system = await Overview<AdminOverview>(admin, "admin?days=30");
-        Assert.Equal(7, system.Accounts);
+        Assert.Equal(9, system.Accounts);
         Assert.Equal(system.Accounts, system.Roles.Sum(r => r.Count));
         Assert.Equal(30, system.Activity.Count);
         Assert.Equal(1m, system.Activity[^1].Value);
@@ -118,12 +118,9 @@ public sealed partial class MembershipPurchaseApiTests
         return (await response.Content.ReadFromJsonAsync<T>())!;
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task DashboardsTranslateDailyRevenueAndRoleGroupsOnSqlServer()
     {
-        await using var database = await LegacySchemaMigrationTests.DisposableMigrationDatabase.CreateAsync();
-        await _app.DisposeAsync();
-        await StartApplicationAsync(database.ConnectionString);
         await DashboardsReflectConfirmedPaymentWithoutCountingUnpaidOrdersOrAnotherGym();
         using var admin = Client("manager", "Admin");
         var overview = await Overview<AdminOverview>(admin, "admin");

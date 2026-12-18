@@ -72,6 +72,17 @@ public interface ISupplementRepository : IAuditedRepository
     Task<SupplementOrder?> GetOrderAsync(int id, CancellationToken cancellationToken = default);
     Task<IReadOnlyDictionary<SupplementOrderStatus, int>> CountOrdersByStatusAsync(CancellationToken cancellationToken = default);
     Task<bool> OrderNumberExistsAsync(string orderNumber, CancellationToken cancellationToken = default);
+    /// <summary>How many of the customer's orders are not completed or cancelled yet.</summary>
+    Task<int> CountOpenOrdersAsync(string customerUserId, CancellationToken cancellationToken = default);
+    /// <summary>The gym's pickup hold in hours (UC-84 general policies).</summary>
+    Task<int> GetPickupHoldHoursAsync(CancellationToken cancellationToken = default);
+    /// <summary>ReadyForPickup orders that became ready before <paramref name="readyBeforeUtc"/>, tracked for update.</summary>
+    Task<IReadOnlyList<SupplementOrder>> GetUncollectedOrdersAsync(DateTime readyBeforeUtc, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Inside a transaction: locks the order row while it is still in <paramref name="expected"/> status. False when
+    /// someone else changed the order first, so two people (or the worker) can never apply two changes to one order.
+    /// </summary>
+    Task<bool> LockOrderAsync(int orderId, SupplementOrderStatus expected, CancellationToken cancellationToken = default);
 }
 
 /// <summary>UC-77 View Supplement Products and UC-83 Manage Supplement Products. GBR-69, GBR-70.</summary>
@@ -132,4 +143,11 @@ public interface ISupplementOrderService
     /// <summary>Confirms the payment (counter or COD) and completes the order (GBR-59).</summary>
     Task<Result<SupplementOrderResponse>> CompleteAsync(
         int id, string handlerUserId, string? ipAddress, CancellationToken cancellationToken = default);
+    /// <summary>Cancels any unfinished order with a reason, returns its stock and tells the customer.</summary>
+    Task<Result<SupplementOrderResponse>> StaffCancelAsync(
+        int id, string reason, string handlerUserId, string? ipAddress, CancellationToken cancellationToken = default);
+
+    // System
+    /// <summary>Cancels Gym Pickup orders not collected within the gym's pickup hold. Returns how many were cancelled.</summary>
+    Task<int> ExpireUncollectedAsync(DateTime nowUtc, CancellationToken cancellationToken = default);
 }

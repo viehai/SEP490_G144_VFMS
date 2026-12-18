@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -74,34 +75,35 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Theory]
-    [InlineData(3, true)]
-    [InlineData(4, false)]
-    [InlineData(-7, true)]
-    [InlineData(-8, false)]
-    public async Task RenewalUsesInclusiveGymConfiguredAdvanceAndGraceWindows(int daysToExpiry, bool expected)
+    [InlineData("2026-12-31T16:59:59Z", MembershipStatus.Scheduled, false)]
+    [InlineData("2026-12-31T17:00:00Z", MembershipStatus.Scheduled, true)]
+    [InlineData("2026-12-31T17:00:00Z", MembershipStatus.Active, true)]
+    [InlineData("2027-02-01T16:59:59Z", MembershipStatus.Active, true)]
+    [InlineData("2027-02-02T16:59:59Z", MembershipStatus.Expired, true)]
+    [InlineData("2027-02-02T17:00:00Z", MembershipStatus.Expired, false)]
+    public async Task RenewalUsesInclusiveVietnamDatesFromStartThroughTheDayAfterExpiry(
+        string utcNow, MembershipStatus status, bool eligible)
     {
-        var expiry = Today.AddDays(daysToExpiry);
-        var original = await SeedMembershipAsync(expiry,
-            daysToExpiry < 0 ? MembershipStatus.Expired : MembershipStatus.Active);
-        await using (var scope = _app.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            var gym = await db.Gyms.SingleAsync(row => row.GymName == "VFMS");
-            gym.RenewalAdvanceDays = 3;
-            gym.RenewalGraceDays = 7;
-            await db.SaveChangesAsync();
-        }
+        var expiry = new DateOnly(2027, 2, 1);
+        var original = await SeedMembershipAsync(expiry, status, startDate: new DateOnly(2027, 1, 1));
+        _clock.Now = DateTimeOffset.Parse(utcNow, CultureInfo.InvariantCulture);
 
         using var client = Client("member", "Member");
         var option = Assert.Single(await ListRenewalsAsync(client));
         Assert.Equal(original.Id, option.MembershipId);
+        Assert.Equal(status.ToString(), option.Status);
         Assert.Equal(expiry, option.EndDate);
-        Assert.Equal(expected, option.Eligible);
+        Assert.Equal(eligible, option.Eligible);
         using var response = await client.PostAsJsonAsync(RenewalsRoute, new RenewMembershipRequest(original.Id));
-        if (!expected)
+        if (!eligible)
         {
-            Assert.False(response.IsSuccessStatusCode);
-            Assert.False(string.IsNullOrWhiteSpace(option.Message));
+            Assert.Null(option.RenewalStartDate);
+            Assert.Equal("RENEWAL_OUTSIDE_WINDOW", option.MessageCode);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(option.MessageCode, error.GetProperty("code").GetString());
+            await using var scope = _app.Services.CreateAsyncScope();
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<VfmsDbContext>().Orders.CountAsync());
             return;
         }
 
@@ -110,17 +112,6 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(500_000m, option.Price);
         var renewal = await ReadAsync(response, HttpStatusCode.Created);
         Assert.Equal(start, Assert.Single(renewal.Items).ActivationDate);
-
-        if (daysToExpiry < 0)
-        {
-            using var callback = await NotifyAsync(renewal, 102);
-            Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
-            await using var scope = _app.Services.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            var renewed = await db.MemberMemberships.SingleAsync(row => row.Id != original.Id);
-            Assert.Equal(start, renewed.StartDate);
-            Assert.Equal(MembershipStatus.Active, renewed.MembershipStatus);
-        }
     }
 
     [Fact]
@@ -193,7 +184,7 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.NotNull(paid.InvoiceNumber);
         Assert.Equal("Basic current", Assert.Single(paid.Items).PlanName);
         using var alreadyPaid = await client.PostAsJsonAsync(RenewalsRoute, new RenewMembershipRequest(original.Id));
-        Assert.NotEqual(HttpStatusCode.Created, alreadyPaid.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, alreadyPaid.StatusCode);
 
         await using (var scope = _app.Services.CreateAsyncScope())
         {
@@ -243,6 +234,26 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.False(response.IsSuccessStatusCode);
     }
 
+    [Fact]
+    public async Task RenewalRejectsAnOverlappingGymTerm()
+    {
+        var original = await SeedMembershipAsync(Today.AddDays(3), MembershipStatus.Active);
+        using var client = Client("member", "Member");
+        var purchase = await CreateAsync(client, Purchase([new(_basic)]));
+        using var callback = await NotifyAsync(purchase, 102);
+        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+        var overlapping = Assert.Single(await ListOwnedMembershipsAsync(client), row => row.MembershipId != original.Id);
+        await ActivateMembershipAsync(client, overlapping.MembershipId, original.EndDate.AddDays(1));
+
+        var option = Assert.Single(await ListRenewalsAsync(client), row => row.MembershipId == original.Id);
+        Assert.False(option.Eligible);
+        Assert.Equal("RENEWAL_SCHEDULE_CONFLICT", option.MessageCode);
+        using var response = await client.PostAsJsonAsync(RenewalsRoute, new RenewMembershipRequest(original.Id));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(option.MessageCode, error.GetProperty("code").GetString());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -253,13 +264,7 @@ public sealed partial class MembershipPurchaseApiTests
         var request = new RenewMembershipRequest(original.Id);
         var abandoned = await ReadAsync(await client.PostAsJsonAsync(RenewalsRoute, request), HttpStatusCode.Created);
         var abandonedCreatedAt = _clock.Now.AddMinutes(-16);
-        await using (var scope = _app.Services.CreateAsyncScope())
-        {
-            // Move the original order back, since the DbContext stamps creation time from the system clock.
-            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            await db.Orders.Where(row => row.OrderNumber == abandoned.OrderNumber)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.CreatedAt, abandonedCreatedAt.UtcDateTime));
-        }
+        await SetRenewalOrderCreatedAtAsync(abandoned.OrderNumber, abandonedCreatedAt);
         await RunJobAsync((service, ct) => service.ExpireOrdersAsync(ct));
         var expired = await ReadAsync(await client.GetAsync($"{Route}/{abandoned.OrderNumber}"), HttpStatusCode.OK);
         Assert.Equal("Expired", expired.OrderStatus);
@@ -294,24 +299,51 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task GracePeriodRenewalRejectsTermsThatWouldAlreadyHaveEnded()
+    public async Task PendingRenewalCanBePaidAfterTheRenewalWindowCloses()
     {
-        var original = await SeedMembershipAsync(Today.AddDays(-10), MembershipStatus.Expired);
-        await UpdateRenewalPlanAsync("Basic current", 500_000m, duration: 4);
+        var expiry = new DateOnly(2027, 2, 1);
+        var original = await SeedMembershipAsync(expiry, MembershipStatus.Active);
         using var client = Client("member", "Member");
+        var request = new RenewMembershipRequest(original.Id);
+        var createdAt = new DateTimeOffset(2027, 2, 2, 16, 59, 0, TimeSpan.Zero);
+        _clock.Now = createdAt;
+        var renewal = await ReadAsync(await client.PostAsJsonAsync(RenewalsRoute, request), HttpStatusCode.Created);
+        await SetRenewalOrderCreatedAtAsync(renewal.OrderNumber, createdAt);
+        _clock.Now = createdAt.AddMinutes(2);
 
         var option = Assert.Single(await ListRenewalsAsync(client));
         Assert.False(option.Eligible);
-        Assert.Equal("RENEWAL_TERM_ELAPSED", option.MessageCode);
-
-        using var response = await client.PostAsJsonAsync(RenewalsRoute, new RenewMembershipRequest(original.Id));
-        Assert.False(response.IsSuccessStatusCode);
+        Assert.Equal("RENEWAL_OUTSIDE_WINDOW", option.MessageCode);
+        using var response = await client.PostAsJsonAsync(RenewalsRoute, request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("RENEWAL_TERM_ELAPSED", error.GetProperty("code").GetString());
+        Assert.Equal(option.MessageCode, error.GetProperty("code").GetString());
+
+        var pending = await ReadAsync(await client.GetAsync($"{Route}/{renewal.OrderNumber}"), HttpStatusCode.OK);
+        Assert.Equal("Pending", pending.OrderStatus);
+        Assert.Equal(createdAt.AddMinutes(15), pending.ExpiresAt);
+        using var callback = await NotifyAsync(pending, 102, at: _clock.Now);
+        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+        var renewed = await db.MemberMemberships.SingleAsync(row => row.Id != original.Id);
+        Assert.Equal(expiry.AddDays(1), renewed.StartDate);
+        Assert.Equal(MembershipStatus.Active, renewed.MembershipStatus);
+        Assert.Equal(2, await db.Orders.CountAsync());
+    }
+
+    private async Task SetRenewalOrderCreatedAtAsync(string orderNumber, DateTimeOffset createdAt)
+    {
+        // The DbContext stamps creation time from the system clock.
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+        await db.Orders.Where(row => row.OrderNumber == orderNumber)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.CreatedAt, createdAt.UtcDateTime));
     }
 
     private async Task<MemberMembership> SeedMembershipAsync(
-        DateOnly expiry, MembershipStatus status, string user = "member", string role = "Member")
+        DateOnly expiry, MembershipStatus status, string user = "member", string role = "Member", DateOnly? startDate = null)
     {
         using var client = Client(user, role);
         var purchase = await CreateAsync(client, Purchase([new(_basic)]));
@@ -321,7 +353,7 @@ public sealed partial class MembershipPurchaseApiTests
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         var membership = await db.MemberMemberships.SingleAsync(row => row.MemberUserId == user);
-        membership.StartDate = expiry.AddDays(-29);
+        membership.StartDate = startDate ?? expiry.AddDays(-29);
         membership.EndDate = expiry;
         membership.MembershipStatus = status;
         await db.SaveChangesAsync();

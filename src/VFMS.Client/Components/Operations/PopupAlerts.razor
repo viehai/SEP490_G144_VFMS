@@ -1,0 +1,28 @@
+@inject ToastService Toasts
+
+@*
+    Shows a page's notice (green) and error (red) as pop-up toasts in the corner instead of a box in the page.
+    Each new message pops up once; the toast closes by itself after a few seconds or with its × button.
+    Field validation errors stay next to their fields.
+*@
+
+@code {
+    [Parameter] public string? Notice { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    private string? _shownNotice, _shownError;
+
+    protected override void OnParametersSet()
+    {
+        if (Notice != _shownNotice)
+        {
+            _shownNotice = Notice;
+            if (!string.IsNullOrWhiteSpace(Notice)) Toasts.Show(Notice);
+        }
+        if (Error != _shownError)
+        {
+            _shownError = Error;
+            if (!string.IsNullOrWhiteSpace(Error)) Toasts.ShowError(Error);
+        }
+    }
+}

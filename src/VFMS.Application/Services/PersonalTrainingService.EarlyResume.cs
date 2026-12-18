@@ -13,6 +13,7 @@ public sealed partial class PersonalTrainingService
     public async Task<Result<PTEarlyResumePreview>> PreviewEarlyResume(
         string actor, int id, PTEarlyResumeRequest request, CancellationToken ct)
     {
+        // UC 4.8: without a new pattern, restore the original slots where still free.
         var result = await PlanEarlyResume(actor, id, request.ResumeDate, request.Moves ?? [], null, ct, request.TemplateIds);
         return result.IsSuccess
             ? Result<PTEarlyResumePreview>.Success(result.Data!.Preview)
@@ -23,7 +24,8 @@ public sealed partial class PersonalTrainingService
     public Task<Result<PTContractResponse>> ConfirmEarlyResume(
         string actor, int id, PTEarlyResumeConfirmation request, CancellationToken ct) => Write(async () =>
     {
-        var result = await PlanEarlyResume(actor, id, request.ResumeDate, request.Moves, request.CurrentResumeDate, ct);
+        var result = await PlanEarlyResume(actor, id, request.ResumeDate, request.Moves, request.CurrentResumeDate, ct,
+            request.TemplateIds);
         if (!result.IsSuccess)
             return Result<PTContractResponse>.Failure(result.ErrorMessage!, result.ErrorCode!, result.StatusCode);
 

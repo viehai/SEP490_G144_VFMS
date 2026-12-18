@@ -3,7 +3,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using VFMS.Client.Components.Operations
 @using VFMS.Contracts.Lockers
-@attribute [Authorize(Roles = "Member")]
+@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 @inject LockerApiClient Api
 @inject ToastService Toasts
 @implements IDisposable

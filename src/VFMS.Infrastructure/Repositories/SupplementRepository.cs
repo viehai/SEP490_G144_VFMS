@@ -221,6 +221,32 @@ public sealed class SupplementRepository : AuditedRepositoryBase, ISupplementRep
     public Task<bool> OrderNumberExistsAsync(string orderNumber, CancellationToken cancellationToken = default) =>
         Context.SupplementOrders.IgnoreQueryFilters().AnyAsync(o => o.OrderNumber == orderNumber, cancellationToken);
 
+    public Task<int> CountOpenOrdersAsync(string customerUserId, CancellationToken cancellationToken = default) =>
+        Context.SupplementOrders.CountAsync(o => o.CustomerUserId == customerUserId
+            && o.OrderStatus != SupplementOrderStatus.Completed && o.OrderStatus != SupplementOrderStatus.Cancelled, cancellationToken);
+
+    public async Task<int> GetPickupHoldHoursAsync(CancellationToken cancellationToken = default) =>
+        await Context.Gyms.AsNoTracking().OrderBy(g => g.Id).Select(g => (int?)g.PickupHoldHours)
+            .FirstOrDefaultAsync(cancellationToken) ?? Gym.DefaultPickupHoldHours;
+
+    public async Task<IReadOnlyList<SupplementOrder>> GetUncollectedOrdersAsync(
+        DateTime readyBeforeUtc, CancellationToken cancellationToken = default) =>
+        await WithDetails(Context.SupplementOrders)
+            .Where(o => o.OrderStatus == SupplementOrderStatus.ReadyForPickup
+                        && o.ReadyForPickupAt != null && o.ReadyForPickupAt < readyBeforeUtc)
+            .OrderBy(o => o.ReadyForPickupAt)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+
+    // The UPDATE takes the row lock until the transaction ends; a second caller waits, then finds the new status.
+    public async Task<bool> LockOrderAsync(int orderId, SupplementOrderStatus expected, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return await Context.SupplementOrders
+            .Where(o => o.Id == orderId && o.OrderStatus == expected)
+            .ExecuteUpdateAsync(set => set.SetProperty(o => o.UpdatedAt, now), cancellationToken) > 0;
+    }
+
     // Products stay visible on old orders even after being hidden, so no status filter on the item's product.
     private static IQueryable<SupplementOrder> WithDetails(IQueryable<SupplementOrder> query) =>
         query

@@ -1,5 +1,4 @@
-﻿using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Services;
 using VFMS.Contracts.Yoga;
 using VFMS.Domain.Entities;
@@ -10,35 +9,41 @@ using VFMS.Infrastructure.Repositories;
 namespace VFMS.IntegrationTests;
 
 /// <summary>Runs the yoga flow against the real EF model, so mapping errors (wrong FKs, indexes) fail here, not in production.</summary>
-public sealed partial class YogaPersistenceTests : IAsyncLifetime
+public sealed partial class YogaPersistenceTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private DbContextOptions<VfmsDbContext> _options = null!;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
-        await using var db = new SqliteTestContext(_options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
         var gym = new Gym { GymName = "Yoga test gym" };
         var role = new ApplicationRole { RoleName = YogaClassService.InstructorRole };
         // A Yoga Instructor created by an Admin: no TrainerProfile row.
         var instructor = new ApplicationUser
         {
-            UserId = "yi-1", Gym = gym, Email = "yi@example.com", FullName = "Lan Yoga", PasswordHash = "x",
-            PhoneNumber = "0901000010", AccountStatus = AccountStatus.Active
+            UserId = "yi-1",
+            Gym = gym,
+            Email = "yi@example.com",
+            FullName = "Lan Yoga",
+            PasswordHash = "x",
+            PhoneNumber = "0901000010",
+            AccountStatus = AccountStatus.Active
         };
         db.AddRange(gym, role, instructor, new ApplicationUser
         {
-            UserId = "manager", Gym = gym, Email = "m@example.com", FullName = "Manager", PasswordHash = "x",
-            PhoneNumber = "0901000011", AccountStatus = AccountStatus.Active
+            UserId = "manager",
+            Gym = gym,
+            Email = "m@example.com",
+            FullName = "Manager",
+            PasswordHash = "x",
+            PhoneNumber = "0901000011",
+            AccountStatus = AccountStatus.Active
         });
         db.ApplicationUserRoles.Add(new ApplicationUserRole { User = instructor, Role = role });
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     /// <summary>Studio, type, class (instructor yi-1), one session in 10 days, published.</summary>
     private static async Task<int> CreatePublishedClassAsync(VfmsDbContext db, int max)
@@ -62,7 +67,7 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task MembersBookMatsUntilFullThenJoinTheWaitlist()   // SCRUM-106
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await db.Gyms.FirstAsync();
         foreach (var id in new[] { "b1", "b2", "b3" })
             db.AddRange(new ApplicationUser { UserId = id, Gym = gym, Email = id + "@example.com", FullName = id, PhoneNumber = "090100002" + id[1], PasswordHash = "x", AccountStatus = AccountStatus.Active },
@@ -100,7 +105,7 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task InstructorTakesAttendanceByQrAndRosterThenSessionCloses()   // SCRUM-110
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await db.Gyms.FirstAsync();
         foreach (var id in new[] { "a1", "a2" })
             db.AddRange(new ApplicationUser { UserId = id, Gym = gym, Email = id + "@example.com", FullName = id, PhoneNumber = "090100003" + id[1], PasswordHash = "x", AccountStatus = AccountStatus.Active },
@@ -142,7 +147,7 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task ExpiredYogaPlanHoldsTheBookingUntilANewPlanIsBought()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await db.Gyms.FirstAsync();
         foreach (var id in new[] { "e1", "e2", "x1" })
             db.AddRange(new ApplicationUser { UserId = id, Gym = gym, Email = id + "@example.com", FullName = id, PhoneNumber = "090100004" + (id == "x1" ? '9' : id[1]), PasswordHash = "x", AccountStatus = AccountStatus.Active },
@@ -172,7 +177,7 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
         Assert.Equal("Beginner", upcoming.DifficultyLevel);
 
         // TC-YEXP-03: a new booking needs a usable plan.
-        await using (var other = new SqliteTestContext(_options))
+        await using (var other = testDb.Context())
             Assert.Equal("MEMBERSHIP_REQUIRED", (await new YogaBookingService(new YogaBookingRepository(other), TimeProvider.System)
                 .BookAsync("e1", new YogaBookingRequest(classId))).ErrorCode);
 
@@ -206,8 +211,12 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
         var late = new YogaBookingService(new YogaBookingRepository(db), new At(start.AddDays(7).AddHours(-1)));
         db.Add(new YogaClassSchedule
         {
-            YogaClassId = classId, YogaStudioId = session.YogaStudioId, InstructorUserId = session.InstructorUserId,
-            ScheduledDate = session.ScheduledDate.AddDays(7), StartTime = session.StartTime, EndTime = session.EndTime
+            YogaClassId = classId,
+            YogaStudioId = session.YogaStudioId,
+            InstructorUserId = session.InstructorUserId,
+            ScheduledDate = session.ScheduledDate.AddDays(7),
+            StartTime = session.StartTime,
+            EndTime = session.EndTime
         });
         (await db.YogaClasses.SingleAsync(c => c.Id == classId)).RegistrationDeadline = start.AddDays(8).UtcDateTime;   // still open (GBR-83)
         await db.SaveChangesAsync();
@@ -223,7 +232,7 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task WeeklySessionsFillChosenWeekdaysAndSaveNothingWhenOneDateClashes()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var repository = new YogaRepository(db);
         var studios = new YogaStudioService(repository, TimeProvider.System);
         var classes = new YogaClassService(repository, TimeProvider.System);
@@ -261,7 +270,7 @@ public sealed partial class YogaPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task ManagerCanCreateAndPublishClassForInstructorWithoutTrainerProfile()   // SCRUM-103/104
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var repository = new YogaRepository(db);
         var studios = new YogaStudioService(repository, TimeProvider.System);
         var classes = new YogaClassService(repository, TimeProvider.System);

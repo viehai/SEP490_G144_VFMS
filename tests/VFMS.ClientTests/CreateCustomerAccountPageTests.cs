@@ -471,6 +471,7 @@ public sealed class CreateCustomerAccountPageTests
             .AddSingleton<IJSRuntime>(storage)
             .AddSingleton(api)
             .AddSingleton(new ToastService())
+            .AddSingleton(new RealtimeUpdates(new Uri("https://api.example.test/"), session))
             .AddSingleton<NavigationManager>(navigation)
             .AddSingleton<INavigationInterception>(new NoNavigationInterception())
             .AddSingleton<IScrollToLocationHash>(new NoScrollToLocationHash())

@@ -28,8 +28,6 @@ public sealed partial class LockerService
         var now = Now.UtcDateTime;
         if (member is null || member.GymId != user.GymId)
             return Missing<LockerCheckout>();
-        if (!await Eligible(memberId, now, ct))
-            return MembershipRequired<LockerCheckout>();
         if (await repo.HasAllocationAsync(now, null, memberId, null, ct))
             return AlreadyHolding<LockerCheckout>();
         var unpaid = await repo.GetUnpaidAmountAsync(memberId, ct);
@@ -61,13 +59,8 @@ public sealed partial class LockerService
             ContractStatus = LockerContractStatus.PendingPayment
         };
         var charge = BuildCharge(rental, LockerPaymentPurpose.Rental, method, channel,
-            rental.RentalPrice + rental.DepositAmount, now);
+            rental.RentalPrice + rental.DepositAmount, now, chooseAtCheckout);
         charge.PaymentStartedAt = channel == OrderChannel.Counter && !chooseAtCheckout ? now : null;
-        if (chooseAtCheckout)
-        {
-            charge.HoldExpiresAt = now.Add(HoldWindow);
-            charge.GatewayName = PendingGateway;
-        }
         var qr = chooseAtCheckout ? null : Qr(charge);
         if (!chooseAtCheckout && method == PaymentMethod.VietQR && qr is null)
             return PaymentUnavailable();
@@ -169,7 +162,7 @@ public sealed partial class LockerService
             return Result<LockerCheckout>.Success(Checkout(charge, now.UtcDateTime));
         }, ct);
 
-    public async Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, CancellationToken ct)
+    public async Task<Result<SepayWebhookResponse>?> TryFulfillAsync(Order order, SepayTransfer transfer, Voucher? campaign, CancellationToken ct)
     {
         var charge = await LoadCharge(order.Id, ct);
         if (charge is null || charge.SourcePaymentTransactionId is not null)
@@ -190,7 +183,7 @@ public sealed partial class LockerService
         }
 
         if (charge.AmountDue != transfer.Amount || transfer.TransferredAt.UtcDateTime >= PaymentDeadline(charge) ||
-            !await CanFulfill(charge, transfer.TransferredAt.UtcDateTime, now.UtcDateTime, ct))
+            !await CanFulfill(charge, transfer.TransferredAt.UtcDateTime, now.UtcDateTime, ct, campaign: campaign))
         {
             repo.RecordUnappliedTransfer(charge, transfer, now.UtcDateTime);
             ReleaseVoucher(charge);
@@ -200,6 +193,8 @@ public sealed partial class LockerService
             return Result<SepayWebhookResponse>.Success(new(true));
         }
 
+        if (charge.Order.VoucherRedemption is { RedemptionStatus: VoucherRedemptionStatus.Released, DiscountAmount: > 0 } released)
+            released.RedemptionStatus = VoucherRedemptionStatus.Reserved;
         await ApplyPayment(charge, transfer.Amount, transfer.TransferredAt, transfer.TransactionId, now, null, ct);
         return Result<SepayWebhookResponse>.Success(new(true));
     }
@@ -209,17 +204,26 @@ public sealed partial class LockerService
     private static bool Pending(PaymentTransaction charge, DateTime now) =>
         charge.Order.OrderStatus == OrderStatus.Pending && charge.HoldExpiresAt > now;
 
-    private static DateTime PaymentDeadline(PaymentTransaction charge) => charge.PaymentExpiresAt ?? HoldDeadline(charge);
+    // Previously issued counter orders may still have the old 15-minute QR deadline alongside a 24-hour cash hold.
+    private static DateTime PaymentDeadline(PaymentTransaction charge) =>
+        charge.PaymentMethod == PaymentMethod.Cash && charge.LockerPurpose == LockerPaymentPurpose.Rental &&
+        !ChoosingPayment(charge) && charge.HoldExpiresAt is { } cashDeadline
+            ? cashDeadline : charge.PaymentExpiresAt ?? HoldDeadline(charge);
 
     private static DateTime HoldDeadline(PaymentTransaction charge) => charge.HoldExpiresAt ?? charge.Order.CreatedAt;
 
-    private async Task<bool> CanFulfill(PaymentTransaction charge, DateTime paidAt, DateTime now, CancellationToken ct, bool allowChoice = false)
+    private async Task<bool> CanFulfill(PaymentTransaction charge, DateTime paidAt, DateTime now, CancellationToken ct,
+        bool allowChoice = false, Voucher? campaign = null)
     {
         var rental = charge.LockerRentalContract!;
-        if (!allowChoice && ChoosingPayment(charge) || Discount(charge) > 0 && charge.Order.VoucherRedemption?.RedemptionStatus != VoucherRedemptionStatus.Reserved)
+        if (!allowChoice && ChoosingPayment(charge))
             return false;
         if ((charge.Order.OrderStatus, charge.PaymentStatus) is not
             ((OrderStatus.Pending, PaymentStatus.Pending) or (OrderStatus.Expired, PaymentStatus.Cancelled)))
+            return false;
+        if (charge.Order.VoucherRedemption is { DiscountAmount: > 0, RedemptionStatus: not VoucherRedemptionStatus.Reserved } redemption &&
+            (charge.Order.OrderStatus != OrderStatus.Expired ||
+             !await VoucherCheckoutRules.CanRestoreAsync(commerce, campaign, redemption, rental.Customer, DiscountableFee(charge), now, ct)))
             return false;
         if (charge.LockerPurpose == LockerPaymentPurpose.Settlement)
         {
@@ -228,8 +232,7 @@ public sealed partial class LockerService
                 (rental.ReturnedAt is null || quote.OverdueFees == charge.OverdueFees) &&
                 !rental.Payments.Any(p => p.Id != charge.Id && IsPaidSettlement(p));
         }
-        if (rental.Locker.LockerStatus is LockerStatus.Maintenance or LockerStatus.Damaged ||
-            !await Eligible(rental.CustomerUserId, now, ct))
+        if (rental.Locker.LockerStatus is LockerStatus.Maintenance or LockerStatus.Damaged)
             return false;
         if (charge.LockerPurpose == LockerPaymentPurpose.Renewal)
             return InUse(rental) && rental.ReturnedAt is null && paidAt < ClearanceAt(rental) &&
@@ -253,16 +256,21 @@ public sealed partial class LockerService
         {
             case LockerPaymentPurpose.Rental:
                 rental.CancelledAt = null;
-                // GBR-106: the key is collected by closing time on the second calendar day after payment.
+                // GBR-106: the key is collected within 48 hours of payment, during opening hours.
                 if (charge.Order.Channel == OrderChannel.Online)
-                    rental.CollectBy = AtClose(LocalDate(paidAt.UtcDateTime).AddDays(2), rental.Locker.LockerZone.Gym);
+                {
+                    var gym = rental.Locker.LockerZone.Gym;
+                    var deadline = KeyPickupDeadline(paidAt.UtcDateTime, gym);
+                    // A confirmation processed after that deadline would cancel and refund at once; count from the confirmation instead.
+                    rental.CollectBy = deadline > now.UtcDateTime ? deadline : KeyPickupDeadline(now.UtcDateTime, gym);
+                }
                 rental.ContractStatus = LockerContractStatus.PendingHandover;
                 rental.Locker.LockerStatus = LockerStatus.Reserved;
                 // Cash taken together with the key handover: the key is already in the Member's hand, so there is nothing to collect.
                 if (!keyHandedOver)
                     Notify(rental, "Đã thanh toán thuê tủ", rental.CollectBy is { } deadline
-                        ? FormattableString.Invariant($"Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
-                        : $"Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa.", now.UtcDateTime);
+                        ? FormattableString.Invariant($"Hóa đơn #{charge.Invoice?.InvoiceNumber}. Mang mã {rental.ContractNumber} đến lễ tân nhận chìa trước {Local(deadline):HH:mm dd/MM/yyyy}.")
+                        : FormattableString.Invariant($"Hóa đơn #{charge.Invoice?.InvoiceNumber}. Mang mã {rental.ContractNumber} đến lễ tân để nhận chìa."), now.UtcDateTime);
                 break;
             case LockerPaymentPurpose.Renewal:
                 var previousExpiry = RentalExpiry(rental);
@@ -296,15 +304,20 @@ public sealed partial class LockerService
         _ => null
     };
 
-    private static PaymentMethod? ParseRefund(string? method) => method?.Trim().ToUpperInvariant() switch
+    private static void SetCashDeadline(PaymentTransaction charge, DateTime createdAt)
     {
-        "CASH" => PaymentMethod.Cash,
-        "BANKTRANSFER" => PaymentMethod.BankTransfer,
-        _ => null
-    };
+        // Only a new monthly rental gets a full day to pay. A renewal uses the short quote window.
+        var monthly = Type(charge.LockerRentalContract!) == RentalType.Monthly;
+        var counterWindow = TimeSpan.FromHours(PackageOrderTiming.CounterPaymentHours);
+        var window = charge.LockerPurpose == LockerPaymentPurpose.Rental && monthly ? counterWindow : PaymentWindow;
+        charge.PaymentExpiresAt = charge.HoldExpiresAt = createdAt.Add(window);
+        // Preserve the existing counter hold for a separate monthly settlement.
+        if (charge.LockerPurpose == LockerPaymentPurpose.Settlement && monthly)
+            charge.HoldExpiresAt = createdAt.Add(counterWindow);
+    }
 
     private static PaymentTransaction BuildCharge(LockerRentalContract rental, LockerPaymentPurpose purpose,
-        PaymentMethod method, OrderChannel channel, decimal amount, DateTime now)
+        PaymentMethod method, OrderChannel channel, decimal amount, DateTime now, bool chooseAtCheckout = false)
     {
         var order = MembershipPurchaseService.NewOrder(rental.CustomerUserId, LocalDate(now), channel);
         var charge = new PaymentTransaction
@@ -312,12 +325,14 @@ public sealed partial class LockerService
             PaymentMethod = method,
             AmountDue = amount,
             Order = order,
-            GatewayName = method == PaymentMethod.VietQR ? "SePay" : "Cash",
+            GatewayName = chooseAtCheckout ? PendingGateway : method == PaymentMethod.VietQR ? "SePay" : "Cash",
             LockerRentalContract = rental,
             LockerPurpose = purpose,
             PaymentExpiresAt = now.Add(PaymentWindow),
-            HoldExpiresAt = now.Add(method == PaymentMethod.VietQR ? HoldWindow : PaymentWindow)
+            HoldExpiresAt = now.Add(HoldWindow)
         };
+        if (!chooseAtCheckout && method == PaymentMethod.Cash)
+            SetCashDeadline(charge, now);
         order.PaymentTransaction = charge;
         return charge;
     }
@@ -329,7 +344,8 @@ public sealed partial class LockerService
     private static LockerCheckout Checkout(PaymentTransaction charge, DateTime now, VietQrPaymentResponse? qr = null)
     {
         var order = charge.Order;
-        var status = charge.RefundStatus == "Refunded" && charge.RefundAmount == charge.AmountReceived ? "Refunded" :
+        var status = charge.RefundStatus == "Resolved" ? "TransferResolved" :
+            charge.RefundStatus == "Refunded" && charge.RefundAmount == charge.AmountReceived ? "Refunded" :
             charge.RefundStatus == "Failed" ? "RefundFailed" :
             charge.RefundStatus == "Pending" ? "RefundPending" :
             order.OrderStatus == OrderStatus.Pending && HoldDeadline(charge) <= now ? "Expired" :

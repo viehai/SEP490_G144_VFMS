@@ -15,10 +15,10 @@ public sealed class FeatureSchemaMigrationTests
     // The newest migration before Latest: a failed Latest leaves everything up to this one applied.
     private const string LastBeforeLatest = "20261126144257_AddYogaClassOpeningRequest";
     private const string Latest = "20261127112843_SimplifyFeature3456Schema";
-    private const string Newest = "20261129122159_RestorePTSessionCheckInCompletedAt";
+    private const string ColumnCountBaseline = "20261129122159_RestorePTSessionCheckInCompletedAt";
     private const string ConflictingAccountAvatar = "/uploads/avatars/account-avatar.png";
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task GenericPTFreezeLimitsCannotSilentlyReplacePreviouslyUnconfiguredPTLimits()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -39,7 +39,7 @@ public sealed class FeatureSchemaMigrationTests
             "SELECT MinFreezeDaysPerRequest AS [Value] FROM PackageComponents WHERE ComponentType=N'PT'").SingleAsync());
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task MalformedCapturedSessionCountIsRejectedWithoutOverwritingItsEvidence()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -60,7 +60,7 @@ public sealed class FeatureSchemaMigrationTests
         Assert.Equal(26, await ColumnCount(db, "PTPurchases"));
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task ExistingPTTermsWithMissingCountUseTheCapturedPurchaseCountAndKeepOtherTerms()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -81,7 +81,7 @@ public sealed class FeatureSchemaMigrationTests
     }
     private const string EarlyResumePayload = """{"ResumeDate":"2026-12-05","CurrentResumeDate":"2026-12-09","Moves":[]}""";
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task MigrationPreservesSharedIdentityAndPurchasedTermsBeforeDroppingDuplicates()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -92,8 +92,18 @@ public sealed class FeatureSchemaMigrationTests
         await SeedPurchasedTerms(db);
 
         await migrator.MigrateAsync(Latest);
-        // The queries below use the current model, so bring the schema fully up to date first.
-        await migrator.MigrateAsync(Newest);
+        // Check the exact shape at the historical milestone before any later features add columns.
+        await migrator.MigrateAsync(ColumnCountBaseline);
+        (string Table, int Count)[] expected =
+        [
+            ("ApplicationUsers", 21), ("PhysicalProfiles", 18), ("TrainerProfiles", 17), ("PTPurchases", 16),
+            ("PTSessions", 32), ("PTFreezes", 26), ("PTAvailabilities", 8), ("PackageComponents", 17)
+        ];
+        foreach (var (table, count) in expected)
+            Assert.Equal(count, await ColumnCount(db, table));
+
+        // Materializing a full entity (including trainer access) requires the current schema.
+        await migrator.MigrateAsync();
 
         var trainers = await db.TrainerProfiles.AsNoTracking()
             .Include(p => p.PTUser).ThenInclude(u => u.PhysicalProfile)
@@ -137,17 +147,9 @@ public sealed class FeatureSchemaMigrationTests
         Assert.Equal(24, component.SessionCount);
         Assert.Equal(7, component.MinFreezeDaysPerRequest);
         Assert.Equal(15, component.MaxFreezeDaysPerRequest);
-
-        (string Table, int Count)[] expected =
-        [
-            ("ApplicationUsers", 21), ("PhysicalProfiles", 18), ("TrainerProfiles", 17), ("PTPurchases", 16),
-            ("PTSessions", 32), ("PTFreezes", 26), ("PTAvailabilities", 8), ("PackageComponents", 17)
-        ];
-        foreach (var (table, count) in expected)
-            Assert.Equal(count, await ColumnCount(db, table));
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task ConflictingAvatarSourcesRejectTheMigrationAndKeepHistoricalColumnsAndValues()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -170,7 +172,7 @@ public sealed class FeatureSchemaMigrationTests
             """).SingleAsync());
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task ActiveTrainerUploadConflictsWithAccountAvatarEvenWhenLegacyProfileUrlIsNull()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -191,7 +193,7 @@ public sealed class FeatureSchemaMigrationTests
             """).SingleAsync());
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task OrphanPurchaseRejectsTheMigrationAndRollsBackCanonicalBackfills()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -223,7 +225,7 @@ public sealed class FeatureSchemaMigrationTests
             """).SingleAsync());
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task ApprovedPTFreezeWithoutARecordedActualStartRejectsTheMigration()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -244,7 +246,7 @@ public sealed class FeatureSchemaMigrationTests
             """).SingleAsync());
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task LockerTermsThatDifferFromTheLinkedPolicyRejectTheMigration()
     {
         await using var fixture = new TrainerTestDatabase();

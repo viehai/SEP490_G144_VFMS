@@ -18,7 +18,7 @@
 
     @if (_error is not null)
     {
-        <p role="alert" class="@Ui.Error mt-4">@_error</p>
+        <PopupAlerts Error="@_error" />
     }
 
     @if (_summary is { } s)

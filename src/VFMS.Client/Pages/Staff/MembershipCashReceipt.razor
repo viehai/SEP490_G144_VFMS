@@ -4,13 +4,13 @@
 @using VFMS.Client.Components.Memberships
 @using VFMS.Client.Components.Operations
 @using VFMS.Contracts.Memberships
-@attribute [Authorize(Roles = "Staff")]
+@attribute [Authorize(Roles = "Staff,Manager")]
 
 <PageTitle>Đơn gói tập | Victor Fitness</PageTitle>
 
 <div class="workspace-page space-y-5">
-    <PageHeader Overline="Lễ tân" Title="Đơn gói tập"
-                Description="Theo dõi đơn Gym, Yoga và PT của cơ sở. Chọn đơn chờ tiền mặt để xác nhận thu tiền.">
+    <PageHeader Overline="@(_managerOnly ? "Quản lý" : "Lễ tân")" Title="Đơn gói tập"
+                Description="@(_managerOnly ? "Tra cứu đơn Gym, Yoga, PT, thuê tủ và lịch sử xử lý giao dịch của cơ sở." : "Theo dõi đơn Gym, Yoga, PT và thuê tủ. Xác nhận thu tiền mặt hoặc xử lý khoản chuyển cần xác minh.")">
         <button type="button" class="@Ui.Button min-h-[44px]" disabled="@Busy" @onclick="RefreshAsync">Làm mới</button>
     </PageHeader>
 
@@ -25,7 +25,7 @@
 
     @if (_selected is { } order)
     {
-        <section class="@Ui.Card space-y-4" aria-labelledby="package-order-detail">
+        <section class="@Ui.Card order-detail space-y-4" aria-labelledby="package-order-detail">
             <div class="flex flex-wrap items-start justify-between gap-3 border-b border-vfms-border pb-4">
                 <div>
                     <h2 id="package-order-detail" class="break-words font-heading text-lg font-bold text-vfms-text"
@@ -42,6 +42,10 @@
                 <div>
                     <h3 class="text-sm font-bold text-vfms-text">Gói trong đơn</h3>
                     <ul class="mt-2 divide-y divide-vfms-border text-sm">
+                        @if (order.IsLocker)
+                        {
+                            <li class="py-2">Thuê tủ tại cơ sở</li>
+                        }
                         @foreach (var line in order.Items.GroupBy(item => (item.Name, item.Amount)))
                         {
                             <li class="flex flex-wrap justify-between gap-2 py-2">
@@ -76,29 +80,40 @@
                         {
                             <div><dt class="text-xs text-vfms-text-secondary">Hóa đơn</dt><dd class="mt-1 break-words font-semibold">@invoice</dd></div>
                         }
-                        @if (RefundLabel(order.RefundStatus) is { } refund)
+                        @if (order.Transfers.Count == 0 && ProcessingLabel(order.RefundStatus) is { } label)
                         {
-                            <div><dt class="text-xs text-vfms-text-secondary">Hoàn tiền</dt><dd class="mt-1">@refund</dd></div>
+                            <div><dt class="text-xs text-vfms-text-secondary">Xử lý giao dịch</dt><dd class="mt-1">@label</dd></div>
                         }
                     </dl>
 
-                    @if (order is { CanConfirmCash: true, AmountDue: { } due })
+                    @if (!_managerOnly && order is { CanConfirmCash: true, AmountDue: { } due })
                     {
                         <CashReceiptForm OrderNumber="@order.OrderNumber" AmountDue="due" Busy="Busy" OnConfirm="ConfirmCashAsync" />
                     }
-                    <div id="package-cash-error">
-                        @if (_actionError is not null)
-                        {
-                            <p role="alert" class="@Ui.Error">@_actionError</p>
-                        }
-                    </div>
                 </div>
+            </div>
+            @if (order.Transfers.Count > 0)
+            {
+                <section class="space-y-3 border-t border-vfms-border pt-4" aria-label="Xử lý giao dịch">
+                    <h3 class="text-sm font-bold text-vfms-text">Xác minh giao dịch (@order.Transfers.Count)</h3>
+                    @foreach (var transfer in order.Transfers)
+                    {
+                        <TransferReviewCard @key="transfer.Id" Transfer="transfer" IsPT="order.IsPersonalTraining"
+                                            CanResolve="@(!_managerOnly && order.CanResolveTransfers)" Busy="Busy" OnResolve="ResolveAsync" />
+                    }
+                </section>
+            }
+            <div id="package-cash-error">
+                @if (_actionError is not null)
+                {
+                    <p role="alert" class="@Ui.Error">@_actionError</p>
+                }
             </div>
         </section>
     }
 
     <section class="@Ui.ListCard" aria-labelledby="package-order-list" aria-busy="@_loading">
-        <div class="@Ui.ListHeader space-y-4">
+        <div class="@Ui.ListHeader order-filters space-y-4">
             <h2 id="package-order-list" class="text-base font-bold text-vfms-text" tabindex="-1" @ref="_listHeading">Danh sách đơn</h2>
             <div class="flex flex-wrap gap-2" role="group" aria-label="Lọc nhanh theo trạng thái đơn">
                 @foreach (var status in OrderStatuses)
@@ -107,6 +122,20 @@
                     <button type="button" aria-pressed="@(selected ? "true" : "false")" disabled="@Busy"
                             class="@Ui.Button min-h-[44px] @(selected ? "ring-2 ring-inset ring-vfms-primary text-vfms-primary" : "")"
                             @onclick="() => SelectStatusAsync(status)">@(status is null ? "Tất cả" : TransactionDisplay.Status(status))</button>
+                }
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Lọc theo xử lý giao dịch">
+                <span class="@Ui.Label">Xử lý giao dịch</span>
+                @foreach (var review in ReviewFilters)
+                {
+                    var selected = review.Status == _active.ReviewStatus;
+                    <button type="button" aria-pressed="@(selected ? "true" : "false")" disabled="@Busy"
+                            class="@Ui.Button min-h-[44px] @(selected ? "ring-2 ring-inset ring-vfms-primary text-vfms-primary" : "")"
+                            @onclick="() => SelectReviewAsync(review.Status)">
+                        @(review.Status == "Pending" && _orders is { } summary
+                            ? $"{review.Label} ({summary.PendingReviewCount})" : review.Label)
+                    </button>
                 }
             </div>
 
@@ -121,7 +150,7 @@
                         <label class="@Ui.Label" for="package-order-type">Loại gói
                             <select id="package-order-type" class="@Ui.Field min-h-[44px]" @bind="_draft.ServiceType">
                                 <option value="">Tất cả loại gói</option>
-                                <option value="GYM">Gym</option><option value="YOGA">Yoga</option><option value="PT">PT</option>
+                                <option value="GYM">Gym</option><option value="YOGA">Yoga</option><option value="PT">PT</option><option value="LOCKER">Tủ</option>
                             </select>
                         </label>
                         <label class="@Ui.Label" for="package-order-method">Phương thức thanh toán
@@ -185,7 +214,7 @@
         }
         else if (_orders is { Items.Count: > 0 } page)
         {
-            <div role="region" aria-label="Bảng đơn gói tập" tabindex="0" class="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-vfms-primary">
+            <div role="region" aria-label="Bảng đơn gói tập" tabindex="0" class="relative overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-vfms-primary">
                 <table class="workspace-table min-w-[780px]">
                     <thead>
                         <tr>
@@ -197,6 +226,10 @@
                     <tbody>
                         @foreach (var row in page.Items)
                         {
+                            var openCount = row.Transfers.Count(r => r.ResolvedAt is null);
+                            var canResolve = openCount > 0 && row.CanResolveTransfers && !_managerOnly;
+                            var canCollect = row.CanConfirmCash && !_managerOnly;
+                            var action = canResolve ? "Xử lý" : canCollect ? "Thu tiền" : "Chi tiết";
                             <tr @key="row.OrderId">
                                 <th scope="row" class="font-semibold">
                                     <span class="block min-w-32 break-all">@row.OrderNumber</span>
@@ -204,7 +237,7 @@
                                 </th>
                                 <td class="min-w-24 break-words">@row.PurchaserName</td>
                                 <td class="min-w-24">
-                                    <span class="font-semibold">@(row.Items.FirstOrDefault()?.Name ?? "Gói tập")</span>
+                                    <span class="font-semibold">@(row.IsLocker ? "Thuê tủ" : row.Items.FirstOrDefault()?.Name ?? "Gói tập")</span>
                                     @if (row.Items.Count > 1)
                                     {
                                         <span class="text-xs text-vfms-text-secondary">+@(row.Items.Count - 1) gói</span>
@@ -216,14 +249,26 @@
                                 </td>
                                 <td class="min-w-28">
                                     <span class="font-medium">@MethodLabel(row.Method)</span>
-                                    <span class="mt-1 block text-xs text-vfms-text-secondary">@(RefundLabel(row.RefundStatus) ?? PaymentLabel(row.PaymentStatus))</span>
+                                    <span class="mt-1 block text-xs text-vfms-text-secondary">@PaymentLabel(row.PaymentStatus)</span>
+                                    @if (openCount > 0)
+                                    {
+                                        <span class="review-badge pending">@openCount khoản cần xử lý</span>
+                                    }
+                                    else if (row.Transfers.Count > 0)
+                                    {
+                                        <span class="review-badge resolved">Đã xử lý</span>
+                                    }
+                                    else if (ProcessingLabel(row.RefundStatus) is { } statusLabel)
+                                    {
+                                        <span class="mt-1 block text-xs text-vfms-text-secondary">@statusLabel</span>
+                                    }
                                 </td>
                                 <td class="whitespace-nowrap text-right font-semibold tabular-nums">@AmountLabel(row.AmountDue)</td>
                                 <td><TransactionStatusBadge Status="@row.Status" /></td>
                                 <td class="whitespace-nowrap">
-                                    <button type="button" class="@Ui.Button min-h-[44px] @(row.CanConfirmCash ? "text-vfms-primary" : "")"
-                                            disabled="@Busy" aria-label="@($"{(row.CanConfirmCash ? "Thu tiền" : "Xem chi tiết")} đơn {row.OrderNumber}")"
-                                            @onclick="() => OpenDetails(row)">@(row.CanConfirmCash ? "Thu tiền" : "Chi tiết")</button>
+                                    <button type="button" class="@Ui.Button min-h-[44px] @(canResolve || canCollect ? "text-vfms-primary" : "")"
+                                            disabled="@Busy" aria-label="@($"{(action == "Chi tiết" ? "Xem chi tiết" : action)} đơn {row.OrderNumber}")"
+                                            @onclick="() => OpenDetails(row)">@action</button>
                                 </td>
                             </tr>
                         }

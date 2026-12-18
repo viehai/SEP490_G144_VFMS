@@ -1,7 +1,6 @@
 using Mapster;
 using MapsterMapper;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Mappings;
 using VFMS.Application.Services;
@@ -14,27 +13,31 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class TrainerPaginationTests
+public sealed class TrainerPaginationTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>
 {
     [Fact]
     public async Task ApplicationsHaveTenItemsPerPageAndReturnToLastPageAfterReview()
     {
-        await using var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        await using var db = new SqliteTestContext(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(connection).Options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
         var gym = new Gym { GymName = "Pagination test gym" };
         var role = await db.ApplicationRoles.FirstOrDefaultAsync(r => r.RoleName == "Manager")
             ?? new ApplicationRole { RoleName = "Manager" };
         var manager = new ApplicationUser
         {
-            UserId = "paging-manager", Gym = gym, Email = "paging@example.test", PhoneNumber = "0900000099",
-            FullName = "Test manager", AccountStatus = AccountStatus.Active
+            UserId = "paging-manager",
+            Gym = gym,
+            Email = "paging@example.test",
+            PhoneNumber = "0900000099",
+            FullName = "Test manager",
+            AccountStatus = AccountStatus.Active
         };
         db.Add(new ApplicationUserRole { User = manager, Role = role });
         db.TrainerApplications.AddRange(Enumerable.Range(1, 21).Select(i => new TrainerApplication
         {
-            TrackingCode = $"PAGING-{i:00}", FullName = $"Applicant {i:00}", SubmittedAt = DateTime.UtcNow.AddMinutes(-i)
+            TrackingCode = $"PAGING-{i:00}",
+            FullName = $"Applicant {i:00}",
+            SubmittedAt = DateTime.UtcNow.AddMinutes(-i)
         }));
         await db.SaveChangesAsync();
         var mapping = new TypeAdapterConfig();

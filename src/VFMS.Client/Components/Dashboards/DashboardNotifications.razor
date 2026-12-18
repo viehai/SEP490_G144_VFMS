@@ -1,5 +1,6 @@
 @inject VfmsApiClient Api
 @inject ToastService Toast
+@inject RealtimeUpdates Realtime
 @inject NavigationManager Nav
 @inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Auth
 @using VFMS.Contracts.Dashboards
@@ -48,8 +49,11 @@
     protected override async Task OnInitializedAsync()
     {
         _user = (await Auth.GetAuthenticationStateAsync()).User;
+        Realtime.NotificationsChanged += OnNotificationsChanged;
+        await Realtime.EnsureConnectedAsync();
         await Load();
     }
+    private void OnNotificationsChanged() => _ = InvokeAsync(async () => { await Load(); StateHasChanged(); });
     private async Task Open(DashboardNotice n)
     {
         if (!n.Read && n.Id is { } id) await Save($"api/dashboards/notifications/{id}/read", null);
@@ -88,5 +92,10 @@
         catch (ApiException ex) { if (version == _loadVersion) _error = ex.Message; }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
     }
-    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+    public void Dispose()
+    {
+        Realtime.NotificationsChanged -= OnNotificationsChanged;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
 }

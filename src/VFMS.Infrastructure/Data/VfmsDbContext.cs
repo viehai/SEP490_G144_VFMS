@@ -34,6 +34,7 @@ public class VfmsDbContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<PaymentTransaction> PaymentTransactions { get; set; }
+    public DbSet<TransferReview> TransferReviews { get; set; }
     public DbSet<Invoice> Invoices { get; set; }
     public DbSet<MemberMembership> MemberMemberships { get; set; }
     public DbSet<Voucher> Vouchers { get; set; }
@@ -195,10 +196,6 @@ public class VfmsDbContext : DbContext
                         """.ReplaceLineEndings("\n"));
                 });
             }
-            else if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
-            {
-                entity.Property(e => e.Email).UseCollation("NOCASE");
-            }
 
             entity.HasOne(e => e.Gym)
                 .WithMany(g => g.Users)
@@ -344,6 +341,18 @@ public class VfmsDbContext : DbContext
                 .WithOne(o => o.PaymentTransaction)
                 .HasForeignKey<PaymentTransaction>(e => e.OrderId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TransferReview>(entity =>
+        {
+            entity.Property(r => r.GatewayReference).HasMaxLength(100);
+            entity.HasIndex(r => r.GatewayReference).IsUnique();
+            entity.HasIndex(r => new { r.OrderId, r.ResolvedAt });
+            entity.Property(r => r.Amount).HasColumnType("decimal(18,2)");
+            entity.Property(r => r.Reason).HasMaxLength(60);
+            entity.Property(r => r.ResolutionNote).HasMaxLength(1000);
+            entity.HasOne(r => r.Order).WithMany().HasForeignKey(r => r.OrderId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(r => r.ResolvedBy).WithMany().HasForeignKey(r => r.ResolvedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // ── Invoice ───────────────────────────────────────────────
@@ -1056,6 +1065,9 @@ public class VfmsDbContext : DbContext
             entity.Property(e => e.EquipmentModel).HasMaxLength(100);
             entity.Property(e => e.EquipmentBrand).HasMaxLength(100);
             entity.Property(e => e.ImageUrl).HasMaxLength(500);
+            // Each code belongs to one machine; the database refuses a duplicate even if two saves race.
+            entity.Property(e => e.EquipmentCode).HasMaxLength(50);
+            entity.HasIndex(e => e.EquipmentCode).IsUnique().HasFilter("[EquipmentCode] IS NOT NULL");
 
             entity.HasOne(e => e.Gym)
                 .WithMany(g => g.Equipments)
@@ -1195,6 +1207,8 @@ public class VfmsDbContext : DbContext
             entity.Property(e => e.OrderStatus).HasConversion<string>().HasMaxLength(30);
             entity.Property(e => e.DeliveryType).HasConversion<string>().HasMaxLength(20);
             entity.Property(e => e.TotalAmount).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.CancellationReason).HasMaxLength(500);
+            entity.Property(e => e.CancelledByUserId).HasMaxLength(128);
 
             entity.HasOne(e => e.Customer)
                 .WithMany(u => u.SupplementOrders)
@@ -1311,7 +1325,7 @@ public class VfmsDbContext : DbContext
             entity.Property(e => e.TargetAudience).HasConversion<string>().HasMaxLength(32);
             entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
             entity.Property(e => e.ImageUrl).HasMaxLength(512);
-            entity.HasIndex(e => new { e.Status, e.IsPinned, e.PublishedAt });
+            entity.HasIndex(e => new { e.Status, e.PublishedAt });
 
             entity.HasOne(e => e.Gym)
                 .WithMany(g => g.Announcements)

@@ -12,7 +12,7 @@ public class TrainerMigrationTests
 {
     // AlignTrainerApplicationRoles: an open recruitment whose old Specialty said "Yoga" gets the Yoga Trainer Role;
     // hired and PT applications keep PT (UC 3.1, 3.2).
-    [SqlTrainerFact]
+    [Fact]
     public async Task Open_yoga_recruitment_gets_the_yoga_trainer_role_and_hired_ones_stay_PT()
     {
         await using var fixture = new TrainerTestDatabase(); var db = fixture.Db;
@@ -36,7 +36,7 @@ public class TrainerMigrationTests
         Assert.Equal("PT", roles["open-pt"]);
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Nonempty_legacy_tables_preserve_documents_reviews_tokens_and_mail()
     {
         await using var fixture = new TrainerTestDatabase(); var db = fixture.Db;

@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -31,7 +30,7 @@ using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-public sealed class ProfileApiTests : IAsyncLifetime
+public sealed class ProfileApiTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private const string ProfileRoute = "/api/users/me";
     private const string ChangePasswordRoute = "/api/users/me/change-password";
@@ -40,13 +39,12 @@ public sealed class ProfileApiTests : IAsyncLifetime
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly SqliteConnection _connection = new("Data Source=:memory:;Foreign Keys=True");
     private WebApplication _app = null!;
     private int _gymId;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
+        await testDb.ResetAsync();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
         builder.Services.AddControllers().AddApplicationPart(typeof(UsersController).Assembly);
@@ -54,10 +52,7 @@ public sealed class ProfileApiTests : IAsyncLifetime
         builder.Services.AddValidatorsFromAssemblyContaining<LoginRequestValidator>();
         builder.Services.AddValidatorsFromAssemblyContaining<WalkInCustomerRequestValidator>();
 
-        var dbOptions = new DbContextOptionsBuilder<VfmsDbContext>()
-            .UseSqlite(_connection)
-            .Options;
-        builder.Services.AddScoped<VfmsDbContext>(_ => new SqliteTestContext(dbOptions));
+        builder.Services.AddScoped(_ => testDb.Context());
         builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
         builder.Services.AddScoped<IUserAdministrationRepository, UserAdministrationRepository>();
         builder.Services.AddScoped<IUserAdministrationService, UserAdministrationService>();
@@ -80,11 +75,12 @@ public sealed class ProfileApiTests : IAsyncLifetime
 
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-        await db.Database.EnsureCreatedAsync();
 
         var gym = new Gym { GymName = "Profile test gym" };
         db.Gyms.Add(gym);
         db.ApplicationRoles.AddRange(
+            new ApplicationRole { RoleName = "PT" },
+            new ApplicationRole { RoleName = "YogaInstructor" },
             new ApplicationRole { RoleName = "Customer" },
             new ApplicationRole { RoleName = "Member" },
             new ApplicationRole { RoleName = "Staff" },
@@ -96,7 +92,6 @@ public sealed class ProfileApiTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
     }
 
     [Theory]
@@ -171,6 +166,26 @@ public sealed class ProfileApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("PT")]
+    [InlineData("YogaInstructor")]
+    public async Task GetMyProfile_ReflectsTrainerAccessChanges(string role)
+    {
+        await SeedUserAsync("trainer", "Trainer", "trainer@example.test", "0909000010", [role]);
+        using var trainer = CreateClient("trainer", role);
+        foreach (var revoked in new[] { false, true, false })
+        {
+            await using var scope = _app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            var account = await db.ApplicationUsers.SingleAsync(u => u.UserId == "trainer");
+            account.TrainerGymAccessRevoked = revoked;
+            await db.SaveChangesAsync();
+
+            var profile = await ReadJsonAsync<UserProfileResponse>(await trainer.GetAsync(ProfileRoute), HttpStatusCode.OK);
+            Assert.Equal(!revoked, profile.TrainerGymAccessEnabled);
+        }
+    }
+
     [Fact]
     public async Task GetMyProfile_AuthenticatedStaffUser_ReturnsRealDatabaseValues()
     {
@@ -189,6 +204,7 @@ public sealed class ProfileApiTests : IAsyncLifetime
 
         Assert.Equal("linh-staff-id", profile.UserId);
         Assert.Equal("Linh Staff", profile.FullName);
+        Assert.False(profile.TrainerGymAccessEnabled);
         Assert.Equal("linh.staff@vfms.test", profile.Email);
         Assert.Equal("0909123456", profile.PhoneNumber);
         Assert.Equal(new[] { "Staff" }, profile.Roles);
@@ -646,13 +662,4 @@ public sealed class ProfileApiTests : IAsyncLifetime
         }
     }
 
-    private sealed class SqliteTestContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Entity<FaceData>().Property(face => face.FaceNetEmbedding).HasColumnType("BLOB");
-            modelBuilder.Entity<Voucher>().Property(voucher => voucher.Code).UseCollation("NOCASE");
-        }
-    }
 }

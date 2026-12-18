@@ -147,8 +147,16 @@ public sealed class CompetitionRepository : AuditedRepositoryBase, ICompetitionR
             .OrderBy(j => j.Id).ToListAsync(ct);
 
     public Task<Dictionary<int,string>> GetMemberAwardsAsync(string userId, int[] competitionIds, CancellationToken ct) =>
-        Context.VoucherGrants.AsNoTracking().Where(g => g.UserId == userId && competitionIds.Contains(g.CompetitionPrize.CompetitionId))
-            .ToDictionaryAsync(g => g.CompetitionPrize.CompetitionId, g => g.Voucher.Name, ct);
+        Context.VoucherGrants
+    .AsNoTracking()
+    .Where(g => g.UserId == userId &&
+                competitionIds.Contains(g.CompetitionPrize.CompetitionId))
+    .Select(g => new
+    {
+        g.CompetitionPrize.CompetitionId,
+        VoucherName = g.Voucher.Name
+    })
+    .ToDictionaryAsync(x => x.CompetitionId, x => x.VoucherName, ct);
 
     private IQueryable<CompetitionJoin> ParticipantsWithDetails() =>
         Context.CompetitionJoins

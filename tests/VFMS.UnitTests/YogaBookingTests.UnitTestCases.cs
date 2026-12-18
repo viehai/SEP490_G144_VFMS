@@ -322,15 +322,24 @@ public sealed partial class YogaBookingTests
         var start = Now.AddHours(7) - sinceStart;   // gym-local
         var session = new YogaClassSchedule
         {
-            Id = 20, YogaClass = yogaClass, YogaClassId = 1, ScheduledDate = DateOnly.FromDateTime(start),
-            StartTime = TimeOnly.FromDateTime(start), EndTime = TimeOnly.FromDateTime(start).AddHours(1)
+            Id = 20,
+            YogaClass = yogaClass,
+            YogaClassId = 1,
+            ScheduledDate = DateOnly.FromDateTime(start),
+            StartTime = TimeOnly.FromDateTime(start),
+            EndTime = TimeOnly.FromDateTime(start).AddHours(1)
         };
         yogaClass.Schedules.Add(session);
         foreach (var (id, member) in new[] { (1, "m1"), (2, "m2") })
             yogaClass.Bookings.Add(new YogaBooking
             {
-                Id = id, YogaClassId = 1, MemberUserId = member, MatNumber = id, BookedAt = Now.AddDays(-5),
-                BookingStatus = YogaBookingStatus.Confirmed, Member = new ApplicationUser { UserId = member, FullName = member }
+                Id = id,
+                YogaClassId = 1,
+                MemberUserId = member,
+                MatNumber = id,
+                BookedAt = Now.AddDays(-5),
+                BookingStatus = YogaBookingStatus.Confirmed,
+                Member = new ApplicationUser { UserId = member, FullName = member }
             });
         return (repo, new YogaAttendanceService(repo, new QrFake(), new FixedClock(NowOffset)), session);
     }

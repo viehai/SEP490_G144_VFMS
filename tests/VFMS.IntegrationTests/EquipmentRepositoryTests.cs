@@ -1,25 +1,19 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Application.Interfaces;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
-using VFMS.Infrastructure.Data;
 using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-/// <summary>Equipment and issue lists (filters, sorts, search) and issue counts against a real SQLite database.</summary>
-public sealed class EquipmentRepositoryTests : IAsyncLifetime
+/// <summary>Equipment and issue lists (filters, sorts, search) and issue counts against a real SQL Server database.</summary>
+public sealed class EquipmentRepositoryTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private DbContextOptions<VfmsDbContext> _options = null!;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
-        await using var db = new SqliteTestContext(_options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
         var gym = new Gym { GymName = "Equipment test gym" };
         db.Equipments.AddRange(
             Item(gym, "Treadmill T5", "TM-0002", "Life Fitness", new DateOnly(2024, 5, 1), new DateTime(2025, 1, 1)),
@@ -30,7 +24,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
         var member = new ApplicationUser
         {
             UserId = "member-1", Gym = gym, Email = "m1@example.com", FullName = "Member", PasswordHash = "x",
-            AccountStatus = AccountStatus.Active,
+            PhoneNumber = "0901000001", AccountStatus = AccountStatus.Active,
         };
         db.Add(member);
         await db.SaveChangesAsync();
@@ -46,7 +40,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private static Equipment Item(Gym gym, string name, string? code, string? brand, DateOnly? purchased, DateTime created) => new()
     {
@@ -60,7 +54,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
 
     private async Task<string[]> Issues(EquipmentIssueSort sort, string? search = null)
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var (items, total) = await new EquipmentRepository(db).SearchIssuesAsync(
             new EquipmentIssueQuery(null, null, null, search, sort, 1, 20));
         Assert.Equal(items.Count, total);
@@ -69,7 +63,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
 
     private async Task<string[]> Names(string? brand = null, EquipmentSort sort = EquipmentSort.Name, string? search = null)
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var (items, _) = await new EquipmentRepository(db).SearchEquipmentAsync(
             new EquipmentQuery(search, null, null, brand, sort, 1, 20));
         return items.Select(e => e.EquipmentName).ToArray();
@@ -108,7 +102,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task BrandsAreDistinctSortedAndSkipBlank()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         Assert.Equal(["Hammer Strength", "Life Fitness"], await new EquipmentRepository(db).GetBrandsAsync());
     }
 
@@ -123,7 +117,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task OpenOnlyKeepsInProgressAndEscalatedIssues()
     {
-        await using (var db = new SqliteTestContext(_options))
+        await using (var db = testDb.Context())
         {
             (await db.EquipmentIssueReports.SingleAsync(i => i.Description == "Dusty")).IssueStatus = EquipmentIssueStatus.Resolved;
             (await db.EquipmentIssueReports.SingleAsync(i => i.Description == "Torn pad")).IssueStatus = EquipmentIssueStatus.Resolved;
@@ -132,7 +126,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
 
-        await using var read = new SqliteTestContext(_options);
+        await using var read = testDb.Context();
         var (items, total) = await new EquipmentRepository(read).SearchIssuesAsync(
             new EquipmentIssueQuery(null, null, null, null, EquipmentIssueSort.Severity, 1, 20, OpenOnly: true));
 
@@ -152,7 +146,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task IssueStatsCountOpenRecentAndSafety()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var treadmill = await db.Equipments.SingleAsync(e => e.EquipmentName == "Treadmill T5");
         var dusty = await db.EquipmentIssueReports.SingleAsync(i => i.Description == "Dusty");
         dusty.IssueStatus = EquipmentIssueStatus.Resolved;
@@ -172,7 +166,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task EquipmentWithoutIssuesHasEmptyStats()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var mat = await db.Equipments.SingleAsync(e => e.EquipmentName == "Yoga Mat");
 
         var stats = await new EquipmentRepository(db).GetIssueStatsAsync(mat.Id, new DateTime(2025, 1, 1));
@@ -183,7 +177,7 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task RecentIssueCountsArePerEquipmentAndSkipTheRest()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var ids = await db.Equipments.Select(e => e.Id).ToArrayAsync();
         var names = await db.Equipments.ToDictionaryAsync(e => e.Id, e => e.EquipmentName);
 
@@ -196,13 +190,13 @@ public sealed class EquipmentRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task IssuesAreCountedPerStatus()
     {
-        await using (var setup = new SqliteTestContext(_options))
+        await using (var setup = testDb.Context())
         {
             var dusty = await setup.EquipmentIssueReports.SingleAsync(i => i.Description == "Dusty");
             dusty.IssueStatus = EquipmentIssueStatus.Resolved;
             await setup.SaveChangesAsync();
         }
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
 
         var counts = await new EquipmentRepository(db).CountIssuesByStatusAsync(null);
 

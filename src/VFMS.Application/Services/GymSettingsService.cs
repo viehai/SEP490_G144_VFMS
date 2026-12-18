@@ -51,6 +51,7 @@ public sealed class GymSettingsService : IGymSettingsService
         gym.IsAcceptingMembers = request.IsAcceptingMembers;
         gym.RenewalAdvanceDays = request.RenewalAdvanceDays ?? gym.RenewalAdvanceDays;
         gym.RenewalGraceDays = request.RenewalGraceDays ?? gym.RenewalGraceDays;
+        gym.PickupHoldHours = request.PickupHoldHours ?? gym.PickupHoldHours;
         var after = Describe(gym);
         if (before == after)
             return Result<GymSettingsResponse>.Success(ToResponse(gym)); // nothing changed, nothing to audit
@@ -63,11 +64,11 @@ public sealed class GymSettingsService : IGymSettingsService
     private static string Describe(Gym g) =>
         $"Name={g.GymName}; Address={g.Address}; Phone={g.PhoneNumber}; Email={g.Email}; " +
         $"Open={g.OpenTime:HH\\:mm}; Close={g.CloseTime:HH\\:mm}; AcceptingMembers={g.IsAcceptingMembers}; " +
-        $"RenewalAdvanceDays={g.RenewalAdvanceDays}; RenewalGraceDays={g.RenewalGraceDays}";
+        $"RenewalAdvanceDays={g.RenewalAdvanceDays}; RenewalGraceDays={g.RenewalGraceDays}; PickupHoldHours={g.PickupHoldHours}";
 
     private static GymSettingsResponse ToResponse(Gym g) =>
         new(g.Id, g.GymName, g.Address, g.PhoneNumber, g.Email, g.OpenTime, g.CloseTime, g.IsAcceptingMembers,
-            g.UpdatedAt, g.RenewalAdvanceDays, g.RenewalGraceDays);
+            g.UpdatedAt, g.RenewalAdvanceDays, g.RenewalGraceDays, g.PickupHoldHours);
 
     private static Result<GymSettingsResponse> NoGym() =>
         Result<GymSettingsResponse>.Failure("No gym is configured in the system.", "GYM_NOT_CONFIGURED", 404);

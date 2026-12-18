@@ -5,6 +5,7 @@ using MapsterMapper;
 using VFMS.Application.Interfaces;
 using VFMS.Application.Settings;
 using VFMS.Contracts.Common;
+using VFMS.Contracts.PersonalTraining;
 using VFMS.Contracts.Trainers;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
@@ -54,9 +55,6 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
     private static List<T> Records<T>(string? json) =>
         string.IsNullOrWhiteSpace(json) ? [] : JsonSerializer.Deserialize<List<T>>(json) ?? [];
 
-    private void Mail(TrainerApplication application, string email, string subject, string body) =>
-        repo.QueueEmail(application, email, subject, body);
-
     // UC 3.1: the status page link is left out when no page URL is configured, so a submission never fails over it.
     private string TrackingLine(TrainerApplication application) =>
         setupLinks?.TryBuildTracking(application.TrackingCode) is { } link ? $" Xem trạng thái hồ sơ tại: {link}" : "";
@@ -68,7 +66,8 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             return null;
         var physical = await repo.GetPhysicalProfileAsync(actor, ct);
         var gender = physical?.Gender is "Male" or "Female" or "Other" ? physical.Gender : null;
-        return new(user.FullName, UserIdentityRules.NormalizeEmail(user.Email), user.PhoneNumber, physical?.DateOfBirth, gender);
+        return new(user.FullName, UserIdentityRules.NormalizeEmail(user.Email), user.PhoneNumber, physical?.DateOfBirth, gender,
+            TrainerGymAccessRevoked: user.TrainerGymAccessRevoked);
     }
 
     public async Task<Result<TrainerApplicantPrefill>> ApplicantPrefill(string actor, CancellationToken ct)
@@ -76,9 +75,31 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         if (!await HasRole(actor, "Customer", ct) && !await HasRole(actor, "Member", ct))
             return Error<TrainerApplicantPrefill>("TRAINER_FORBIDDEN", "Cần tài khoản khách hàng hoặc hội viên để thực hiện thao tác này.", 403);
         return await ApplicantDetails(actor, ct) is { } details
-            ? Result<TrainerApplicantPrefill>.Success(details)
+            ? Result<TrainerApplicantPrefill>.Success(details with { GymMemberships = await GymMembershipsAtRisk(actor, ct) })
             : Error<TrainerApplicantPrefill>("TRAINER_NOT_FOUND", "Không tìm thấy tài khoản.", 404);
     }
+
+    // Hiring ends the person's gym memberships with no refund. Cancelled is terminal: freeze and renewal flows never revive it.
+    private void EndGymMemberships(IReadOnlyList<MemberMembership> memberships, string actor)
+    {
+        foreach (var m in memberships)
+        {
+            var before = m.MembershipStatus.ToString();
+            m.MembershipStatus = MembershipStatus.Cancelled;
+            foreach (var freeze in m.MembershipFreezes.Where(f => f.RequestStatus is FreezeRequestStatus.Pending or
+                         FreezeRequestStatus.Approved or FreezeRequestStatus.Active))
+                freeze.RequestStatus = FreezeRequestStatus.Cancelled;
+            Audit(actor, nameof(MemberMembership), m.Id, "EndOnTrainerHire", before, m.MembershipStatus.ToString());
+        }
+    }
+
+    private static DateOnly GymToday() => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+
+    // Only memberships the applicant owns count: packages they bought for someone else belong to that person.
+    private async Task<List<ApplicantGymMembership>> GymMembershipsAtRisk(string userId, CancellationToken ct) =>
+        (await repo.GetLiveGymMembershipsAsync(userId, GymToday(), ct))
+        .Select(m => new ApplicantGymMembership(m.OrderItem.PackageNameSnapshot,
+            m.MembershipStatus == MembershipStatus.AwaitingActivation ? null : m.EndDate, m.MembershipStatus.ToString(), m.Id)).ToList();
 
     public async Task<Result<TrainerApplicationTracking>> Track(string trackingCode, CancellationToken ct)
     {
@@ -177,9 +198,18 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         if (!update && actor != null && !trainer && !await HasRole(actor, "Customer", ct) && !await HasRole(actor, "Member", ct))
             return Error<TrainerApplicationReceipt>("TRAINER_FORBIDDEN", "Cần tài khoản khách hàng hoặc hội viên để thực hiện thao tác này.", 403);
 
+        int[]? confirmedGymIds = null;
         // UC 3.1: a signed-in Customer or Member applies with their account details; the form cannot change them.
         if (!update && actor != null && !trainer)
         {
+            // A plan purchased while the form was open must appear in the confirmation too.
+            var livePlans = await repo.GetLiveGymMembershipsAsync(actor, GymToday(), ct);
+            confirmedGymIds = livePlans.Select(m => m.Id).Order().ToArray();
+            if (confirmedGymIds.Length > 0 && (!r.AcknowledgeMembershipEnd ||
+                r.AcknowledgedGymMembershipIds is not { } shown || !confirmedGymIds.SequenceEqual(shown.Order())))
+                return Error<TrainerApplicationReceipt>("TRAINER_MEMBERSHIP_CONFIRM_REQUIRED",
+                    "Vui lòng kiểm tra và xác nhận các gói Gym sẽ kết thúc không hoàn tiền nếu bạn được tuyển.");
+
             var locked = await ApplicantDetails(actor, ct);
             if (locked == null)
                 return Error<TrainerApplicationReceipt>("TRAINER_FORBIDDEN", "Cần tài khoản khách hàng hoặc hội viên để thực hiện thao tác này.", 403);
@@ -201,6 +231,10 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         var now = DateTime.UtcNow;
         if (!update && !TrainerApplicantRules.TryNormalizePhone(r.PhoneNumber, out phoneNumber))
             return Error<TrainerApplicationReceipt>("TRAINER_VALIDATION", "Số điện thoại không hợp lệ.", 400);
+        // A guest cannot consent on behalf of an account. Do not disclose the matching contact or its plans.
+        if (!update && actor is null && await repo.HasLiveGymMembershipByContactAsync(email, phoneNumber, GymToday(), ct))
+            return Error<TrainerApplicationReceipt>("TRAINER_LOGIN_REQUIRED",
+                "Vui lòng đăng nhập bằng tài khoản của bạn để xác nhận thông tin trước khi nộp hồ sơ.");
         if (!update && (trainer || await IsEmployee(email, phoneNumber, ct)))
             return Error<TrainerApplicationReceipt>("TRAINER_NOT_ELIGIBLE", "Tài khoản nhân viên, quản lý, quản trị viên và huấn luyện viên đang hoạt động không được ứng tuyển.");
         int? trainerRoleId;
@@ -270,13 +304,17 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             ExperienceYears = r.ExperienceYears,
             Bio = r.Bio.Trim(),
             ConsentAt = now,
+            AcknowledgedGymMembershipIds = confirmedGymIds,
             SubmittedAt = now,
             TrackingCode = "TR-" + Guid.NewGuid().ToString("N"),
             SubmissionAttempt = history.Count + 1
         };
         repo.Add(a);
         await repo.SaveChangesAsync(ct);
-        Mail(a, email, "Đã nhận hồ sơ ứng tuyển huấn luyện viên", $"Mã theo dõi hồ sơ của bạn là {a.TrackingCode}. Hồ sơ đang chờ xét duyệt.{TrackingLine(a)}");
+        repo.QueueEmail(a, email, "Đã nhận hồ sơ ứng tuyển huấn luyện viên", $"Mã theo dõi hồ sơ của bạn là {a.TrackingCode}. Hồ sơ đang chờ xét duyệt.{TrackingLine(a)}");
+        // GBR-21: an event sent by email (MSG-05) also reaches the applicant in-app when they have an account.
+        if (!update && actor != null)
+            Notify(actor, null, a, "TrainerApplicationReceived", "Đã nhận hồ sơ ứng tuyển", $"Mã theo dõi hồ sơ của bạn là {a.TrackingCode}.");
         if (update)
         {
             var managers = await repo.GetActiveUserIdsInRoleAsync("Manager", ct);
@@ -338,22 +376,6 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         {
             var matches = await FindMatchingAccounts(a, ct);
             accountMatch = DescribeAccountMatch(matches, await IneligibleAccounts(matches, ct), a);
-            if (accountMatch is { Status: "Matched", UserId: { } matchedId })
-                accountMatch = accountMatch with
-                {
-                    HasUnfinishedPTContract = await HasUnfinishedPTContract(matchedId, ct)
-                };
-            else if (accountMatch is { Status: "Ambiguous", Matches: { } candidates })
-            {
-                // UC 3.2 step 7: check the PT contract for the account the Manager picks.
-                var checkedCandidates = new List<TrainerAccountCandidate>();
-                foreach (var candidate in candidates)
-                    checkedCandidates.Add(!candidate.Eligible ? candidate : candidate with
-                    {
-                        HasUnfinishedPTContract = await HasUnfinishedPTContract(candidate.UserId, ct)
-                    });
-                accountMatch = accountMatch with { Matches = checkedCandidates };
-            }
         }
         var response = await ApplicationResponse(a, ct);
         if (a.ApplicationType == "ProfileUpdate")
@@ -408,15 +430,6 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
     }
 
     private static readonly string[] MemberRoles = ["Customer", "Member"];
-
-    // UC 3.2 step 7: a member who still trains under a PT contract cannot become a PT until that contract ends.
-    // shortcut: the 14-day make-up period counts even without make-up units left; check MakeUpUnits if that blocks too often.
-    private Task<bool> HasUnfinishedPTContract(string userId, CancellationToken ct)
-    {
-        var now = DateTime.UtcNow;
-        var makeUpFrom = DateOnly.FromDateTime(now.AddHours(7)).AddDays(-PersonalTrainingRules.MakeUpGraceDays);
-        return repo.HasUnfinishedPTContractAsync(userId, now, makeUpFrom, ct);
-    }
 
     private static bool EmailMatches(ApplicationUser user, TrainerApplication application) =>
         string.Equals(user.Email, application.Email, StringComparison.OrdinalIgnoreCase) ||
@@ -496,13 +509,15 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             });
         if (a.ApplicationStatus is not (TrainerApplicationStatus.Pending or TrainerApplicationStatus.UnderReview or TrainerApplicationStatus.Interviewing))
             return Error<TrainerApplicationResponse>("TRAINER_INVALID_STATE", "Chỉ có thể xét duyệt hồ sơ đang chờ hoặc đang phỏng vấn.");
-        // UC 3.2 step 5 (changed, see NewScope.txt): the interview is recorded once; after that the Manager hires or rejects.
-        if (r.Action == "Interview" && a.ApplicationStatus == TrainerApplicationStatus.Interviewing)
+        // UC 3.2 step 5: the interview is recorded once (Interviewing -> submitted note -> UnderReview); after that the Manager hires or rejects.
+        if (r.Action == "Interview" && a.ApplicationStatus == TrainerApplicationStatus.UnderReview)
             return Error<TrainerApplicationResponse>("TRAINER_INTERVIEW_ALREADY_RECORDED",
                 "Hồ sơ đã được ghi nhận phỏng vấn. Chỉ ghi nhận phỏng vấn một lần, hãy tuyển dụng hoặc từ chối.");
+        if (r.Action == "Interview" && a.ApplicationStatus == TrainerApplicationStatus.Interviewing && string.IsNullOrWhiteSpace(r.Note))
+            return Error<TrainerApplicationResponse>("TRAINER_VALIDATION", "Ghi chú phỏng vấn không được để trống.", 400);
         if (r.Action == "Hire")
         {
-            if (a.ApplicationStatus is not (TrainerApplicationStatus.Interviewing or TrainerApplicationStatus.UnderReview)) return Error<TrainerApplicationResponse>("TRAINER_INTERVIEW_REQUIRED", "Cần ghi nhận phỏng vấn trước khi tuyển dụng.");
+            if (a.ApplicationStatus is not TrainerApplicationStatus.UnderReview) return Error<TrainerApplicationResponse>("TRAINER_INTERVIEW_REQUIRED", "Cần ghi nhận phỏng vấn trước khi tuyển dụng.");
             var matches = await FindMatchingAccounts(a, ct);
             var ineligible = await IneligibleAccounts(matches, ct);
             var accountMatch = DescribeAccountMatch(matches, ineligible, a);
@@ -535,9 +550,17 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
                 await repo.HasActiveYogaAssignmentsAsync(user.UserId, ct))
                 return Error<TrainerApplicationResponse>("TRAINER_TEACHING_ROLE_CONFLICT",
                     "Huấn luyện viên Yoga đang được phân công lớp không thể được tuyển làm PT.");
-            if (user != null && await HasUnfinishedPTContract(user.UserId, ct))
-                return Error<TrainerApplicationResponse>("TRAINER_MEMBER_PT_CONTRACT",
-                    "Ứng viên còn hợp đồng PT với tư cách hội viên. Chỉ có thể tuyển sau khi hợp đồng đó kết thúc.");
+            if (user != null && await repo.HasPendingGymOrderAsync(user.UserId, ct))
+                return Error<TrainerApplicationResponse>("TRAINER_MEMBER_PENDING_ORDER",
+                    "Ứng viên còn đơn gói gym chờ thanh toán. Chỉ có thể tuyển sau khi đơn được thanh toán hoặc hết hạn.");
+            // Recheck inside the hire transaction, including legacy guest applications and later purchases.
+            IReadOnlyList<MemberMembership> gymPlans = user is null ? [] :
+                await repo.GetLiveGymMembershipsAsync(user.UserId, GymToday(), ct);
+            // A previously disclosed plan can expire, but no newly eligible plan may be cancelled.
+            if (gymPlans.Any(m => a.ApplicantUserId != m.MemberUserId || a.ConsentAt is null ||
+                a.AcknowledgedGymMembershipIds?.Contains(m.Id) != true))
+                return Error<TrainerApplicationResponse>("TRAINER_MEMBERSHIP_RECONFIRM_REQUIRED",
+                    "Ứng viên cần đăng nhập và nộp lại hồ sơ để xác nhận các gói Gym hiện tại. Chưa có gói nào bị hủy.");
             if (await BannedWords(a.Bio + " " + a.Specialty, ct) is { Count: > 0 } bannedBio) return ContentRejected<TrainerApplicationResponse>(bannedBio);
             var gym = await repo.GetDefaultGymAsync(ct);
             if (role == null || gym == null) return Error<TrainerApplicationResponse>("TRAINER_CONFIGURATION", "Phòng tập hoặc vai trò huấn luyện viên chưa được cấu hình.", 503);
@@ -564,6 +587,8 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
             // UC 3.2 step 7: a hired account holds only its trainer login role; its member history stays.
             foreach (var memberRole in await repo.GetRoleAssignmentsAsync(user.UserId, MemberRoles, ct))
                 repo.Remove(memberRole);
+            // Only the gym membership ends on hire. Yoga and PT contracts stay with the same account.
+            EndGymMemberships(gymPlans, actor);
             var profile = previous ?? new TrainerProfile { PTUserId = user!.UserId };
             profile.Bio = a.Bio;
             profile.Specialty = a.Specialty;
@@ -598,18 +623,33 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
                 other.ReviewedAt = DateTime.UtcNow;
                 Audit(actor, nameof(TrainerApplication), other.Id, "AutoClose", otherBefore, other.ApplicationStatus.ToString());
             }
+            var position = trainerRole!.RoleName == TrainerRoleNames.Yoga ? "HLV Yoga" : "PT";
+            var access = user.TrainerGymAccessRevoked
+                ? "Trainer Access chưa được cấp lại. Vui lòng liên hệ quản lý để biết thêm chi tiết."
+                : "Trainer Access cho phép bạn tập Gym miễn phí trong giờ mở cửa. Yoga và PT vẫn tính phí riêng.";
+            if (trainerRole.RoleName == TrainerRoleNames.Yoga)
+                access += " Bạn có thể xem và hủy chỗ đã đặt trong mục Lịch học Yoga khi còn hạn hủy. Tài khoản HLV Yoga không đăng ký thêm lớp Yoga.";
+            var title = $"Chúc mừng bạn đã trở thành {position}!";
             if (isNew)
                 QueueSetup(user, a);
             else
-                Mail(a, user.Email, "Đã kích hoạt quyền huấn luyện viên", $"Tài khoản {user.Email} của bạn đã có quyền huấn luyện viên {(trainerRole!.RoleName == TrainerRoleNames.Yoga ? "Yoga" : "cá nhân")}. Hãy đăng nhập bằng email {user.Email} và mật khẩu hiện tại; vui lòng đăng nhập lại để cập nhật quyền truy cập.");
+                repo.QueueEmail(a, user.Email, title, $"{title} {access} Hãy đăng nhập lại bằng email {user.Email} và mật khẩu hiện tại.");
+            Notify(user.UserId, actor, a, "TrainerRoleGranted", title,
+                isNew ? access : $"{access} Vui lòng đăng nhập lại để cập nhật quyền.");
         }
         else
         {
-            a.ApplicationStatus = r.Action == "Interview" ? TrainerApplicationStatus.Interviewing : TrainerApplicationStatus.Rejected;
+            // Interview from Pending starts the interview (Interviewing); submitting its note moves it to UnderReview. No email.
+            a.ApplicationStatus = r.Action != "Interview" ? TrainerApplicationStatus.Rejected
+                : a.ApplicationStatus == TrainerApplicationStatus.Interviewing ? TrainerApplicationStatus.UnderReview
+                : TrainerApplicationStatus.Interviewing;
             if (r.Action == "Reject")
-                Mail(a, a.Email, "Kết quả xét duyệt hồ sơ ứng tuyển huấn luyện viên", $"Hồ sơ {a.TrackingCode} đã bị từ chối. Lý do: {Note(r)}.{TrackingLine(a)}");
-            else if (before != nameof(TrainerApplicationStatus.Interviewing))
-                Mail(a, a.Email, "Hồ sơ ứng tuyển huấn luyện viên đang được phỏng vấn", $"Hồ sơ {a.TrackingCode} đã chuyển sang trạng thái đang phỏng vấn. Vui lòng chờ phòng tập liên hệ.{TrackingLine(a)}");
+            {
+                repo.QueueEmail(a, a.Email, "Kết quả xét duyệt hồ sơ ứng tuyển huấn luyện viên", $"Hồ sơ {a.TrackingCode} đã bị từ chối. Lý do: {Note(r)}.{TrackingLine(a)}");
+                // GBR-21: the rejection (MSG-05) is also in-app for an applicant who has an account.
+                if (a.ApplicantUserId is { } applicantId)
+                    Notify(applicantId, actor, a, "TrainerApplicationRejected", "Hồ sơ ứng tuyển bị từ chối", $"Hồ sơ {a.TrackingCode} đã bị từ chối. Lý do: {Note(r)}.");
+            }
         }
         if (r.Action == "Interview")
         {
@@ -634,7 +674,7 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         user.PasswordSetupTokenHash = HashSetupToken(token);
         // GBR-04: the 48 hours start when TrainerEmailWorker sends the link; until then the link cannot be used.
         user.PasswordSetupExpiresAt = null;
-        Mail(application, user.Email, SetupSubject, "SETUP:" + token);
+        repo.QueueEmail(application, user.Email, SetupSubject, "SETUP:" + token);
     }
     private async Task<ApplicationUser?> PendingSetupAccount(TrainerApplication? application, CancellationToken ct)
     {
@@ -727,16 +767,25 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
         var stored = await repo.GetProfileAsync(id, ct);
         var certificates = Docs(stored!.CertificatesJson, $"/api/trainers/{id}", true);
         // UC 3.4 step 7: a frozen contract is still the member's package, so its schedule stays reachable.
-        var hasActiveContract = (await HasRole(actor, "Member", ct) || await HasRole(actor, "Customer", ct)) &&
-            await repo.HasRunningContractWithTrainerAsync(actor!, p.UserId, today, ct);
+        var canLearn = actor is not null && await CanLearnPT(actor, ct);
+        var hasActiveContract = canLearn && await repo.HasRunningContractWithTrainerAsync(actor!, p.UserId, today, ct);
+        var other = canLearn && !hasActiveContract ? await repo.RunningPTTrainerAsync(actor!, today, DateTime.UtcNow, ct) : null;
         const int pageSize = 10;
         // GBR-108: only PT contract reviews (UC 4.10) belong to a trainer.
         var reviewTotal = await repo.CountPublishedReviewsAsync(p.UserId, ct);
         reviewPage = Math.Clamp(reviewPage, 1, Math.Max(1, (int)Math.Ceiling((double)reviewTotal / pageSize)));
         var page = await repo.GetPublishedReviewsAsync(p.UserId, (reviewPage - 1) * pageSize, pageSize, ct);
         return Result<TrainerPublicDetail>.Success(new(p, certificates, page,
-            hasActiveContract, actor == p.UserId, reviewPage, reviewTotal));
+            hasActiveContract, actor == p.UserId, reviewPage, reviewTotal, other?.ProfileId, other?.Name));
     }
+
+    private async Task<bool> CanLearnPT(string actor, CancellationToken ct)
+    {
+        foreach (var role in PTBookingAccess.LearnerRoleNames)
+            if (await HasRole(actor, role, ct)) return true;
+        return false;
+    }
+
     public async Task<Result<TrainerPublicDetail>> Mine(string actor, CancellationToken ct)
     {
         if (!await IsTrainer(actor, ct)) return Error<TrainerPublicDetail>("TRAINER_FORBIDDEN", "Cần quyền huấn luyện viên để thực hiện thao tác này.", 403);
@@ -749,13 +798,15 @@ public sealed class TrainerService(ITrainerRepository repo, IPasswordHasher pass
     {
         if (!await IsTrainer(actor, ct)) return Error<bool>("TRAINER_FORBIDDEN", "Cần quyền huấn luyện viên để thực hiện thao tác này.", 403);
         if (!(await new TrainerProfileValidator().ValidateAsync(r, ct)).IsValid) return Error<bool>("TRAINER_VALIDATION", "Giới thiệu hoặc ảnh đại diện không hợp lệ.", 400);
-        if (r.Bio != null && await BannedWords(r.Bio, ct) is { Count: > 0 } banned) return ContentRejected<bool>(banned);
+        if (await BannedWords((r.Bio ?? "") + " " + (r.Specialty ?? ""), ct) is { Count: > 0 } banned) return ContentRejected<bool>(banned);
         var p = await repo.GetProfileByUserAsync(actor, activeOnly: true, ct);
         if (p == null)
             return Error<bool>("TRAINER_NOT_FOUND", "Không tìm thấy hồ sơ huấn luyện viên.", 404);
 
         if (r.Bio != null)
             p.Bio = r.Bio.Trim();
+        if (r.Specialty != null)
+            p.Specialty = r.Specialty.Trim();
         if (r.Avatar != null)
         {
             var d = await repo.SaveFileAsync(r.Avatar, ct);

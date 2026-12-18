@@ -158,7 +158,9 @@ public class TrainerValidationTests
         var validator = new SubmitTrainerApplicationValidator();
         Assert.Equal(valid, validator.Validate(request).IsValid);
         Assert.False(validator.Validate(request with { ApplicationType = "ProfileUpdate", Consent = false }).IsValid);
-        Assert.False(validator.Validate(request with { ApplicationType = "ProfileUpdate", Certificates = [] }).IsValid);
+        Assert.False(validator.Validate(request with { ApplicationType = "ProfileUpdate", Certificates = [], Specialty = "" }).IsValid);
+        // UC 3.3: a ProfileUpdate without a certificate is valid when it changes the specialization.
+        Assert.True(validator.Validate(request with { ApplicationType = "ProfileUpdate", Certificates = [] }).IsValid);
         // UC 3.3: personal details come from the account and TrainerProfile, so a ProfileUpdate may omit them.
         Assert.True(validator.Validate(request with
         {
@@ -291,7 +293,8 @@ public class TrainerValidationTests
         Assert.True(validator.Validate(new ReviewTrainerApplicationRequest("Approve", "")).IsValid);
         Assert.True(validator.Validate(new ReviewTrainerApplicationRequest("Hire", null, "Junior")).IsValid);
         Assert.False(validator.Validate(new ReviewTrainerApplicationRequest("Reject", " ")).IsValid);
-        Assert.False(validator.Validate(new ReviewTrainerApplicationRequest("Interview", "")).IsValid);
+        // The interview note is required when submitted from Interviewing; the service enforces that (UC 3.2 step 5).
+        Assert.True(validator.Validate(new ReviewTrainerApplicationRequest("Interview", "")).IsValid);
     }
 
     [Fact]

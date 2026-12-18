@@ -195,7 +195,7 @@
     {
         var user = AuthState is null ? null : (await AuthState).User;
         _signedIn = user?.Identity?.IsAuthenticated == true;
-        _isMember = user?.IsInRole("Member") == true;
+        _isMember = user?.IsInRole("Member") == true || user?.IsInRole("PT") == true;
         await Load();
     }
 

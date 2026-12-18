@@ -6,7 +6,7 @@
 
 @* UC-71 Report (Staff), UC-72 Handle Equipment Issues (Role = Staff) and UC-73 Manage Equipment Repairs (Role = Manager). *@
 
-<Alerts Notice="@_notice" Error="@_error" />
+<PopupAlerts Notice="@_notice" Error="@_error" />
 
 @if (Role == "Staff")
 {
@@ -76,16 +76,10 @@
                                       aria-required="true" aria-describedby="issue-note-hint" placeholder="@NotePlaceholder(issue)"></textarea>
                         </label>
                         <p id="issue-note-hint" class="text-xs text-vfms-text-secondary">@NoteHint(issue)</p>
-                        @if (_action == "repair/dispose")
-                        {
-                            <div role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                                <p>Thiết bị sẽ chuyển sang "Đã thanh lý" và không thể sử dụng lại.</p>
-                                <div class="mt-2 flex gap-2">
-                                    <button type="button" class="@Ui.DangerButton" @onclick="() => ConfirmDisposeAsync(issue)">Xác nhận thanh lý</button>
-                                    <button type="button" class="@Ui.Button" @onclick="() => _action = string.Empty">Thôi</button>
-                                </div>
-                            </div>
-                        }
+                        <ConfirmDialog Open="@(_action == "repair/dispose")" Title="@($"Thanh lý {issue.EquipmentName}?")"
+                                       Message="Thiết bị sẽ chuyển sang &quot;Đã thanh lý&quot; và không thể sử dụng lại. Sự cố được đóng cùng lúc."
+                                       ConfirmText="Xác nhận thanh lý" Busy="_working"
+                                       OnConfirm="() => ConfirmDisposeAsync(issue)" OnCancel="() => _action = string.Empty" />
                         <div class="flex flex-wrap gap-2">
                             @foreach (var action in actions)
                             {
@@ -274,7 +268,15 @@
             if (Actions(saved).Count == 0) _selected = null;
             await LoadAsync(_page?.Page ?? 1);
         }
-        catch (AuthApiException error) { _error = error.Message; }
+        catch (AuthApiException error)
+        {
+            _error = error.Message;
+            if (error.ErrorCode?.EndsWith("_CONFLICT") == true)
+            {
+                _selected = null; // someone else handled it first: show the list as it is now
+                await LoadAsync(_page?.Page ?? 1);
+            }
+        }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _working = false; }
     }

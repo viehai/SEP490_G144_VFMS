@@ -42,10 +42,18 @@ public interface IEquipmentRepository : IAuditedRepository
     Task<bool> EquipmentCodeExistsAsync(string code, int? excludingId, CancellationToken cancellationToken = default);
     /// <summary>Highest number used in codes "PREFIX-NNNN" (deleted equipment included, so numbers are never reused); 0 when none.</summary>
     Task<int> GetMaxCodeNumberAsync(string prefix, CancellationToken cancellationToken = default);
+    /// <summary>Inside a transaction: waits until no one else is handing out or changing an equipment code.</summary>
+    Task LockEquipmentCodesAsync(CancellationToken cancellationToken = default);
     Task<int?> GetDefaultGymIdAsync(CancellationToken cancellationToken = default);
 
     // Issues
     Task<bool> HasOpenIssueAsync(int equipmentId, int? excludingIssueId, CancellationToken cancellationToken = default);
+    /// <summary>How many issues this user reported that are still open (InProgress or Escalated).</summary>
+    Task<int> CountOpenIssuesReportedByAsync(string reporterUserId, CancellationToken cancellationToken = default);
+    /// <summary>Other open issues of the equipment (tracked), closed together when the equipment is retired.</summary>
+    Task<IReadOnlyList<EquipmentIssueReport>> GetOpenIssuesAsync(int equipmentId, int excludingIssueId, CancellationToken cancellationToken = default);
+    /// <summary>Inside a transaction: locks the issue row while it is still in <paramref name="expected"/> status; false when someone changed it first.</summary>
+    Task<bool> LockIssueAsync(int issueId, EquipmentIssueStatus expected, CancellationToken cancellationToken = default);
     Task<(IReadOnlyList<EquipmentIssueReport> Items, int TotalCount)> SearchIssuesAsync(
         EquipmentIssueQuery query, CancellationToken cancellationToken = default);
     Task<EquipmentIssueReport?> GetIssueAsync(int id, CancellationToken cancellationToken = default);
@@ -86,8 +94,10 @@ public interface IEquipmentService
 /// <summary>UC-71 Report, UC-72 Handle (Staff) and UC-73 Repair (Manager) equipment issues.</summary>
 public interface IEquipmentIssueService
 {
+    /// <summary>Members are limited to a few open reports at a time; Staff (<paramref name="reporterIsStaff"/>) are not.</summary>
     Task<Result<EquipmentIssueResponse>> ReportAsync(
-        ReportEquipmentIssueRequest request, string reporterUserId, string? ipAddress, CancellationToken cancellationToken = default);
+        ReportEquipmentIssueRequest request, string reporterUserId, string? ipAddress, CancellationToken cancellationToken = default,
+        bool reporterIsStaff = false);
     Task<Result<PagedResponse<EquipmentIssueResponse>>> GetIssuesAsync(
         EquipmentIssueListRequest request, string? onlyReportedByUserId, CancellationToken cancellationToken = default);
     /// <summary>Issues per status for the Staff and Manager boards.</summary>

@@ -80,12 +80,13 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
     public Task<string?> GetUserNameAsync(string userId, CancellationToken cancellationToken = default) =>
         Context.ApplicationUsers.Where(u => u.UserId == userId).Select(u => u.FullName).FirstOrDefaultAsync(cancellationToken);
 
-    public Task<int?> GetRoleIdAsync(string roleName, CancellationToken cancellationToken = default) =>
-        Context.ApplicationRoles.Where(role => role.RoleName == roleName).Select(role => (int?)role.Id)
-            .SingleOrDefaultAsync(cancellationToken);
-
-    public Task<ApplicationUserRole?> GetRoleAssignmentAsync(string userId, int roleId, CancellationToken cancellationToken = default) =>
-        Context.ApplicationUserRoles.SingleOrDefaultAsync(role => role.UserId == userId && role.RoleId == roleId, cancellationToken);
+    public async Task ReturnTrainerToCustomerOrMemberAsync(string userId, DateOnly today, CancellationToken cancellationToken)
+    {
+        var user = await Context.ApplicationUsers.WithTrainerInfo()
+            .SingleOrDefaultAsync(u => u.UserId == userId, cancellationToken);
+        if (user != null && user.UserRoles.Any(r => r.Role.RoleName == nameof(UserRole.PT)))
+            await TrainerEmployment.EndAsync(Context, user, today, cancellationToken);
+    }
 
     // Feature 4 serves trainers whose Trainer Role is PT only; Yoga trainers never sell or take over PT contracts.
     private IQueryable<TrainerProfile> PTProfiles => Context.TrainerProfiles
@@ -98,6 +99,10 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         await Context.TrainerProfiles.Where(p => p.IsActive && !p.AcceptingNewMembers && p.ReadinessSince != null)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<TrainerProfile>> GetAcceptingProfilesWithAccruedDaysAsync(CancellationToken cancellationToken = default) =>
+        await Context.TrainerProfiles.Where(p => p.IsActive && p.AcceptingNewMembers && p.NotAcceptingAccumulatedDays > 0)
+            .ToListAsync(cancellationToken);
+
     // ── Schedule ─────────────────────────────────────────────────
 
     public async Task<IReadOnlyList<PTAvailability>> GetPublishedSlotsAsync(string trainerUserId, CancellationToken cancellationToken = default) =>
@@ -108,9 +113,10 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         string? trainerUserId, string? memberUserId, int? ignoreSessionId = null, int? ignorePurchaseId = null,
         CancellationToken cancellationToken = default) =>
         await Context.PTSessions.AsNoTracking().Include(s => s.PTPurchase).Where(PersonalTrainingRules.OccupiesTime(now))
+            // A PT can also learn with another PT, so each person is busy both as the trainer and as the member of a session.
             .Where(s => s.SessionDate >= from && s.SessionDate <= through &&
-                ((trainerUserId != null && s.PTUserId == trainerUserId) ||
-                    (memberUserId != null && s.PTPurchase.MemberUserId == memberUserId)) &&
+                ((trainerUserId != null && (s.PTUserId == trainerUserId || s.PTPurchase.MemberUserId == trainerUserId)) ||
+                    (memberUserId != null && (s.PTPurchase.MemberUserId == memberUserId || s.PTUserId == memberUserId))) &&
                 (ignoreSessionId == null || s.Id != ignoreSessionId) &&
                 (ignorePurchaseId == null || s.PTPurchaseId != ignorePurchaseId))
             .ToListAsync(cancellationToken);
@@ -119,10 +125,13 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         DateOnly from, DateOnly through, CancellationToken cancellationToken = default) =>
         await Context.YogaClassSchedules.AsNoTracking().Where(s => s.ScheduledDate >= from && s.ScheduledDate <= through &&
             (s.ScheduleStatus == YogaScheduleStatus.Scheduled || s.ScheduleStatus == YogaScheduleStatus.Ongoing) &&
-            ((instructorUserId != null && s.YogaClass.InstructorUserId == instructorUserId) || memberUserId != null &&
-                s.YogaClass.Bookings.Any(b => b.MemberUserId == memberUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
-                    (b.StartDate == null || b.StartDate <= s.ScheduledDate) &&
-                    (b.EndDate == null || b.EndDate >= s.ScheduledDate))))
+            // Each user is busy as the class instructor or as a booked learner: a PT trainer may learn yoga and a Yoga Instructor may train with a PT.
+            (instructorUserId != null && ((s.InstructorUserId ?? s.YogaClass.InstructorUserId) == instructorUserId ||
+                    s.YogaClass.Bookings.Any(b => b.MemberUserId == instructorUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
+                        (b.StartDate == null || b.StartDate <= s.ScheduledDate) && (b.EndDate == null || b.EndDate >= s.ScheduledDate))) ||
+                memberUserId != null && ((s.InstructorUserId ?? s.YogaClass.InstructorUserId) == memberUserId ||
+                    s.YogaClass.Bookings.Any(b => b.MemberUserId == memberUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
+                        (b.StartDate == null || b.StartDate <= s.ScheduledDate) && (b.EndDate == null || b.EndDate >= s.ScheduledDate)))))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<PTSession>> GetTeachingSessionsAsync(string trainerUserId, DateOnly from, DateOnly through,
@@ -134,8 +143,33 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
                 s.SessionStatus != PTSessionStatus.FreezeHold)
             .OrderBy(s => s.SessionDate).ThenBy(s => s.StartTime).ToListAsync(cancellationToken);
 
-    // ── Packages (UC 4.3) ────────────────────────────────────────
+    public async Task<IReadOnlyList<PTSession>> GetMemberTrainingSessionsAsync(string memberUserId, DateOnly from,
+        DateOnly through, CancellationToken cancellationToken = default) =>
+        await Context.PTSessions.AsNoTracking().Include(s => s.PTUser).ThenInclude(u => u.Gym)
+            .Where(s => s.PTPurchase.MemberUserId == memberUserId && s.SessionDate >= from && s.SessionDate <= through &&
+                s.PTPurchase.Status != PTPurchaseStatus.PendingPayment &&
+                s.SessionStatus != PTSessionStatus.CheckoutHold && s.SessionStatus != PTSessionStatus.Cancelled &&
+                s.SessionStatus != PTSessionStatus.MakeUpPending && s.SessionStatus != PTSessionStatus.MakeUpRequested &&
+                s.SessionStatus != PTSessionStatus.FreezeHold)
+            .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<MemberTrainingSlot>> GetMemberYogaScheduleAsync(string memberUserId, DateOnly from,
+        DateOnly through, CancellationToken cancellationToken = default) =>
+        await Context.YogaClassSchedules.AsNoTracking()
+            .Where(s => s.ScheduledDate >= from && s.ScheduledDate <= through &&
+                s.ScheduleStatus != YogaScheduleStatus.Cancelled && s.ScheduleStatus != YogaScheduleStatus.Rescheduled &&
+                s.YogaClass.ClassStatus != YogaClassStatus.Cancelled &&
+                s.YogaClass.Bookings.Any(b => b.MemberUserId == memberUserId && b.BookingStatus == YogaBookingStatus.Confirmed &&
+                    (b.StartDate == null || b.StartDate <= s.ScheduledDate) && (b.EndDate == null || b.EndDate >= s.ScheduledDate)))
+            .Select(s => new MemberTrainingSlot(s.Id, "Yoga", s.YogaClassId, s.ScheduledDate, s.StartTime, s.EndTime,
+                s.YogaClass.ClassName,
+                s.InstructorUserId == null ? s.YogaClass.Instructor.FullName :
+                    Context.ApplicationUsers.Where(u => u.UserId == s.InstructorUserId).Select(u => u.FullName).FirstOrDefault() ?? "",
+                s.YogaStudio.StudioName, s.ScheduleStatus.ToString()))
+            .ToListAsync(cancellationToken);
+
+
+    // ── Packages (UC 4.3) ────────────────────────────────────────
     private IQueryable<Package> PTPackages => Context.Packages.Include(p => p.Components)
         .Where(p => p.Components.Count == 1 &&
             p.Components.Any(c => c.ComponentType == ComponentType.PT && c.ApplicableTrainerLevel != null));
@@ -235,6 +269,12 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         Context.PTPurchases.Where(p => p.PTUserId == trainerUserId).Where(PersonalTrainingRules.StillRunning(today))
             .AnyAsync(cancellationToken);
 
+    public async Task<bool> HasOpenPTContractAsync(string memberId, DateOnly today, DateTime nowUtc, CancellationToken cancellationToken = default) =>
+        await Context.PTPurchases.AnyAsync(p => p.MemberUserId == memberId && p.Status == PTPurchaseStatus.PendingPayment &&
+            p.HoldExpiresAt > nowUtc, cancellationToken) ||
+        await Context.PTPurchases.Where(p => p.MemberUserId == memberId).Where(PersonalTrainingRules.StillRunning(today))
+            .AnyAsync(cancellationToken);
+
     public async Task<IReadOnlyList<PTPurchase>> GetExpiredCheckoutsAsync(DateTime now, int take, CancellationToken cancellationToken = default) =>
         await Context.PTPurchases.Include(p => p.Sessions)
             .Include(p => p.Order!).ThenInclude(o => o.PaymentTransaction)
@@ -251,6 +291,15 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
         Context.TrainerReviews.AnyAsync(r => r.PTPurchaseId == contractId, cancellationToken);
 
     // ── Sessions ─────────────────────────────────────────────────
+
+    public async Task<IReadOnlyList<PTSession>> GetUnrecordedPastSessionsAsync(DateOnly today, int take, CancellationToken cancellationToken = default) =>
+        await Context.PTSessions.Include(s => s.PTPurchase).ThenInclude(p => p.Sessions)
+            .Include(s => s.PTPurchase).ThenInclude(p => p.Order!).ThenInclude(o => o.Items)
+            // Same set as "awaiting attendance" (Scheduled and its reschedule/cancel proposal states); PendingFreeze and Disputed are excluded.
+            .Where(s => (s.SessionStatus == PTSessionStatus.Scheduled || s.SessionStatus == PTSessionStatus.ReschedulePending ||
+                    s.SessionStatus == PTSessionStatus.RescheduleRequested || s.SessionStatus == PTSessionStatus.CancellationPending ||
+                    s.SessionStatus == PTSessionStatus.CancellationRequested) && s.SessionDate < today)
+            .OrderBy(s => s.Id).Take(take).AsSplitQuery().ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<PTSession>> GetExpiredProposalsAsync(DateTime now, int take, CancellationToken cancellationToken = default) =>
         await Context.PTSessions.Include(s => s.PTPurchase).Where(s =>
@@ -333,9 +382,6 @@ public sealed class PersonalTrainingRepository(VfmsDbContext db) : AuditedReposi
                 payment.RefundStatus != null && payment.RefundAmount > 0 && payment.PaidAt != null &&
                 payment.GatewayTransactionReference != null)
             .OrderByDescending(payment => payment.Id).ToListAsync(cancellationToken);
-
-    public Task<VoucherRedemption?> GetRedemptionForOrderAsync(int orderId, CancellationToken cancellationToken = default) =>
-        Context.VoucherRedemptions.Include(r => r.Voucher).SingleOrDefaultAsync(r => r.OrderId == orderId, cancellationToken);
 
     public Task<bool> IsTransferRecordedAsync(PaymentTransaction payment, string reference, CancellationToken cancellationToken = default) =>
         CheckoutRefunds.IsRecorded(Context, payment, reference, cancellationToken);

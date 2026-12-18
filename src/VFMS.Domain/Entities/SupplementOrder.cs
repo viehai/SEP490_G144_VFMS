@@ -20,7 +20,16 @@ public class SupplementOrder : BaseEntity
     public string? DeliveryNote { get; set; }
     public decimal TotalAmount { get; set; }
     public DateTime? CompletedAt { get; set; }
+
+    /// <summary>When a Gym Pickup order became ReadyForPickup; the pickup hold counts from here.</summary>
+    public DateTime? ReadyForPickupAt { get; set; }
     public DateTime? CancelledAt { get; set; }
+
+    /// <summary>Why Staff, a Manager or the system cancelled the order. Empty when the customer cancelled it.</summary>
+    public string? CancellationReason { get; set; }
+
+    /// <summary>Who cancelled the order: the customer, a Staff/Manager account, or null for the system.</summary>
+    public string? CancelledByUserId { get; set; }
 
     // ── Navigation Properties ──────────────────────────────────
     public ApplicationUser Customer { get; set; } = null!;

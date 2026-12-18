@@ -123,6 +123,22 @@ public sealed class PurchaseProposalTests
     }
 
     [Fact]
+    public async Task SecondManagerDecidingAtTheSameMomentGetsAConflict()
+    {
+        var repo = new Repo();
+        var service = Service(repo);
+        var created = await service.CreateAsync(Request(), Staff, null);
+        // Another Manager approves it between loading and saving.
+        repo.BeforeLock = p => p.ProposalStatus = PurchaseProposalStatus.Approved;
+
+        var rejected = await service.RejectAsync(created.Data!.Id, "Quá đắt", Manager, null);
+
+        Assert.Equal("PROPOSAL_CONFLICT", rejected.ErrorCode);
+        Assert.Equal(409, rejected.StatusCode);
+        Assert.Empty((await repo.GetAsync(created.Data.Id))!.Reviews); // no second decision recorded
+    }
+
+    [Fact]
     public async Task ApproveRecordsReviewAndOnlyOnce()
     {
         var repo = new Repo();
@@ -281,6 +297,16 @@ public sealed class PurchaseProposalTests
             string? proposedByUserId, PurchaseProposalStatus? status, bool excludeDrafts, string? search,
             int page, int pageSize, CancellationToken cancellationToken = default) =>
             Task.FromResult<(IReadOnlyList<PurchaseProposal>, int)>((_proposals, _proposals.Count));
+
+        /// <summary>Runs just before the lock, to act as another Manager changing the proposal first.</summary>
+        public Action<PurchaseProposal>? BeforeLock { get; set; }
+
+        public Task<bool> LockAsync(int proposalId, PurchaseProposalStatus expected, CancellationToken cancellationToken = default)
+        {
+            var proposal = _proposals.First(p => p.Id == proposalId);
+            BeforeLock?.Invoke(proposal);
+            return Task.FromResult(proposal.ProposalStatus == expected);
+        }
 
         public Task<PurchaseProposal?> GetAsync(int id, CancellationToken cancellationToken = default) =>
             Task.FromResult(_proposals.FirstOrDefault(p => p.Id == id));

@@ -9,8 +9,27 @@
                 @onclick="() => ShowWeek(_monday.AddDays(7))">Tuần sau →</button>
     </div>
 </div>
-<PTWeeklyGrid Slots="_weekSlots" WeekMonday="_monday" SelectedIds="SelectedIds"
-              SlotSelected="SlotSelected" SlotContent="SlotContent" />
+@if (Skipped.Count > 0)
+{
+    <PTWeeklyGrid Slots="_weekSlots" WeekMonday="_monday">
+        <SlotContent Context="slot">
+            <div class="pt-calendar-slot @(slot.TemplateId < 0 ? "pt-proposed-slot" : null)">
+                <small><strong>@Time(slot.StartTime) – @Time(slot.EndTime)</strong></small>
+                @if (slot.TemplateId < 0)
+                {
+                    <small><strong>Buổi bị trùng</strong></small>
+                    <small>Không tập tại ca này vì bạn hoặc huấn luyện viên đã có lịch khác.</small>
+                }
+                @if (slot.BlockedReason is { } note) { <small>@note</small> }
+            </div>
+        </SlotContent>
+    </PTWeeklyGrid>
+}
+else
+{
+    <PTWeeklyGrid Slots="_weekSlots" WeekMonday="_monday" SelectedIds="SelectedIds"
+                  SlotSelected="SlotSelected" SlotContent="SlotContent" />
+}
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<PTCalendarSlot> Slots { get; set; } = [];
@@ -21,6 +40,8 @@
     [Parameter] public bool StartCurrentWeek { get; set; }
     /// <summary>UC 4.2 Step 9: sessions moved to the end because a date was busy; shown with a note.</summary>
     [Parameter] public IReadOnlyCollection<PTCalendarSlot> Moved { get; set; } = [];
+    /// <summary>Original busy occurrences, paired in order with Moved for the read-only purchase preview.</summary>
+    [Parameter] public IReadOnlyCollection<PTCalendarSlot> Skipped { get; set; } = [];
 
     private DateOnly _monday;
     private DateOnly _currentMonday;
@@ -54,8 +75,24 @@
         var end = WeekEnd;
         _weekSlots = Slots.Where(slot => slot.Date >= monday && slot.Date <= end)
             .Select(slot => new PTWeeklySlot(slot.TemplateId, slot.Date.DayOfWeek, slot.StartTime, slot.EndTime,
-                Moved.Contains(slot) ? "Buổi dời ra sau" : null))
+                Moved.Contains(slot) ? MovedNote(slot) : null))
+            .Concat(Skipped.Select((slot, index) => (slot, index))
+                .Where(item => item.slot.Date >= monday && item.slot.Date <= end)
+                .Select(item => new PTWeeklySlot(-item.index - 1, item.slot.Date.DayOfWeek,
+                    item.slot.StartTime, item.slot.EndTime, ReplacementNote(item.index))))
             .ToArray();
+    }
+
+    private string ReplacementNote(int index) => Moved.ElementAtOrDefault(index) is { } replacement
+        ? $"Xếp bù: {Date(replacement.Date)} · {Time(replacement.StartTime)}–{Time(replacement.EndTime)}."
+        : "Buổi này đã được xếp bù sang ca khác.";
+
+    private string MovedNote(PTCalendarSlot slot)
+    {
+        var index = Moved.ToList().IndexOf(slot);
+        return Skipped.ElementAtOrDefault(index) is { } original
+            ? $"Xếp bù cho buổi {Date(original.Date)} · {Time(original.StartTime)}–{Time(original.EndTime)}."
+            : "Buổi dời ra sau";
     }
 
     private static DateOnly MondayOf(DateOnly date) => date.AddDays(-DayIndex(date.DayOfWeek));

@@ -60,6 +60,10 @@ public sealed partial class MembershipPurchaseService(
                     return Result<MembershipPurchaseResponse>.Failure(
                         "Một hoặc nhiều gói tập không còn mở bán hoặc chưa có cấu hình thanh toán hợp lệ.", "PLAN_NOT_PURCHASABLE");
 
+                if (!CanUsePlan(purchaser!, plan) || !CanUsePlan(beneficiary!, plan))
+                    return Result<MembershipPurchaseResponse>.Failure(
+                        "Huấn luyện viên chỉ mua được gói Yoga hoặc gói PT, không mua gói gym.", "TRAINER_PLAN_NOT_ALLOWED", 403);
+
                 if (yogaOpen.TryGetValue(plan.Id, out var hasBookableClass) && !hasBookableClass)
                     return Result<MembershipPurchaseResponse>.Failure(
                         $"Hiện chưa có lớp Yoga đang mở đăng ký phù hợp với “{plan.Name}”. Vui lòng chọn gói khác hoặc thử lại sau.",
@@ -133,9 +137,13 @@ public sealed partial class MembershipPurchaseService(
             return Result<SepayWebhookResponse>.Failure(verified.ErrorMessage!, verified.ErrorCode!, verified.StatusCode);
 
         var transfer = verified.Data!;
-        var renewalPurchaserId = await repository.FindRenewalPurchaserAsync(transfer.OrderNumber, ct);
+        var keys = await repository.FindSettlementKeysAsync(transfer.OrderNumber, ct);
+        var renewalPurchaserId = keys?.RenewalPurchaserId;
         return await repository.ExecuteInSerializableTransactionAsync(async () =>
         {
+            // Follow the voucher application lock order. The pre-read only identifies the lock
+            // to take. The actual redemption and its amount are checked on the locked order.
+            var campaign = keys?.VoucherId is { } id ? await repository.LockVoucherAsync(id, ct) : null;
             // Renewal creation and callbacks lock the member before inspecting renewal orders.
             if (renewalPurchaserId is not null)
                 await repository.LockUsersAsync([renewalPurchaserId], ct);
@@ -147,13 +155,17 @@ public sealed partial class MembershipPurchaseService(
             if (order.OrderStatus == OrderStatus.Paid && payment.GatewayTransactionReference == transfer.TransactionId)
                 return Result<SepayWebhookResponse>.Success(new(true));
 
+            var review = await repository.FindTransferReviewAsync(transfer.TransactionId, ct);
+            if (review is not null && review.OrderId != order.Id)
+                return PaymentRejected<SepayWebhookResponse>();
+
             if (order.Items.Count == 0)
             {
-                var lockerResult = lockerPayment is null ? null : await lockerPayment.TryFulfillAsync(order, transfer, ct);
+                var lockerResult = lockerPayment is null ? null : await lockerPayment.TryFulfillAsync(order, transfer, campaign, ct);
                 return lockerResult ?? OrderNotFound<SepayWebhookResponse>();
             }
 
-            var ptResult = ptPayment is null ? null : await ptPayment.TryFulfillAsync(order, transfer, ct);
+            var ptResult = ptPayment is null ? null : await ptPayment.TryFulfillAsync(order, transfer, campaign, ct);
             if (ptResult is not null)
                 return ptResult;
 
@@ -161,20 +173,62 @@ public sealed partial class MembershipPurchaseService(
             var awaitingSettlement = (order.OrderStatus, payment.PaymentStatus) is
                 (OrderStatus.Pending, PaymentStatus.Pending) or (OrderStatus.Expired, PaymentStatus.Cancelled);
             var createdSecond = DateTimeOffset.FromUnixTimeSeconds(Utc(order.CreatedAt).ToUnixTimeSeconds());
-            if (!awaitingSettlement ||
-                !HasSafeVoucherSettlement(order) ||
-                payment.AmountDue != transfer.Amount ||
-                transfer.TransferredAt < createdSecond ||
-                transfer.TransferredAt >= ExpiresAt(order) ||
+            if (transfer.TransferredAt < createdSecond ||
+                (review is not null && (review.ResolvedAt is not null || review.Reason != "AmountMismatch" ||
+                    review.Amount == transfer.Amount)) ||
                 await repository.SepayReferenceUsedAsync(transfer.TransactionId, ct))
                 return PaymentRejected<SepayWebhookResponse>();
 
-            if (renewalPurchaserId is not null && !await PrepareRenewalFulfillmentAsync(order, ct))
+            // A rejected membership checkout may still represent a verified incoming transfer.
+            var reason = order.OrderStatus == OrderStatus.Paid ? "ExtraTransfer" :
+                payment.AmountDue != transfer.Amount ? "AmountMismatch" :
+                transfer.TransferredAt >= ExpiresAt(order) ? "LateTransfer" :
+                !awaitingSettlement ? "CheckoutUnfulfilled" : null;
+            VoucherRedemption? restore = null;
+            if (reason is null && !HasSafeVoucherSettlement(order))
+            {
+                var subtotal = order.Items.Sum(i => i.UnitPriceSnapshot);
+                if (order.OrderStatus == OrderStatus.Expired &&
+                    order.VoucherRedemption is { RedemptionStatus: VoucherRedemptionStatus.Released } released &&
+                    subtotal - released.DiscountAmount == payment.AmountDue &&
+                    await VoucherCheckoutRules.CanRestoreAsync(repository, campaign, released, order.Purchaser,
+                        subtotal, clock.GetUtcNow().UtcDateTime, ct))
+                    restore = released;
+                else
+                    reason = "VoucherUnavailable";
+            }
+            if (reason is null && renewalPurchaserId is not null && !await PrepareRenewalFulfillmentAsync(order, ct))
+                reason = "CheckoutUnfulfilled";
+            if (reason is not null)
+            {
+                if (review is null)
+                {
+                    repository.Add(new TransferReview
+                    {
+                        OrderId = order.Id, GatewayReference = transfer.TransactionId, Amount = transfer.Amount,
+                        ReceivedAt = transfer.TransferredAt.UtcDateTime, Reason = reason
+                    });
+                    repository.Add(new Notification
+                    {
+                        RecipientUserId = order.PurchaserUserId, NotificationType = "Payment",
+                        Title = "Thanh toán cần xác minh",
+                        Message = $"Khoản chuyển {transfer.Amount:N0} VND của đơn {order.OrderNumber} chưa được áp dụng. " +
+                            "Vui lòng liên hệ lễ tân để được hỗ trợ.",
+                        EntityType = nameof(Order), EntityId = order.Id, NotifiedAt = clock.GetUtcNow().UtcDateTime
+                    });
+                    await repository.SaveChangesAsync(ct);
+                }
                 return PaymentRejected<SepayWebhookResponse>();
+            }
 
+            // A corrected valid callback supersedes an open discrepancy on this same order.
+            // Preserve the original evidence and remove it from the queue atomically with settlement.
+            if (review is not null) review.IsDeleted = true;
+            // A rejected renewal must not reserve a voucher or cancel its replacement.
+            if (restore is not null) restore.RedemptionStatus = VoucherRedemptionStatus.Reserved;
             await FulfillAsync(order, transfer.Amount, transfer.TransferredAt, transfer.TransactionId, ct);
             return Result<SepayWebhookResponse>.Success(new(true));
-        }, ct);
+        }, ct, retryDeadlocks: true);
     }
 
     public Task<Result<MembershipPurchaseResponse>> ConfirmCashAsync(
@@ -209,21 +263,28 @@ public sealed partial class MembershipPurchaseService(
             return Result<MembershipPurchaseResponse>.Success(ToResponse(order, OrderStatus.Paid));
         }, ct);
 
-    public Task ExpireOrdersAsync(CancellationToken ct) =>
-        repository.ExecuteInSerializableTransactionAsync(async () =>
+    public async Task ExpireOrdersAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var online = now - OnlineWindow;
+        var cash = now - CashWindow;
+        var numbers = await repository.ListExpiredOrderNumbersAsync(online, cash, ct);
+        foreach (var number in numbers)
         {
-            var now = clock.GetUtcNow().UtcDateTime;
-            var expired = await repository.LoadExpiredOrdersAsync(now - OnlineWindow, now - CashWindow, ct);
-            foreach (var order in expired)
+            await repository.ExecuteInSerializableTransactionAsync(async () =>
             {
+                // A payment may have committed after selection. Recheck under the order lock.
+                var order = await repository.FindExpiredOrderForUpdateAsync(number, online, cash, ct);
+                if (order is null) return false;
                 order.OrderStatus = OrderStatus.Expired;
                 order.PaymentTransaction!.PaymentStatus = PaymentStatus.Cancelled;
                 if (order.VoucherRedemption is { RedemptionStatus: VoucherRedemptionStatus.Reserved } reservation)
                     reservation.RedemptionStatus = VoucherRedemptionStatus.Released;
-            }
-            await repository.SaveChangesAsync(ct);
-            return expired.Count;
-        }, ct);
+                await repository.SaveChangesAsync(ct);
+                return true;
+            }, ct, retryDeadlocks: true);
+        }
+    }
 
     private async Task FulfillAsync(
         Order order, decimal amount, DateTimeOffset transferredAt, string? gatewayReference, CancellationToken ct)
@@ -393,8 +454,24 @@ public sealed partial class MembershipPurchaseService(
         ? days.Value - 1 <= DateOnly.MaxValue.DayNumber - start.DayNumber
         : months is > 0 && months.Value <= (DateOnly.MaxValue.Year - start.Year) * 12 + 12 - start.Month;
 
+    private const string YogaInstructorRole = "YogaInstructor";
+
+    // A trainer may learn yoga or train with another PT, but never holds a gym plan.
     private static bool CanPurchase(ApplicationUser? user) =>
-        IsActive(user) && (HasRole(user!, UserRole.Customer) || HasRole(user!, UserRole.Member));
+        IsActive(user) && (HasRole(user!, UserRole.Customer) || HasRole(user!, UserRole.Member) || IsTrainerLearner(user!));
+
+    private static bool IsTrainerLearner(ApplicationUser user) =>
+        HasRole(user, UserRole.PT) || user.UserRoles.Any(link => link.Role.RoleName == YogaInstructorRole);
+
+    // Customers and Members buy any plan. A PT trainer buys yoga-only or PT-only plans; a Yoga Instructor buys PT-only plans.
+    private static bool CanUsePlan(ApplicationUser user, Package plan)
+    {
+        if (HasRole(user, UserRole.Customer) || HasRole(user, UserRole.Member)) return true;
+        if (HasRole(user, UserRole.PT))
+            return plan.Components.All(c => c.ComponentType is ComponentType.YOGA) || plan.Components.All(c => c.ComponentType is ComponentType.PT);
+        return user.UserRoles.Any(link => link.Role.RoleName == YogaInstructorRole) &&
+            plan.Components.All(c => c.ComponentType == ComponentType.PT);
+    }
 
     private static bool IsActive(ApplicationUser? user) =>
         user is { AccountStatus: AccountStatus.Active, IsBanned: false };

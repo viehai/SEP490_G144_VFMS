@@ -12,4 +12,8 @@ public static class ClaimsPrincipalExtensions
             user.FindFirstValue(ClaimTypes.NameIdentifier);
         return string.IsNullOrWhiteSpace(userId) ? null : userId;
     }
+
+    /// <summary>True for roles that buy and use gym, PT or Yoga packages (trainers may learn each other's discipline).</summary>
+    public static bool IsPackageUser(this ClaimsPrincipal user) =>
+        user.IsInRole("Member") || user.IsInRole("Customer") || user.IsInRole("PT") || user.IsInRole("YogaInstructor");
 }

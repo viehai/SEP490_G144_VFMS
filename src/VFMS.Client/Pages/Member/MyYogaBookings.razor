@@ -1,7 +1,8 @@
 @page "/yoga/my-bookings"
 @layout PublicLayout
-@attribute [Authorize(Roles = "Member")]
+@attribute [Authorize(Roles = "Member,PT,YogaInstructor")]
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using VFMS.Client.Components.Operations
 @using VFMS.Contracts.Yoga
 @inject VfmsApiClient Api
@@ -15,7 +16,9 @@
         <div class="space-y-2">
             <p class="text-[10px] font-bold tracking-[.18em] text-[#B83A3A]">VICTOR FITNESS / YOGA</p>
             <h1 id="bookings-title" class="font-['Montserrat',sans-serif] text-3xl font-black text-[#242424]">Lịch yoga của tôi</h1>
-            <p class="text-sm text-[#6F6966]">Lớp đã đặt, lịch sử tham gia và danh sách chờ.</p>
+            <p class="text-sm text-[#6F6966]">@(_instructorOnly
+                ? "Bạn có thể xem các lớp đã đăng ký trước khi trở thành HLV Yoga và hủy chỗ khi còn hạn."
+                : "Lớp đã đặt, lịch sử tham gia và danh sách chờ.")</p>
         </div>
         <a href="/yoga/schedule" class="text-sm font-semibold text-[#B83A3A] underline underline-offset-4">Xem thời khóa biểu →</a>
     </header>
@@ -39,7 +42,13 @@
         {
             @if (_data.Upcoming.Count == 0)
             {
-                <p class="@Ui.Card text-sm text-[#6F6966]">Bạn chưa đặt lớp nào. <a href="/yoga/schedule" class="font-semibold text-[#B83A3A] underline">Đặt lớp yoga</a>.</p>
+                <p class="@Ui.Card text-sm text-[#6F6966]">
+                    Bạn chưa có lớp Yoga nào sắp tới.
+                    @if (!_instructorOnly)
+                    {
+                        <a href="/yoga/schedule" class="font-semibold text-[#B83A3A] underline">Đặt lớp yoga</a>
+                    }
+                </p>
             }
             else
             {
@@ -73,7 +82,9 @@
                                     {
                                         <p id="hold-@b.BookingId" class="flex items-start gap-1.5 text-sm font-semibold text-[#B45309]">
                                             <svg aria-hidden="true" class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg>
-                                            <span>Gói yoga của bạn đã hết hạn nên chỗ đang được tạm giữ. Mua gói mới để tiếp tục tham gia lớp này.</span>
+                                            <span>@(_instructorOnly
+                                                ? "Gói Yoga không còn hiệu lực cho buổi này. Vui lòng liên hệ lễ tân để được hỗ trợ."
+                                                : "Gói yoga của bạn đã hết hạn nên chỗ đang được tạm giữ. Mua gói mới để tiếp tục tham gia lớp này.")</span>
                                         </p>
                                         <p class="text-sm text-[#242424]">@b.StartTime.ToString("HH:mm")–@b.EndTime.ToString("HH:mm")</p>
                                     }
@@ -97,7 +108,7 @@
                                 }
                                 else
                                 {
-                                    @if (b.OnHold)
+                                    @if (b.OnHold && !_instructorOnly)
                                     {
                                         <a href="@BuyNewHref(b.DifficultyLevel)" aria-describedby="hold-@b.BookingId"
                                            class="inline-flex min-h-[44px] items-center rounded-lg bg-[#B83A3A] px-5 py-2 text-sm font-semibold text-white hover:bg-[#9F2F2F] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B83A3A]">Mua gói mới</a>
@@ -137,7 +148,7 @@
                                 <div class="flex items-center gap-3">
                                     <StatusBadge Status="@(p.Result switch { "Attended" => "Attended", "No-show" => "NoShow", _ => "Inactive" })"
                                                  Label="@(p.Result switch { "Attended" => "Có mặt", "No-show" => "Vắng", _ => "Chưa điểm danh" })" />
-                                    @if (p.Result == "Attended" && p.YogaClassId > 0)
+                                    @if (!_instructorOnly && p.Result == "Attended" && p.YogaClassId > 0)
                                     {
                                         @* GBR-148: attending a session lets the member review the class. *@
                                         <a href="@($"/yoga/classes/{p.YogaClassId}#review")" class="text-xs font-semibold text-[#B83A3A] underline underline-offset-2">Đánh giá lớp</a>
@@ -239,7 +250,15 @@
         _ => _data?.Cancelled?.Count ?? 0
     };
 
-    protected override Task OnInitializedAsync() => Load();
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    private bool _instructorOnly;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = AuthState is null ? null : (await AuthState).User;
+        _instructorOnly = user?.IsInRole("YogaInstructor") == true && !user.IsInRole("PT") && !user.IsInRole("Member");
+        await Load();
+    }
 
     /// <summary>"Hôm nay · còn 3 giờ", "Ngày mai", "Còn 5 ngày", counted in gym time (UTC+7). Soon = today or tomorrow.</summary>
     public static (string Text, bool Soon) Countdown(MyYogaBookingResponse b, DateTime? utcNow = null)

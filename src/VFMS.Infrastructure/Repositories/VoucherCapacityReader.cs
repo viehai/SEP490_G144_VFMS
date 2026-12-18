@@ -9,7 +9,7 @@ namespace VFMS.Infrastructure.Repositories;
 public static class VoucherCapacityReader
 {
     public static async Task<Dictionary<int, VoucherCapacity>> ReadForUserAsync(VfmsDbContext db,
-        int[] voucherIds, string purchaserId, CancellationToken ct)
+        int[] voucherIds, string purchaserId, CancellationToken ct, int? requiredGrantId = null)
     {
         var result = voucherIds.Distinct().ToDictionary(id => id, _ => new VoucherCapacity());
         if (result.Count == 0) return result;
@@ -28,6 +28,7 @@ public static class VoucherCapacityReader
             result[total.Id] = new(total.Confirmed, total.Reserved, total.OwnConfirmed, total.OwnReserved);
 
         var grants = await db.Set<VoucherGrant>().Where(g => !g.IsDeleted && voucherIds.Contains(g.VoucherId) && g.UserId == purchaserId &&
+                (!requiredGrantId.HasValue || g.Id == requiredGrantId) &&
                 !committed.Any(r => r.VoucherGrantId == g.Id)).GroupBy(g => g.VoucherId)
             .Select(g => new { Id = g.Key, FirstId = g.Min(x => x.Id), Available = g.Count() }).ToListAsync(ct);
         foreach (var grant in grants)

@@ -130,6 +130,9 @@ namespace VFMS.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<bool>("TrainerGymAccessRevoked")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
 
@@ -700,7 +703,8 @@ namespace VFMS.Infrastructure.Migrations
                         .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("EquipmentCode")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<string>("EquipmentDescriptionUrl")
                         .HasColumnType("nvarchar(max)");
@@ -744,6 +748,10 @@ namespace VFMS.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CatalogCategoryId");
+
+                    b.HasIndex("EquipmentCode")
+                        .IsUnique()
+                        .HasFilter("[EquipmentCode] IS NOT NULL");
 
                     b.HasIndex("GymId");
 
@@ -1076,6 +1084,9 @@ namespace VFMS.Infrastructure.Migrations
                     b.Property<string>("PhoneNumber")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("PickupHoldHours")
+                        .HasColumnType("int");
+
                     b.Property<int>("RenewalAdvanceDays")
                         .HasColumnType("int");
 
@@ -1130,9 +1141,6 @@ namespace VFMS.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("IsPinned")
-                        .HasColumnType("bit");
-
                     b.Property<DateTime>("PublishedAt")
                         .HasColumnType("datetime2");
 
@@ -1160,7 +1168,7 @@ namespace VFMS.Infrastructure.Migrations
 
                     b.HasIndex("GymId");
 
-                    b.HasIndex("Status", "IsPinned", "PublishedAt");
+                    b.HasIndex("Status", "PublishedAt");
 
                     b.ToTable("GymAnnouncements");
                 });
@@ -1253,6 +1261,12 @@ namespace VFMS.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("BelongingsReleasedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("BelongingsReleasedByUserId")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -2843,8 +2857,16 @@ namespace VFMS.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<DateTime?>("CancelledAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("CancelledByUserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("datetime2");
@@ -2879,6 +2901,9 @@ namespace VFMS.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("ReadyForPickupAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("RecipientName")
                         .HasColumnType("nvarchar(max)");
@@ -3055,6 +3080,9 @@ namespace VFMS.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AcknowledgedGymMembershipIds")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("ApplicantUserId")
                         .HasColumnType("nvarchar(128)");
@@ -3365,6 +3393,64 @@ namespace VFMS.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("TrainerRoles");
+                });
+
+            modelBuilder.Entity("VFMS.Domain.Entities.TransferReview", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("GatewayReference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ResolutionNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ResolvedByUserId")
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GatewayReference")
+                        .IsUnique();
+
+                    b.HasIndex("ResolvedByUserId");
+
+                    b.HasIndex("OrderId", "ResolvedAt");
+
+                    b.ToTable("TransferReviews");
                 });
 
             modelBuilder.Entity("VFMS.Domain.Entities.UploadedImage", b =>
@@ -5187,6 +5273,24 @@ namespace VFMS.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("VFMS.Domain.Entities.TransferReview", b =>
+                {
+                    b.HasOne("VFMS.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VFMS.Domain.Entities.ApplicationUser", "ResolvedBy")
+                        .WithMany()
+                        .HasForeignKey("ResolvedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Order");
+
+                    b.Navigation("ResolvedBy");
                 });
 
             modelBuilder.Entity("VFMS.Domain.Entities.Voucher", b =>

@@ -428,6 +428,10 @@ public sealed partial class CompetitionService : ICompetitionService
         if (join.Status == CompetitionJoinStatus.Completed)
             return Result<CompetitionParticipantResponse>.Failure(
                 "This result was already confirmed by the Manager.", "COMPETITION_RESULT_ALREADY_CONFIRMED", 409);
+        if (join.Competition.StartDate > _clock.GetUtcNow().UtcDateTime)
+            return Result<CompetitionParticipantResponse>.Failure(
+                "A competition can only receive results after it has started.",
+                "COMPETITION_NOT_STARTED", 409);
 
         var before = $"Score={join.Score}; Rank={join.Rank}; Note={join.Note}";
         join.Score = request.Score;

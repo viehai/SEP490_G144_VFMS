@@ -28,16 +28,23 @@ public interface IPersonalTrainingRepository : IAuditedRepository
     Task<IReadOnlyList<string>> GetGymManagerIdsAsync(string trainerUserId, CancellationToken cancellationToken = default);
     Task<IReadOnlyDictionary<string, string>> GetManagerNamesAsync(CancellationToken cancellationToken = default);
     Task<string?> GetUserNameAsync(string userId, CancellationToken cancellationToken = default);
-    Task<int?> GetRoleIdAsync(string roleName, CancellationToken cancellationToken = default);
-    Task<ApplicationUserRole?> GetRoleAssignmentAsync(string userId, int roleId, CancellationToken cancellationToken = default);
+    Task ReturnTrainerToCustomerOrMemberAsync(string userId, DateOnly today, CancellationToken cancellationToken);
     /// <summary>The active profile of a trainer whose Trainer Role is PT.</summary>
     Task<TrainerProfile?> GetPTProfileAsync(string trainerUserId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TrainerProfile>> GetNotAcceptingProfilesAsync(CancellationToken cancellationToken = default);
+    /// <summary>Accepting trainers that still carry accumulated 'Not Accepting' days (GBR-104 reset check).</summary>
+    Task<IReadOnlyList<TrainerProfile>> GetAcceptingProfilesWithAccruedDaysAsync(CancellationToken cancellationToken = default);
 
     // ── Schedule ─────────────────────────────────────────────────
+    /// <summary>The member's confirmed PT sessions with trainer and gym loaded.</summary>
+    Task<IReadOnlyList<PTSession>> GetMemberTrainingSessionsAsync(string memberUserId, DateOnly from, DateOnly through,
+        CancellationToken cancellationToken = default);
+    /// <summary>The member's confirmed Yoga sessions within the requested dates.</summary>
+    Task<IReadOnlyList<MemberTrainingSlot>> GetMemberYogaScheduleAsync(string memberUserId, DateOnly from, DateOnly through,
+        CancellationToken cancellationToken = default);
     /// <summary>The trainer's published weekly slots.</summary>
     Task<IReadOnlyList<PTAvailability>> GetPublishedSlotsAsync(string trainerUserId, CancellationToken cancellationToken = default);
-    /// <summary>Sessions that occupy time between the dates for the trainer or the member (live checkout holds included).</summary>
+    /// <summary>Sessions and live holds involving either user as a trainer or learner, regardless of their side in this booking.</summary>
     Task<IReadOnlyList<PTSession>> GetOccupyingSessionsAsync(DateTime now, DateOnly from, DateOnly through,
         string? trainerUserId, string? memberUserId, int? ignoreSessionId = null, int? ignorePurchaseId = null,
         CancellationToken cancellationToken = default);
@@ -74,6 +81,8 @@ public interface IPersonalTrainingRepository : IAuditedRepository
         bool historical, int page, int pageSize, CancellationToken cancellationToken = default);
     /// <summary>GBR-14: true while the trainer has a contract still running, make-up period included.</summary>
     Task<bool> HasRunningContractAsync(string trainerUserId, DateOnly today, CancellationToken cancellationToken = default);
+    /// <summary>One PT at a time: a Member has a running contract, or an unexpired order awaiting payment, with any PT.</summary>
+    Task<bool> HasOpenPTContractAsync(string memberId, DateOnly today, DateTime nowUtc, CancellationToken cancellationToken = default);
     /// <summary>Unpaid checkouts whose hold has expired, with sessions, payment and voucher loaded.</summary>
     Task<IReadOnlyList<PTPurchase>> GetExpiredCheckoutsAsync(DateTime now, int take, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<int>> GetReviewedContractIdsAsync(string memberId, CancellationToken cancellationToken = default);
@@ -81,6 +90,8 @@ public interface IPersonalTrainingRepository : IAuditedRepository
 
     // ── Sessions ─────────────────────────────────────────────────
     /// <summary>Change requests and make-up proposals past their answer deadline.</summary>
+    /// <summary>UC 4.6 step 6.3: Scheduled sessions dated before today with the contract's sessions loaded.</summary>
+    Task<IReadOnlyList<PTSession>> GetUnrecordedPastSessionsAsync(DateOnly today, int take, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PTSession>> GetExpiredProposalsAsync(DateTime now, int take, CancellationToken cancellationToken = default);
     /// <summary>The session with its contract's sessions and freezes loaded.</summary>
     Task<PTSession?> GetSessionWithContractAsync(int id, CancellationToken cancellationToken = default, string? trainerId = null);
@@ -101,7 +112,6 @@ public interface IPersonalTrainingRepository : IAuditedRepository
 
     // ── Payments and vouchers (UC 4.4) ───────────────────────────
     Task<IReadOnlyList<PaymentTransaction>> GetRefundsAsync(int paymentId, CancellationToken cancellationToken = default);
-    Task<VoucherRedemption?> GetRedemptionForOrderAsync(int orderId, CancellationToken cancellationToken = default);
     Task<bool> IsTransferRecordedAsync(PaymentTransaction payment, string reference, CancellationToken cancellationToken = default);
     void RecordExtraTransfer(PaymentTransaction payment, SepayTransfer transfer, DateTime now);
     void RecordUnappliedTransfer(PaymentTransaction payment, SepayTransfer transfer, DateTime now);
@@ -133,7 +143,7 @@ public interface IPersonalTrainingService
     Task<Result<MembershipFreezeDocumentContent>> FreezeDocument(string actor, int id, CancellationToken ct);
     Task<Result<PTFreezePreview>> PreviewFreeze(string actor, int id, CancellationToken ct);
     Task<Result<PTFreezeResponse>> DecideFreeze(string actor, int id, PTFreezeDecision input, CancellationToken ct);
-    /// <summary>Sends a withdraw request; the Manager decides (see NewScope.txt).</summary>
+    /// <summary>Sends a withdraw request; the Manager decides.</summary>
     Task<Result<PTFreezeResponse>> WithdrawFreeze(string actor, int id, CancellationToken ct);
     Task<Result<IReadOnlyList<PTRescheduleSlot>>> FreezeSlotOptions(string actor, int contractId, PTFreezeSlotOptionsRequest input, CancellationToken ct);
     Task<Result<PTWithdrawPreview>> PreviewWithdraw(string actor, int id, CancellationToken ct);
@@ -145,6 +155,7 @@ public interface IPersonalTrainingService
     Task<Result<PTSessionResponse>> RequestReschedule(string actor, int id, PTRescheduleRequest request, CancellationToken ct);
     Task<Result<PTSessionResponse>> DecideReschedule(string actor, int id, PTRescheduleDecision request, CancellationToken ct);
     Task<Result<IReadOnlyList<PTTeachingSlot>>> TeachingSchedule(string actor, DateOnly from, CancellationToken ct);
+    Task<Result<IReadOnlyList<MemberTrainingSlot>>> MemberSchedule(string actor, DateOnly from, CancellationToken ct);
     Task<Result<IReadOnlyList<PTContractResponse>>> MyContracts(string actor, int? id, CancellationToken ct);
     Task<Result<PagedResponse<PTContractResponse>>> ContractPage(string actor, int page, string? trainerId, CancellationToken ct, bool? completed = null);
     Task<Result<PagedResponse<PTAssignedMember>>> AssignedPage(string actor, string? search, bool historical, int page, CancellationToken ct);
@@ -166,4 +177,5 @@ public interface IPersonalTrainingService
     Task<Result<int>> RemindPendingFreezes(CancellationToken ct);
     Task ExpireInactiveTrainers(DateOnly today, CancellationToken ct);
     Task ExpirePending(CancellationToken ct);
+    Task AutoCompleteUnrecordedSessions(CancellationToken ct);
 }

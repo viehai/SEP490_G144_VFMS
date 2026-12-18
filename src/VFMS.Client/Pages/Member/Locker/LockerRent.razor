@@ -4,7 +4,7 @@
 @using VFMS.Client.Components.Operations
 @using VFMS.Client.Components.Lockers
 @using VFMS.Contracts.Lockers
-@attribute [Authorize(Roles = "Member")]
+@attribute [Authorize(Roles = "Customer,Member,PT,YogaInstructor")]
 @inject LockerApiClient Api
 @inject ToastService Toasts
 @inject NavigationManager Navigation
@@ -46,6 +46,7 @@
 
         <div class="@Ui.Card space-y-3">
             <h2 class="text-sm font-bold">2. Chọn tủ</h2>
+            <p role="status" class="text-sm">@AvailabilitySummary()</p>
             <LockerGrid Slots="_grid" SelectedId="_lockerId" Selectable="s => s.Status == AvailableStatus && !_busy" OnSelect="s => _lockerId = s.Id" />
         </div>
 
@@ -53,7 +54,7 @@
         {
             <div class="@Ui.Card space-y-3">
                 <p class="text-sm">Tổng thanh toán: <strong>@OperationsText.Money(chosen.RentalFee + chosen.Deposit)</strong> (phí thuê + cọc chìa, cọc được hoàn khi trả chìa đúng hạn).</p>
-                <p class="text-xs text-vfms-text-secondary">Tủ được giữ 20 phút. Bạn cần bấm "Tiếp tục thanh toán" và chuyển khoản trong 15 phút kể từ lúc đặt.</p>
+                <p class="text-xs text-vfms-text-secondary">Chọn phương thức thanh toán trong 15 phút kể từ lúc đặt. Nếu trả tiền mặt tại quầy, tủ tháng được giữ 24 giờ từ lúc đặt. Với VietQR, bạn có 15 phút để chuyển khoản và tủ được giữ 20 phút.</p>
                 <button type="button" class="@Ui.PrimaryButton" disabled="@(_busy || _lockerId is null)" @onclick="RentAsync">@(_busy ? "Đang giữ tủ…" : "Giữ tủ và tiếp tục")</button>
             </div>
         }
@@ -68,6 +69,19 @@
     private readonly CancellationTokenSource _lifetime = new();
     private LockerPolicy[] _policies = [];
     private LockerSlot[] _grid = [];
+
+    // Tells the member why a locker cannot be picked: only "Available" lockers are selectable.
+    private string AvailabilitySummary()
+    {
+        var available = _grid.Count(s => s.Status == AvailableStatus);
+        if (available > 0) return $"Còn trống {available}/{_grid.Length} tủ. Chỉ chọn được tủ còn trống.";
+        var counts = _grid.GroupBy(s => s.Status).ToDictionary(g => g.Key, g => g.Count());
+        string Part(string status, string label) => counts.TryGetValue(status, out var n) && n > 0 ? $"{label}: {n}" : null!;
+        var parts = new[] { Part("Occupied", "đang thuê"), Part("Reserved", "đang giữ chỗ"), Part("Overdue", "quá hạn"), Part("Maintenance", "bảo trì") }
+            .Where(p => p is not null);
+        return _grid.Length == 0 ? "Chưa có tủ nào trong phòng tập."
+            : "Hiện chưa có tủ trống" + (parts.Any() ? " (" + string.Join(", ", parts) + ")." : ".");
+    }
     private int _policyId;
     private int? _lockerId;
     private string? _rules;

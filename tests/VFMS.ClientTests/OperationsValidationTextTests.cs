@@ -63,6 +63,13 @@ public sealed class OperationsValidationTextTests
     [Theory]
     [InlineData("'Purchase Price' must be greater than or equal to '0'.", "Giá mua không được là số âm.")]
     [InlineData("'Min Price' must be greater than or equal to '0'.", "Giá từ không được là số âm.")]
+    [InlineData("'Purchase Price' phải lớn hơn hoặc bằng với '0'.", "Giá mua không được là số âm.")]
+    [InlineData("'Min Price' phải lớn hơn hoặc bằng với '0'.", "Giá từ không được là số âm.")]
+    [InlineData("'Max Price' phải lớn hơn hoặc bằng với '0'.", "Giá đến không được là số âm.")]
+    [InlineData("'Renewal Advance Days' phải lớn hơn hoặc bằng với '0'.", "Số ngày nhắc gia hạn không được là số âm.")]
+    [InlineData("'Renewal Grace Days' phải lớn hơn hoặc bằng với '0'.", "Số ngày ân hạn không được là số âm.")]
+    [InlineData("'Equipment Id' phải lớn hơn '0'.", "Vui lòng chọn thiết bị.")]
+    [InlineData("Độ dài tối đa của 'Note' phải là 1000 kí tự hoặc ít hơn. Bạn đã nhập 2001 kí tự.", "Nội dung vượt quá độ dài cho phép.")]
     [InlineData("'Page' must be between 1 and 1000000. You entered 0.", "Trang phải từ 1 đến 1.000.000.")]
     [InlineData("Stock must be between 0 and 100000.", "Tồn kho phải từ 0 đến 100.000.")]
     [InlineData("Maximum price must not be less than the minimum price.", "Giá đến không được nhỏ hơn giá từ.")]
@@ -71,7 +78,7 @@ public sealed class OperationsValidationTextTests
 
     [Theory]
     [InlineData("BANNED_WORD_EXISTS", "Từ khóa này đã có trong danh sách.")]
-    [InlineData("BUSINESS_REPORT_PERIOD_IN_FUTURE", "Kỳ báo cáo chưa kết thúc. Hãy chọn một kỳ đã qua.")]
+    [InlineData("BUSINESS_REPORT_PERIOD_IN_FUTURE", "Kỳ báo cáo chưa kết thúc (gồm cả hôm nay). Hãy chọn một kỳ đã kết thúc trước hôm nay.")]
     [InlineData("GYM_SETTINGS_INVALID_HOURS", "Giờ mở cửa phải sớm hơn giờ đóng cửa.")]
     public void SystemConfigurationErrorsAreVietnamese(string code, string expected) =>
         Assert.Equal(expected, OperationsText.ErrorMessage(code));

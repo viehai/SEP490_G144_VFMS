@@ -1,7 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
-using VFMS.Infrastructure.Data;
 
 namespace VFMS.IntegrationTests;
 
@@ -50,17 +48,5 @@ internal static class TestSeed
             OrderItem = item, PackageComponent = component, MemberUserId = memberUserId, MembershipStatus = MembershipStatus.Active,
             StartDate = today.AddDays(-5), EndDate = today.AddDays(25)
         };
-    }
-}
-
-/// <summary>The real VFMS model on SQLite for relational tests.</summary>
-internal sealed class SqliteTestContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-{
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        base.OnModelCreating(modelBuilder);
-        // Map SQL Server binary data and voucher collation to SQLite equivalents in relational tests.
-        modelBuilder.Entity<FaceData>().Property(face => face.FaceNetEmbedding).HasColumnType("BLOB");
-        modelBuilder.Entity<Voucher>().Property(voucher => voucher.Code).UseCollation("NOCASE");
     }
 }

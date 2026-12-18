@@ -116,6 +116,16 @@ public sealed class SupplementOrdersController : ControllerBase
     public Task<IActionResult> Complete(int id, CancellationToken cancellationToken) =>
         Run(userId => _service.CompleteAsync(id, userId, ClientIp, cancellationToken));
 
+    /// <summary>Cancel an unfinished order with a reason (customer never came, delivery failed): stock is returned.</summary>
+    [HttpPost("{id:int}/staff-cancel")]
+    [Authorize(Roles = HandlerRoles)]
+    [ProducesResponseType(typeof(SupplementOrderResponse), 200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(404)]
+    [ProducesResponseType(409)]
+    public Task<IActionResult> StaffCancel(int id, [FromBody] SupplementOrderCancelRequest request, CancellationToken cancellationToken) =>
+        Run(userId => _service.StaffCancelAsync(id, request.Reason, userId, ClientIp, cancellationToken));
+
     private bool IsHandler => User.IsInRole("Staff") || User.IsInRole("Manager");
 
     private async Task<IActionResult> Run<T>(Func<string, Task<Result<T>>> action)

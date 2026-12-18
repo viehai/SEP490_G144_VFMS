@@ -157,11 +157,11 @@ public sealed partial class PackageCatalogApiTests
         var other = await CreatePackage("Yoga tối", ComponentType.YOGA);
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-        await AddReviewUsers(db);
+        var gymId = await AddReviewUsers(db);
         var membership = ReviewMembership(yoga);
         var bookingTime = new DateTime(2026, 10, 31, 18, 0, 0, DateTimeKind.Utc); // Nov 1 in Vietnam
         var yogaClass = new YogaClass { ClassName = "Yoga sáng", YogaClassType = new() { TypeName = "Hatha" }, InstructorUserId = "staff" };
-        var schedule = new YogaClassSchedule { YogaClass = yogaClass, YogaStudio = new() { GymId = 1, StudioName = "Studio" }, ScheduledDate = new(2026, 11, 3) };
+        var schedule = new YogaClassSchedule { YogaClass = yogaClass, YogaStudio = new() { GymId = gymId, StudioName = "Studio" }, ScheduledDate = new(2026, 11, 3) };
         var booking = new YogaBooking { YogaClass = yogaClass, MemberUserId = "test-user", BookedAt = bookingTime };
         var attendance = new YogaAttendance { YogaClassSchedule = schedule, YogaBooking = booking, MemberUserId = "test-user",
             InstructorUserId = "staff", AttendanceStatus = YogaAttendanceStatus.NoShow };
@@ -225,12 +225,13 @@ public sealed partial class PackageCatalogApiTests
         Assert.Equal(HttpStatusCode.Created, (await member.PostAsJsonAsync("/api/feedback", new FeedbackSubmitRequest(null, 5, null, pt.Id))).StatusCode);
     }
 
-    private static async Task AddReviewUsers(VfmsDbContext db)
+    private static async Task<int> AddReviewUsers(VfmsDbContext db)
     {
         var gymId = await db.Gyms.Select(g => g.Id).SingleAsync();
         foreach (var (id, phone) in new[] { ("test-user", "0901000001"), ("giver", "0901000002"), ("staff", "0901000003") })
             db.Add(new ApplicationUser { UserId = id, FullName = id, GymId = gymId, Email = id + "@example.test", PhoneNumber = phone });
         await db.SaveChangesAsync();
+        return gymId;
     }
 
     private static OrderItem ReviewLine(Package package) => new()

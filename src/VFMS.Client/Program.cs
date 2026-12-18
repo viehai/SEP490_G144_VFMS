@@ -30,6 +30,7 @@ builder.Services.AddScoped(sp => new PromotionApiClient(CreateApiHttpClient(), s
 builder.Services.AddScoped(sp => new TrainerApiClient(CreateApiHttpClient(), sp.GetRequiredService<AuthSession>()));
 builder.Services.AddScoped(sp => new PersonalTrainingApiClient(CreateApiHttpClient(), sp.GetRequiredService<AuthSession>()));
 builder.Services.AddScoped(sp => new LockerApiClient(sp.GetRequiredService<VfmsApiClient>()));
+builder.Services.AddScoped(sp => new RealtimeUpdates(ApiBaseUri(), sp.GetRequiredService<AuthSession>()));
 
 var host = builder.Build();
 // An open or cached index.html can predate the JavaScript functions this client calls.
@@ -41,12 +42,14 @@ await Task.WhenAll(
 await host.Services.GetRequiredService<AuthSession>().WatchBrowserSessionAsync();
 await host.RunAsync();
 
-HttpClient CreateApiHttpClient(int timeoutSeconds = 30)
+HttpClient CreateApiHttpClient(int timeoutSeconds = 30) => new()
+{
+    BaseAddress = ApiBaseUri(),
+    Timeout = TimeSpan.FromSeconds(timeoutSeconds)
+};
+
+Uri ApiBaseUri()
 {
     var apiBaseUrl = builder.Configuration["ApiBaseUrl"] ?? builder.HostEnvironment.BaseAddress;
-    return new HttpClient
-    {
-        BaseAddress = new Uri(apiBaseUrl.TrimEnd('/') + "/"),
-        Timeout = TimeSpan.FromSeconds(timeoutSeconds)
-    };
+    return new Uri(apiBaseUrl.TrimEnd('/') + "/");
 }

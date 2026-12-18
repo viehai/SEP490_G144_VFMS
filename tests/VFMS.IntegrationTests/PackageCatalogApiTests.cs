@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,19 +29,18 @@ namespace VFMS.IntegrationTests;
 /// <summary>
 /// Integration tests cho GET /api/packages?type=gym|yoga|pt (public catalog).
 /// </summary>
-public sealed partial class PackageCatalogApiTests : IAsyncLifetime
+public sealed partial class PackageCatalogApiTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private const string CatalogRoute = "/api/packages";
     private const string RoleHeader = "Test-Role";
 
-    private readonly SqliteConnection _connection = new("Data Source=:memory:;Foreign Keys=True");
     private WebApplication _app = null!;
 
     // ── Lifecycle ──────────────────────────────────────────────
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
+        await testDb.ResetAsync();
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
@@ -51,9 +49,7 @@ public sealed partial class PackageCatalogApiTests : IAsyncLifetime
         builder.Services.AddFluentValidationAutoValidation();
         builder.Services.AddValidatorsFromAssemblyContaining<LoginRequestValidator>();
 
-        var dbOptions = new DbContextOptionsBuilder<VfmsDbContext>()
-            .UseSqlite(_connection).Options;
-        builder.Services.AddScoped<VfmsDbContext>(_ => new TestContext(dbOptions));
+        builder.Services.AddScoped(_ => testDb.Context());
         builder.Services.AddMembershipPlanModule();
         builder.Services.AddSystemAdministrationModule();
         builder.Services.AddFeedbackModule();
@@ -76,7 +72,6 @@ public sealed partial class PackageCatalogApiTests : IAsyncLifetime
 
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-        await db.Database.EnsureCreatedAsync();
 
         // Seed minimal Gym entity needed for ApplicationUser FK
         var gym = new Gym { GymName = "Package catalog test gym" };
@@ -87,7 +82,6 @@ public sealed partial class PackageCatalogApiTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
     }
 
     // ── Helper ─────────────────────────────────────────────────
@@ -417,13 +411,4 @@ public sealed partial class PackageCatalogApiTests : IAsyncLifetime
         }
     }
 
-    private sealed class TestContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Entity<FaceData>().Property(face => face.FaceNetEmbedding).HasColumnType("BLOB");
-            modelBuilder.Entity<Voucher>().Property(voucher => voucher.Code).UseCollation("NOCASE");
-        }
-    }
 }

@@ -50,6 +50,8 @@
                     }
                     @if (auth.User.IsInRole("Member") || auth.User.IsInRole("Customer"))
                     {
+                        <NavLink href="/my-schedule" Match="NavLinkMatch.All" class="@MyMembershipsClass"
+                                 ActiveClass="text-[#B83A3A] underline underline-offset-4">Lịch tập</NavLink>
                         <NavLink href="/my-memberships" Match="NavLinkMatch.Prefix" ActiveClass="text-[#B83A3A] underline underline-offset-4"
                                  class="@MyMembershipsClass">
                             Gói của tôi
@@ -66,6 +68,25 @@
                         <NavLink href="/consultations" Match="NavLinkMatch.All" ActiveClass="text-[#B83A3A] underline underline-offset-4"
                                  class="@MyMembershipsClass">
                             Trò chuyện
+                        </NavLink>
+                    }
+                    @if (auth.User.IsInRole("PT") || auth.User.IsInRole("YogaInstructor"))
+                    {
+                        <NavLink href="/my-memberships" Match="NavLinkMatch.Prefix" ActiveClass="text-[#B83A3A] underline underline-offset-4"
+                                 class="@MyMembershipsClass">
+                            Gói của tôi
+                        </NavLink>
+                        <NavLink href="/my-transactions" Match="NavLinkMatch.Prefix" ActiveClass="text-[#B83A3A] underline underline-offset-4"
+                                 class="@MyMembershipsClass" title="Lịch sử giao dịch">
+                            Giao dịch
+                        </NavLink>
+                        <NavLink href="/yoga/my-bookings" Match="NavLinkMatch.All" ActiveClass="text-[#B83A3A] underline underline-offset-4"
+                                 class="@MyMembershipsClass">
+                            @(auth.User.IsInRole("YogaInstructor") ? "Lịch học Yoga" : "Lớp Yoga của tôi")
+                        </NavLink>
+                        <NavLink href="/my-pt-packages" Match="NavLinkMatch.Prefix" ActiveClass="text-[#B83A3A] underline underline-offset-4"
+                                 class="@MyMembershipsClass">
+                            Gói PT của tôi
                         </NavLink>
                     }
                     @if (auth.User.IsInRole("Member"))

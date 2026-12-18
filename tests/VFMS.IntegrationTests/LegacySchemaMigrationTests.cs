@@ -12,8 +12,8 @@ using VFMS.Infrastructure.Migrations;
 namespace VFMS.IntegrationTests;
 
 /// <summary>
-/// SQL generation/model checks always run. Database cases require VFMS_TEST_SQLSERVER_CONNECTION
-/// and create disposable VFMS_MigrationTest_* databases; the configured application database is never used.
+/// Upgrade cases create disposable VFMS_MigrationTest_* databases on the configured test instance.
+/// Model-only checks need no database connection.
 /// </summary>
 public sealed partial class LegacySchemaMigrationTests
 {
@@ -64,7 +64,7 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.False(context.Database.HasPendingModelChanges());
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task FreshSqlServerDatabaseAppliesWholeChainAndRepeatedMigrationDoesNothing()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();
@@ -79,11 +79,12 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.Equal(applied, (await context.Database.GetAppliedMigrationsAsync()).ToArray());
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task ExistingLegacyDatabaseUpgradesWithoutDuplicateColumnsAndPreservesPrivateAttachmentsAndHistory()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();
         var original = await SeedLegacyDatabaseAsync(database);
+        var purchasedTerms = await database.ScalarAsync<string>("SELECT ComponentTermsSnapshot FROM dbo.OrderItems");
         await using var context = database.Context();
         Assert.Contains(LegacyHistory, await context.Database.GetAppliedMigrationsAsync());
         Assert.DoesNotContain(Lifecycle, await context.Database.GetAppliedMigrationsAsync());
@@ -114,7 +115,9 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.Equal(500000m, payment.AmountDue);
         Assert.Equal(500000m, payment.AmountReceived);
         Assert.Equal(PaymentStatus.Paid, payment.PaymentStatus);
-        Assert.Equal("Legacy order snapshot", (await context.OrderItems.AsNoTracking().SingleAsync()).PackageNameSnapshot);
+        var item = await context.OrderItems.AsNoTracking().SingleAsync();
+        Assert.Equal("Legacy order snapshot", item.PackageNameSnapshot);
+        Assert.Equal(purchasedTerms, item.ComponentTermsSnapshot);
         Assert.Equal("Existing audit must remain", (await context.AuditLogs.AsNoTracking().SingleAsync()).NewValue);
         Assert.Equal(InvoiceStatus.Issued, (await context.Invoices.AsNoTracking().SingleAsync()).InvoiceStatus);
 
@@ -124,7 +127,7 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.Equal(DocumentBytes, (await context.MembershipFreezes.AsNoTracking().SingleAsync()).SupportingDocumentContent);
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task ConflictingInlineAttachmentStopsCleanupWithoutDeletingEitherPayload()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();
@@ -145,7 +148,7 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.NotEmpty(await context.Database.GetPendingMigrationsAsync());
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task UnreferencedLegacyDocumentStopsCleanupInsteadOfDiscardingPrivateData()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();

@@ -74,7 +74,8 @@ public sealed partial class LockerClientTests
         {
             var view = await renderer.RenderComponentAsync<CashReceiptForm>(ParameterView.FromDictionary(new Dictionary<string, object?>
             {
-                [nameof(CashReceiptForm.OrderNumber)] = "LKO-1", [nameof(CashReceiptForm.AmountDue)] = 690_000m,
+                [nameof(CashReceiptForm.OrderNumber)] = "LKO-1",
+                [nameof(CashReceiptForm.AmountDue)] = 690_000m,
                 [nameof(CashReceiptForm.Blocked)] = true,
                 [nameof(CashReceiptForm.OnConfirm)] = EventCallback.Factory.Create<decimal>(this, _ => receipts++)
             }));
@@ -105,7 +106,8 @@ public sealed partial class LockerClientTests
         {
             await renderer.RenderComponentAsync<CheckoutPaymentOptions>(ParameterView.FromDictionary(new Dictionary<string, object?>
             {
-                [nameof(CheckoutPaymentOptions.OrderNumber)] = "ORDER-1", [nameof(CheckoutPaymentOptions.ShowWallet)] = false,
+                [nameof(CheckoutPaymentOptions.OrderNumber)] = "ORDER-1",
+                [nameof(CheckoutPaymentOptions.ShowWallet)] = false,
                 [nameof(CheckoutPaymentOptions.OnChoose)] = EventCallback.Factory.Create<(string Method, string? Voucher)>(this, value => chosen = value)
             }));
             var form = activator.Instances.OfType<CheckoutPaymentOptions>().Single();

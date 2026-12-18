@@ -130,7 +130,7 @@ public sealed class MyTrainerProfileAvatarTests
         var expected = failure switch
         {
             "validation" => "Giới thiệu hoặc ảnh đại diện không hợp lệ.",
-            "banned" => "Giới thiệu có từ ngữ không được phép. Sửa các từ được tô đỏ rồi lưu lại.",
+            "banned" => "Giới thiệu hoặc chuyên môn có từ ngữ không được phép. Sửa các từ được tô đỏ rồi lưu lại.",
             _ => "Không kết nối được máy chủ. Vui lòng kiểm tra kết nối và thử lại."
         };
         AssertGlobalError(await host.HtmlAsync(), expected);
@@ -140,7 +140,9 @@ public sealed class MyTrainerProfileAvatarTests
 
     private static void AssertInlineAvatarError(string html, string message)
     {
-        var input = Regex.Match(html, "<input[^>]*type=\"file\"[^>]*>").Value;
+        // The save form's picker is the one that reports errors; the quick change control on the profile is separate.
+        var formIndex = html.IndexOf("<form", StringComparison.Ordinal);
+        var input = Regex.Match(html[formIndex..], "<input[^>]*type=\"file\"[^>]*>").Value;
         Assert.NotEmpty(input);
         Assert.Contains("aria-invalid=\"true\"", input);
         var description = Regex.Match(input, "aria-describedby=\"([^\"]+)\"");
@@ -149,8 +151,8 @@ public sealed class MyTrainerProfileAvatarTests
         Assert.True(alert.Success, "The described error must be rendered below the avatar input.");
         Assert.Contains("role=\"alert\"", alert.Value);
         Assert.Contains(message, alert.Value);
-        var formStart = html.IndexOf("<form", StringComparison.Ordinal);
-        var inputStart = html.IndexOf(input, StringComparison.Ordinal);
+        var formStart = formIndex;
+        var inputStart = html.IndexOf(input, formIndex, StringComparison.Ordinal);
         var saveStart = html.IndexOf("Lưu hồ sơ", StringComparison.Ordinal);
         Assert.True(alert.Index > inputStart && alert.Index < saveStart, "The error belongs immediately after the avatar field, before Save.");
         Assert.DoesNotContain(message, html[..formStart]);
@@ -176,8 +178,13 @@ public sealed class MyTrainerProfileAvatarTests
         private HtmlRootComponent _view;
         private TrainerPublicDetail _detail = new(new TrainerProfileResponse
         {
-            Id = 7, UserId = "trainer-7", FullName = "Coach", Bio = "Original biography", AvatarUrl = OldAvatar,
-            TrainerRole = "PT", IsAcceptingNewMembers = true
+            Id = 7,
+            UserId = "trainer-7",
+            FullName = "Coach",
+            Bio = "Original biography",
+            AvatarUrl = OldAvatar,
+            TrainerRole = "PT",
+            IsAcceptingNewMembers = true
         }, [], []);
         public List<UpdateTrainerProfileRequest> Updates { get; } = [];
         public ToastService Toasts { get; } = new();
@@ -193,11 +200,14 @@ public sealed class MyTrainerProfileAvatarTests
                     var update = (await request.Content!.ReadFromJsonAsync<UpdateTrainerProfileRequest>())!;
                     Updates.Add(update);
                     if (updateResponse is not null) return updateResponse();
-                    _detail = _detail with { Profile = _detail.Profile with
+                    _detail = _detail with
                     {
-                        Bio = update.Bio ?? _detail.Profile.Bio,
-                        AvatarUrl = update.Avatar is null ? _detail.Profile.AvatarUrl : NewAvatar
-                    } };
+                        Profile = _detail.Profile with
+                        {
+                            Bio = update.Bio ?? _detail.Profile.Bio,
+                            AvatarUrl = update.Avatar is null ? _detail.Profile.AvatarUrl : NewAvatar
+                        }
+                    };
                     return Json(true);
                 }
                 return request.RequestUri.AbsolutePath switch
@@ -207,7 +217,8 @@ public sealed class MyTrainerProfileAvatarTests
                     "/api/trainers/me/applications" => Json(new PagedResponse<TrainerApplicationResponse>(1, 10, 0, [])),
                     _ => throw new InvalidOperationException("Unexpected endpoint: " + request.RequestUri)
                 };
-            })) { BaseAddress = new Uri("https://api.example.test/") };
+            }))
+            { BaseAddress = new Uri("https://api.example.test/") };
             var session = new AuthSession(storage, new AuthApiClient(http));
             _services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(storage)
                 .AddSingleton(new TrainerApiClient(http, session)).AddSingleton(Toasts)
@@ -219,7 +230,7 @@ public sealed class MyTrainerProfileAvatarTests
             _view = await _renderer.RenderComponentAsync<MyTrainerProfile>());
 
         public Task SelectAsync(IBrowserFile file) => _renderer.Dispatcher.InvokeAsync(() =>
-            _activator.Instances.OfType<InputFile>().Last().OnChange.InvokeAsync(new InputFileChangeEventArgs([file])));
+            _activator.Instances.OfType<InputFile>().Where(input => !input.AdditionalAttributes?.ContainsKey("data-quick-avatar") ?? true).Last().OnChange.InvokeAsync(new InputFileChangeEventArgs([file])));
 
         public Task ChangeBioAsync(string bio) => _renderer.Dispatcher.InvokeAsync(() =>
             typeof(MyTrainerProfile).GetField("_bio", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(Page, bio));

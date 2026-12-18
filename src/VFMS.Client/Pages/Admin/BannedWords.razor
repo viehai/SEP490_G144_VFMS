@@ -18,14 +18,7 @@
         <p class="mt-2 text-sm text-vfms-text-secondary">Danh sách từ ngữ bị chặn trong đánh giá và phản hồi của người dùng.</p>
     </header>
 
-    @if (_notice is not null)
-    {
-        <p role="status" class="rounded-[10px] border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">@_notice</p>
-    }
-    @if (_error is not null)
-    {
-        <p role="alert" class="rounded-[10px] border border-red-300 bg-red-50 p-4 text-sm text-red-900">@_error</p>
-    }
+    <PopupAlerts Notice="@_notice" Error="@_error" />
 
     <section class="rounded-[12px] border border-vfms-border bg-vfms-surface p-5 sm:p-6 shadow-sm" aria-labelledby="word-form-title">
         <h2 id="word-form-title" class="text-base font-bold text-vfms-text">@(_editingId is null ? "Thêm từ khóa" : "Sửa từ khóa")</h2>

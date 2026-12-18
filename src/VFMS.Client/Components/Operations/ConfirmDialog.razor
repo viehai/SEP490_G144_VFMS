@@ -1,0 +1,96 @@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@*
+    Pop-up warning that asks the user to confirm an action that cannot be undone (cancel an order, retire a
+    machine, send a duplicate report...). Closes with "Thôi", the Esc key or a click outside the box.
+    ChildContent can hold extra inputs, such as the reason box.
+*@
+
+@if (Open)
+{
+    <div class="fixed inset-0 flex items-center justify-center p-4" style="z-index:900;background:rgba(17,17,17,.5)" role="presentation" @onclick="CancelAsync">
+        <div class="w-full max-w-md rounded-[14px] border border-vfms-border bg-vfms-surface p-5 sm:p-6" style="box-shadow:0 24px 60px rgba(0,0,0,.28)"
+             role="dialog" aria-modal="true" aria-labelledby="@TitleId" aria-describedby="@MessageId"
+             @onclick:stopPropagation="true">
+            <div class="flex items-start gap-3">
+                <span class="mt-0.5 flex shrink-0 items-center justify-center rounded-full font-bold" style="width:2.25rem;height:2.25rem;@(Danger ? "background:#FEE2E2;color:#B91C1C" : "background:#FEF3C7;color:#92400E")" aria-hidden="true">!</span>
+                <div class="min-w-0">
+                    <h2 id="@TitleId" class="text-base font-bold text-vfms-text">@Title</h2>
+                    <p id="@MessageId" class="mt-1 text-sm text-vfms-text-secondary">@Message</p>
+                </div>
+            </div>
+            @if (ChildContent is not null)
+            {
+                <div class="mt-4">@ChildContent</div>
+            }
+            @if (Error is not null)
+            {
+                <p role="alert" class="mt-3 rounded-lg px-3 py-2 text-xs" style="background:#FEF2F2;color:#991B1B">@Error</p>
+            }
+            <div class="mt-5 flex flex-wrap justify-end gap-2">
+                <button type="button" class="@Ui.Button" disabled="@Busy" @onclick="CancelAsync">@CancelText</button>
+                <button type="button" class="@Ui.PrimaryButton" style="@(Danger ? "background:#B91C1C" : null)" disabled="@Busy" @onclick="ConfirmAsync">
+                    @(Busy ? "Đang xử lý..." : ConfirmText)
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string Title { get; set; } = "Xác nhận";
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public string ConfirmText { get; set; } = "Xác nhận";
+    [Parameter] public string CancelText { get; set; } = "Thôi";
+    /// <summary>Red style for actions that remove or cancel something.</summary>
+    [Parameter] public bool Danger { get; set; } = true;
+    [Parameter] public bool Busy { get; set; }
+    /// <summary>A problem to show inside the box, such as a missing reason.</summary>
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private readonly string _id = Guid.NewGuid().ToString("N")[..8];
+    private string TitleId => $"workspace-modal-title-{_id}"; // the id modal.js looks for (Esc and Tab trap)
+    private string MessageId => $"confirm-message-{_id}";
+    private DotNetObjectReference<ConfirmDialog>? _reference;
+    private bool _escBound;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Open == _escBound) return;
+        _escBound = Open;
+        try
+        {
+            if (Open) await JS.InvokeVoidAsync("vfmsModal.registerEscape", _id, _reference ??= DotNetObjectReference.Create(this));
+            else await JS.InvokeVoidAsync("vfmsModal.unregisterEscape", _id);
+        }
+        catch (Exception) { /* no JS (tests, prerender): Esc simply does nothing */ }
+    }
+
+    [JSInvokable]
+    public Task CloseFromEscape() => CancelAsync();
+
+    private async Task CancelAsync()
+    {
+        if (!Busy && OnCancel.HasDelegate) await OnCancel.InvokeAsync();
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (!Busy && OnConfirm.HasDelegate) await OnConfirm.InvokeAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_escBound)
+        {
+            try { await JS.InvokeVoidAsync("vfmsModal.unregisterEscape", _id); }
+            catch (Exception) { }
+        }
+        _reference?.Dispose();
+    }
+}

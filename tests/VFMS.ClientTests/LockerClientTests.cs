@@ -101,7 +101,8 @@ public sealed partial class LockerClientTests
             if (body is not null)
                 response.Content = JsonContent.Create(body);
             return Task.FromResult(response);
-        })) { BaseAddress = new Uri("https://api.example.test/") };
+        }))
+        { BaseAddress = new Uri("https://api.example.test/") };
         var login = new LoginResponse("access", "refresh", "Bearer", 1800, "member", "Member", "member@example.test", ["Member"]);
         var stored = JsonSerializer.Serialize(new StoredAuthSession(login, DateTimeOffset.UtcNow.AddMinutes(10), false));
         var session = new AuthSession(new Storage(stored), new AuthApiClient(http));
@@ -148,7 +149,8 @@ public sealed partial class LockerClientTests
         var http = new HttpClient(new Handler(request => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = JsonContent.Create(request.RequestUri!.Query.Contains("page=2") ? last : first)
-        }))) { BaseAddress = new Uri("https://api.example.test/") };
+        })))
+        { BaseAddress = new Uri("https://api.example.test/") };
         var login = new LoginResponse("access", "refresh", "Bearer", 1800, "member", "Member", "member@example.test", ["Member"]);
         var stored = JsonSerializer.Serialize(new StoredAuthSession(login, DateTimeOffset.UtcNow.AddMinutes(10), false));
         var client = new LockerApiClient(new VfmsApiClient(http, new AuthSession(new Storage(stored), new AuthApiClient(http))));

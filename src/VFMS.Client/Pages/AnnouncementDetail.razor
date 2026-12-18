@@ -1,0 +1,71 @@
+@page "/announcements/{Id:int}"
+@layout PublicLayout
+@using System.Net
+@using VFMS.Client.Components.Announcements
+@using VFMS.Contracts.Announcements
+@inject VfmsApiClient Api
+@implements IDisposable
+
+<PageTitle>@(_item?.Title ?? "Thông báo") | Victor Fitness</PageTitle>
+
+<div class="workspace-page mx-auto max-w-3xl px-4 pb-12 pt-32 space-y-6 font-['Inter',sans-serif] text-[#252525]">
+    <a href="/announcements" class="inline-flex min-h-[44px] items-center text-sm font-bold text-[#B83A3A] hover:underline">&larr; Tin tức &amp; Thông báo</a>
+
+    @if (_notFound)
+    {
+        <p role="alert" class="border-2 border-[#D8D1CD] bg-white p-4 text-sm">Không tìm thấy thông báo này. Thông báo có thể đã hết hạn hoặc chưa đến giờ đăng.</p>
+    }
+    else if (_error is not null)
+    {
+        <div class="border-2 border-[#EF4444] bg-red-50 p-4 text-sm text-red-800" role="alert">
+            <p>@_error</p>
+            <button type="button" class="mt-3 min-h-[44px] rounded-lg border border-[#D8D1CD] bg-white px-4 py-2 text-xs font-bold" @onclick="LoadAsync">Thử lại</button>
+        </div>
+    }
+    else if (_item is null)
+    {
+        <p role="status" class="py-10 text-center text-sm text-[#71717A]">Đang tải thông báo...</p>
+    }
+    else
+    {
+        <article class="overflow-hidden rounded-2xl border border-[#D8DED2] bg-white shadow-sm">
+            @if (!string.IsNullOrWhiteSpace(_item.ImageUrl))
+            {
+                <img src="@_item.ImageUrl" alt="" class="max-h-96 w-full object-cover" />
+            }
+            <div class="space-y-4 p-5 sm:p-8">
+                <p class="text-xs text-[#69706A]">@AnnouncementText.Category(_item.Category) · Đăng ngày @AnnouncementText.Date(_item.PublishedAt)@(_item.ExpiresAt is null ? null : $" · Đến {AnnouncementText.Date(_item.ExpiresAt)}")</p>
+                <h1 class="text-2xl font-extrabold">@_item.Title</h1>
+                <p class="whitespace-pre-line text-sm leading-7 text-[#383E43]">@_item.Content</p>
+            </div>
+        </article>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private AnnouncementResponse? _item;
+    private bool _notFound;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _item = null;
+        _notFound = false;
+        _error = null;
+        try { _item = await Api.GetAsync<AnnouncementResponse>($"api/announcements/{Id}", _lifetime.Token); }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { _notFound = true; }
+        catch (ApiException ex) { _error = ex.Message; }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

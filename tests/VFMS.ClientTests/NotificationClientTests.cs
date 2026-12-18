@@ -104,7 +104,9 @@ public sealed class NotificationClientTests
 
     private static object HistoryPage(int page) => new
     {
-        page, pageSize = 10, totalCount = 13,
+        page,
+        pageSize = 10,
+        totalCount = 13,
         items = new[] { new { id = page, title = $"Trang {page} riêng", message = "Nội dung", sentAt = DateTime.UtcNow, read = false } }
     };
 
@@ -128,8 +130,14 @@ public sealed class NotificationClientTests
             {
                 var page = request.RequestUri.Query.EndsWith("=2") ? 2 : 1;
                 pages.Add(page);
-                return Json(new { page, pageSize = 10, totalCount = 13, items = new[]
-                    { new { id = page, title = $"Trang {page} riêng", message = "Nội dung", sentAt = DateTime.UtcNow, read = false } } });
+                return Json(new
+                {
+                    page,
+                    pageSize = 10,
+                    totalCount = 13,
+                    items = new[]
+                    { new { id = page, title = $"Trang {page} riêng", message = "Nội dung", sentAt = DateTime.UtcNow, read = false } }
+                });
             }
             return Json(Inbox());
         }, async (component, view) =>
@@ -242,6 +250,7 @@ public sealed class NotificationClientTests
         var toast = new ToastService();
         await using var services = new ServiceCollection().AddLogging()
             .AddSingleton(new VfmsApiClient(http, session)).AddSingleton(toast)
+            .AddSingleton(new RealtimeUpdates(new Uri("https://api.example.test/"), session))
             .AddSingleton<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>(new TestAuthenticationStateProvider())
             .AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(new TestNavigationManager())
             .AddSingleton<IComponentActivator>(activator).BuildServiceProvider();
@@ -269,6 +278,7 @@ public sealed class NotificationClientTests
         var activator = new Activator();
         await using var services = new ServiceCollection().AddLogging()
             .AddSingleton(new VfmsApiClient(http, session)).AddSingleton(new ToastService())
+            .AddSingleton(new RealtimeUpdates(new Uri("https://api.example.test/"), session))
             .AddSingleton<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>(new TestAuthenticationStateProvider())
             .AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(new TestNavigationManager())
             .AddSingleton<IComponentActivator>(activator).BuildServiceProvider();

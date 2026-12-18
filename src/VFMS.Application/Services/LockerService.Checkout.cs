@@ -76,7 +76,7 @@ public sealed partial class LockerService
             if (method == PaymentMethod.Cash)
             {
                 order.Channel = OrderChannel.Counter;
-                charge.HoldExpiresAt = PaymentDeadline(charge);
+                SetCashDeadline(charge, order.CreatedAt);
             }
             if (due == 0)
                 await ApplyPayment(charge, 0, now, null, now, actor, ct);

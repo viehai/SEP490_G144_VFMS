@@ -3,7 +3,6 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
 
 namespace VFMS.IntegrationTests;
@@ -13,7 +12,7 @@ public sealed partial class LegacySchemaMigrationTests
     private const string BeforeUserIdentity = "20261121132212_AddTrainerInactivityAndDisputeReviewer";
     private const string UserIdentity = "20261121210000_EnforceApplicationUserIdentity";
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task ApplicationUserIdentityAppliedBeforeIncomingMigrationsStillUpgrades()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();
@@ -41,18 +40,14 @@ public sealed partial class LegacySchemaMigrationTests
         Assert.Contains(BeforeUserIdentity, await context.Database.GetPendingMigrationsAsync());
 
         const string userId = "out-of-order-identity";
-        context.ApplicationUsers.Add(new ApplicationUser
-        {
-            UserId = userId,
-            Gym = new Gym { GymName = "Out-of-order migration fixture" },
-            FullName = "Migration test",
-            Email = "out-of-order-identity@example.test",
-            PhoneNumber = "0900000103",
-            PasswordHash = "test-only",
-            AccountStatus = AccountStatus.Locked,
-            AccountStatusBeforeLock = AccountStatus.Active
-        });
-        await context.SaveChangesAsync();
+        var gymId = await database.InsertNovemberGymAsync("Out-of-order migration fixture");
+        await database.ExecuteAsync("""
+            INSERT dbo.ApplicationUsers
+                (UserId, GymId, Id, FullName, Email, PhoneNumber, PasswordHash, AccountStatus, AccountStatusBeforeLock,
+                 IsBanned, IsDeleted, CreatedAt, UpdatedAt)
+            VALUES (@id, @gymId, 0, N'Migration test', 'out-of-order-identity@example.test', '0900000103', 'test-only',
+                    'Locked', 'Active', 0, 0, SYSUTCDATETIME(), SYSUTCDATETIME());
+            """, new SqlParameter("@id", userId), new SqlParameter("@gymId", gymId));
 
         await migrator.MigrateAsync();
 
@@ -68,16 +63,14 @@ public sealed partial class LegacySchemaMigrationTests
             """));
     }
 
-    [SqlServerMigrationFact]
+    [Fact]
     public async Task ApplicationUserIdentityMigrationGuardsDuplicatesAndSupportsReconciledUpgradeAndDowngrade()
     {
         await using var database = await DisposableMigrationDatabase.CreateAsync();
         await using var context = database.Context();
         var migrator = context.GetService<IMigrator>();
         await migrator.MigrateAsync(BeforeUserIdentity);
-        var gym = new Gym { GymName = "Identity migration fixture" };
-        context.Add(gym);
-        await context.SaveChangesAsync();
+        var gymId = await database.InsertNovemberGymAsync("Identity migration fixture");
 
         await InsertUser("identity-a", " ALPHA@example.test ", "(0912) 345-678");
         await InsertUser("identity-b", "beta@example.test", "0912345678");
@@ -92,7 +85,8 @@ public sealed partial class LegacySchemaMigrationTests
         // Stop at the migration under test so this exercises its own downgrade rules.
         await migrator.MigrateAsync(UserIdentity);
         Assert.False(context.Database.HasPendingModelChanges());
-        var canonical = await context.ApplicationUsers.AsNoTracking().SingleAsync(user => user.UserId == "identity-a");
+        var canonical = await context.ApplicationUsers.AsNoTracking().Where(user => user.UserId == "identity-a")
+            .Select(user => new { user.Email, user.PhoneNumber, user.AccountStatusBeforeLock }).SingleAsync();
         Assert.Equal("alpha@example.test", canonical.Email);
         Assert.Equal("0912345678", canonical.PhoneNumber);
         Assert.Null(canonical.AccountStatusBeforeLock);
@@ -121,6 +115,6 @@ public sealed partial class LegacySchemaMigrationTests
             INSERT INTO dbo.ApplicationUsers
                 (UserId, GymId, Id, FullName, Email, PhoneNumber, PasswordHash, AccountStatus, IsBanned, IsDeleted, CreatedAt, UpdatedAt)
             VALUES (@id, @gymId, 0, N'Synthetic Identity User', @email, @phone, N'test-only', N'Active', 0, 0, SYSUTCDATETIME(), SYSUTCDATETIME());
-            """, new SqlParameter("@id", id), new SqlParameter("@gymId", gym.Id), new SqlParameter("@email", email), new SqlParameter("@phone", phone));
+            """, new SqlParameter("@id", id), new SqlParameter("@gymId", gymId), new SqlParameter("@email", email), new SqlParameter("@phone", phone));
     }
 }

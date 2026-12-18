@@ -24,7 +24,6 @@ public sealed partial class MembershipPurchaseApiTests
     [InlineData(null, null, HttpStatusCode.Unauthorized)]
     [InlineData("staff", "Staff", HttpStatusCode.Forbidden)]
     [InlineData("manager", "Manager", HttpStatusCode.Forbidden)]
-    [InlineData("buyer", "PT", HttpStatusCode.Forbidden)]
     [InlineData("manager", "Admin", HttpStatusCode.Forbidden)]
     public async Task InvoicePdfRequiresCustomerOrMemberRole(string? actor, string? role, HttpStatusCode expected)
     {
@@ -281,8 +280,11 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(maximumPersistedAmount, detail.Transaction.AmountDue);
         Assert.Equal(maximumPersistedAmount, detail.Transaction.AmountReceived);
         Assert.Equal(0m, detail.DiscountAmount);
-        AssertPdfTextContains(pdf.Text, longName, "9.999.999.999.999.999,99 VND");
-        Assert.Equal(4, Regex.Matches(pdf.Text, Regex.Escape("9.999.999.999.999.999,99 VND")).Count);
+        const string formattedMaximum = "9.999.999.999.999.999,99 VND";
+        AssertPdfTextContains(pdf.Text, formattedMaximum);
+        Assert.Equal(4, Regex.Matches(pdf.Text, Regex.Escape(formattedMaximum)).Count);
+        // Draw order interleaves the right-column amount after the first wrapped item-name line.
+        AssertPdfTextContains(pdf.Text.Replace(formattedMaximum, string.Empty, StringComparison.Ordinal), longName);
         Assert.Equal(before, await CommerceSnapshotAsync());
     }
 

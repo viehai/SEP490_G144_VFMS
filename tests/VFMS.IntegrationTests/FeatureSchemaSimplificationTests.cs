@@ -11,7 +11,7 @@ public class FeatureSchemaSimplificationTests
 
     // The persisted shape is an explicit requirement: a CLR-only projection must never become a duplicate column again.
     [Theory]
-    [InlineData(typeof(TrainerApplication), 28)]
+    [InlineData(typeof(TrainerApplication), 29)] // Includes the IDs of the Gym memberships confirmed by the applicant.
     [InlineData(typeof(TrainerProfile), 17)]
     [InlineData(typeof(TrainerRole), 7)]
     [InlineData(typeof(TrainerReview), 15)]
@@ -23,8 +23,8 @@ public class FeatureSchemaSimplificationTests
     [InlineData(typeof(LockerZone), 10)]
     [InlineData(typeof(LockerPricingPolicy), 10)]
     [InlineData(typeof(LockerRentalContract), 25)]
-    [InlineData(typeof(LockerIncidentLog), 15)]
-    [InlineData(typeof(GymAnnouncement), 16)]
+    [InlineData(typeof(LockerIncidentLog), 17)]
+    [InlineData(typeof(GymAnnouncement), 15)]
     [InlineData(typeof(Notification), 14)]
     [InlineData(typeof(PaymentTransaction), 29)]
     [InlineData(typeof(PackageComponent), 17)]
@@ -34,8 +34,26 @@ public class FeatureSchemaSimplificationTests
         Assert.Equal(expected, db.Model.FindEntityType(entity)!.GetProperties().Count());
     }
 
+    [Fact]
+    public void Trainer_application_preserves_gym_consent_ids_and_allows_legacy_records()
+    {
+        using var db = Context();
+        var application = db.Model.FindEntityType(typeof(TrainerApplication))!;
+        var ids = application.FindProperty(nameof(TrainerApplication.AcknowledgedGymMembershipIds))!;
+        Assert.Equal(typeof(int[]), ids.ClrType);
+        Assert.True(ids.IsNullable);
+        Assert.Equal("nvarchar(max)", ids.GetColumnType());
+    }
+
+    [Fact]
+    public void Removed_announcement_pinning_does_not_return_to_the_persisted_shape()
+    {
+        using var db = Context();
+        Assert.Null(db.Model.FindEntityType(typeof(GymAnnouncement))!.FindProperty("IsPinned"));
+    }
+
     [Theory]
-    [InlineData(typeof(ApplicationUser), 21)]
+    [InlineData(typeof(ApplicationUser), 22)]
     [InlineData(typeof(PhysicalProfile), 18)]
     [InlineData(typeof(UploadedImage), 9)]
     [InlineData(typeof(Order), 9)]

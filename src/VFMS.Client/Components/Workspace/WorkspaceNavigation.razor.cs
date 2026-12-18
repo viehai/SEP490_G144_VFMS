@@ -22,6 +22,7 @@ public partial class WorkspaceNavigation
             new("Chính sách chung", "/manager/general-policies", "Manager")),
         new("Huấn luyện viên & PT",
             new("Hồ sơ huấn luyện viên", "/manager/trainer-applications", "Manager"),
+            new("Trainer Access", "/manager/trainer-access", "Manager"),
             new("Quản lý gói PT", "/manager/pt-packages", "Manager"),
             new("Duyệt bảo lưu PT", "/manager/pt-freeze-requests", "Manager"),
             new("Tranh chấp điểm danh", "/manager/pt-attendance-disputes", "Manager")),
@@ -85,6 +86,10 @@ public partial class WorkspaceNavigation
         new("Hoạt động", new Link("Cuộc thi", "/staff/competitions"))
     ];
 
+    private static readonly Group PersonalTraining = new("Tập luyện cá nhân",
+        new Link("Lịch học Yoga", "/yoga/my-bookings", "YogaInstructor"),
+        new Link("Gói PT của tôi", "/my-pt-packages"));
+
     private static readonly Group[] TrainerGroups =
     [
         new("Lịch huấn luyện",
@@ -93,6 +98,7 @@ public partial class WorkspaceNavigation
             new("Lớp Yoga của tôi", "/pt/yoga", "YogaInstructor"),
             new("Yêu cầu mở lớp Yoga", "/pt/yoga/class-requests", "YogaInstructor")),
         new("Hội viên", new Link("Hội viên được phân công", "/pt/assigned-members", "PT")),
+        PersonalTraining,
         new("Hồ sơ", new Link("Hồ sơ huấn luyện viên", "/pt/trainer-profile", "PT"))
     ];
 
@@ -105,6 +111,7 @@ public partial class WorkspaceNavigation
         new("Huấn luyện viên",
             new("Hồ sơ huấn luyện viên", "/pt/trainer-profile", "YogaInstructor"),
             new("Lớp Yoga của tôi", "/pt/yoga", "YogaInstructor"),
-            new("Yêu cầu mở lớp Yoga", "/pt/yoga/class-requests", "YogaInstructor"))
+            new("Yêu cầu mở lớp Yoga", "/pt/yoga/class-requests", "YogaInstructor")),
+        PersonalTraining
     ];
 }

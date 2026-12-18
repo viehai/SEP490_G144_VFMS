@@ -1,6 +1,5 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -266,11 +265,7 @@ public sealed partial class MembershipPurchaseApiTests
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         var notifications = await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync();
         await db.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER reject_one_freeze_notification BEFORE INSERT ON Notifications
-            WHEN NEW.RecipientUserId = 'member'
-            BEGIN
-                SELECT RAISE(ABORT, 'test lifecycle notification failure');
-            END;
+            ALTER TABLE dbo.Notifications WITH NOCHECK ADD CONSTRAINT CK_TestWriteFailure CHECK (RecipientUserId <> N'member');
             """);
         await RunFreezeLifecycleAsync();
         var failed = await db.MembershipFreezes.AsNoTracking().SingleAsync(row => row.Id == request.FreezeRequestId);
@@ -281,7 +276,7 @@ public sealed partial class MembershipPurchaseApiTests
             (await db.MembershipFreezes.AsNoTracking().SingleAsync(row => row.Id == otherRequest.FreezeRequestId)).RequestStatus);
         Assert.Equal(notifications + 1, await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync());
 
-        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_one_freeze_notification");
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE dbo.Notifications DROP CONSTRAINT CK_TestWriteFailure");
         await RunFreezeLifecycleAsync();
         Assert.Equal(notifications + 2, await db.Notifications.Where(n => n.NotificationType == nameof(NotificationType.FreezeApproval)).CountAsync());
         var recovered = await db.MemberMemberships.AsNoTracking().SingleAsync(row => row.Id == membership.Id);
@@ -300,7 +295,7 @@ public sealed partial class MembershipPurchaseApiTests
             await using var services = CreateFreezeLifecycleProvider(connectionString);
             using var start = new Barrier(2);
             await Task.WhenAll(RunConcurrentLifecycleAsync(services, start), RunConcurrentLifecycleAsync(services, start));
-            await using var context = FileFreezeContext(connectionString);
+            await using var context = FreezeContext(connectionString);
             var stored = await context.MemberMemberships.SingleAsync();
             Assert.Equal(MembershipStatus.Frozen, stored.MembershipStatus);
             Assert.Equal(membership.EndDate.AddDays(3), stored.EndDate);
@@ -340,7 +335,7 @@ public sealed partial class MembershipPurchaseApiTests
             await Task.WhenAll(job, decision);
             var decisionResult = await decision;
             Assert.True(decisionResult.IsSuccess, decisionResult.ErrorMessage);
-            await using var context = FileFreezeContext(connectionString);
+            await using var context = FreezeContext(connectionString);
             var stored = await context.MemberMemberships.SingleAsync();
             Assert.Equal(membership.EndDate.AddDays(3), stored.EndDate);
             Assert.Equal(3, stored.TotalFrozenDays);
@@ -487,33 +482,13 @@ public sealed partial class MembershipPurchaseApiTests
         return await scope.ServiceProvider.GetRequiredService<VfmsDbContext>().AuditLogs.CountAsync();
     }
 
-    private async Task WithFreezeLifecycleDatabaseAsync(Func<string, Task> action)
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"vfms-freeze-lifecycle-{Guid.NewGuid():N}.db");
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = path, Pooling = false, DefaultTimeout = 30, ForeignKeys = true
-        }.ToString();
-        try
-        {
-            await using (var target = new SqliteConnection(connectionString))
-            {
-                await target.OpenAsync();
-                _connection.BackupDatabase(target);
-            }
-            await action(connectionString);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
+    private Task WithFreezeLifecycleDatabaseAsync(Func<string, Task> work) => work(testDb.ConnectionString);
 
     private ServiceProvider CreateFreezeLifecycleProvider(string connectionString)
     {
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(_clock);
-        services.AddScoped<VfmsDbContext>(_ => FileFreezeContext(connectionString));
+        services.AddScoped<VfmsDbContext>(_ => FreezeContext(connectionString));
         services.AddScoped<IMembershipFreezeLifecycleRepository, MembershipFreezeLifecycleRepository>();
         services.AddScoped<IMembershipFreezeLifecycleService, MembershipFreezeLifecycleService>();
         services.AddScoped<IMembershipFreezeRequestRepository, MembershipFreezeRequestRepository>();
@@ -521,8 +496,8 @@ public sealed partial class MembershipPurchaseApiTests
         return services.BuildServiceProvider();
     }
 
-    private static TestContext FileFreezeContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(connectionString).Options);
+    private static VfmsDbContext FreezeContext(string connectionString) =>
+        new(new DbContextOptionsBuilder<VfmsDbContext>().UseSqlServer(connectionString).Options);
 
     private Task RunConcurrentLifecycleAsync(IServiceProvider services, Barrier start) => Task.Run(async () =>
     {
@@ -534,7 +509,7 @@ public sealed partial class MembershipPurchaseApiTests
     private Task<VFMS.Contracts.Common.Result<MembershipFreezeReviewDetailResponse>> RunLifecycleManagerDecisionAsync(
         string connectionString, int requestId, bool early, Barrier start) => Task.Run(async () =>
     {
-        await using var db = FileFreezeContext(connectionString);
+        await using var db = FreezeContext(connectionString);
         var service = new MembershipFreezeReviewService(new MembershipFreezeReviewRepository(db),
             new MembershipFreezeRequestRepository(db), new MembershipFreezePolicyRepository(db),
             new VFMS.Contracts.Memberships.Validators.RejectMembershipFreezeRequestValidator(), _clock);

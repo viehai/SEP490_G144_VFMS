@@ -48,7 +48,7 @@ public sealed class CheckoutTests
     private static (PersonalTrainingService S, Stub<IPersonalTrainingRepository> R) Setup(bool accepting = true)
     {
         var (s, r, _) = PtKit.Build();
-        PtKit.Users(r, ("pt1", "PT"), ("m1", "Member"));
+        PtKit.Users(r, ("pt1", "PT"), ("m1", "Member"), ("pt2", "PT"), ("y1", "YogaInstructor"), ("st1", "Staff"));
         r.Returns("GetPTProfileAsync", new TrainerProfile { PTUserId = "pt1", Level = TrainerLevel.Junior, AcceptingNewMembers = accepting });
         r.On("GetPTPackageAsync", a => (int)a[0]! switch { 1 => PtKit.Pkg(1, TrainerLevel.Junior), 2 => PtKit.Pkg(2, TrainerLevel.Senior), _ => null });
         r.Returns("GetPublishedSlotsAsync", PtKit.Slots(PtKit.Slot(1, DayOfWeek.Monday, 6), PtKit.Slot(2, DayOfWeek.Wednesday, 6), PtKit.Slot(3, DayOfWeek.Monday, 7), PtKit.Slot(4, DayOfWeek.Friday, 6)));
@@ -58,7 +58,8 @@ public sealed class CheckoutTests
     private static void Fail(Result<PTCheckoutResponse> x, string code) { Assert.False(x.IsSuccess); Assert.Equal(code, x.ErrorCode); }
     private static PTSession Busy() => new() { SessionDate = Wed, StartTime = new TimeOnly(6, 0), EndTime = new TimeOnly(7, 0), SessionStatus = PTSessionStatus.Scheduled };
 
-    [Fact] public async Task UTCID01()
+    [Fact]
+    public async Task UTCID01()
     {
         var (s, r) = Setup(); var x = await s.Checkout("m1", Rq(), default);
         Assert.True(x.IsSuccess, x.ErrorCode); Assert.Equal(201, x.StatusCode);
@@ -74,19 +75,37 @@ public sealed class CheckoutTests
     [Fact] public async Task UTCID06() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(trainer: "m1"), default), "PT_NOT_FOUND"); }
     [Fact] public async Task UTCID07() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(trainer: "unknown"), default), "PT_NOT_FOUND"); }
     [Fact] public async Task UTCID08() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(pkg: 2), default), "PT_VALIDATION"); }
-    [Fact] public async Task UTCID09() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(ids: [1, 3]), default), "PT_VALIDATION"); }
+    [Fact]
+    public async Task UTCID09()
+    {
+        var (s, r) = Setup();
+        var result = await s.Checkout("m1", Rq(ids: [1, 3]), default);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var sessions = Assert.Single(r.Added.OfType<PTPurchase>()).Sessions.OrderBy(x => x.SessionDate).ThenBy(x => x.StartTime).ToArray();
+        Assert.Equal(3, sessions.Length);
+        Assert.Equal(sessions[0].SessionDate, sessions[1].SessionDate);
+        Assert.True(sessions[0].EndTime <= sessions[1].StartTime);
+    }
     [Fact] public async Task UTCID10() { var (s, _) = Setup(); Fail(await s.Checkout("m1", Rq(ids: [1, 99]), default), "PT_VALIDATION"); }
     [Fact] public async Task UTCID11() { var (s, _) = Setup(accepting: false); Fail(await s.Checkout("m1", Rq(), default), "PT_CONFLICT"); }
 
-    [Fact] public async Task UTCID12()
+    [Fact]
+    public async Task UTCID12()
     {
         var (s, r) = Setup(); r.On("GetOccupyingSessionsAsync", a => a[3] is null ? Array.Empty<PTSession>() : new[] { Busy() } as IReadOnlyList<PTSession>);
         Fail(await s.Checkout("m1", Rq(), default), "PT_TRAINER_SLOT_UNAVAILABLE");
     }
 
-    [Fact] public async Task UTCID13()
+    [Fact]
+    public async Task UTCID13()
     {
         var (s, r) = Setup(); r.On("GetOccupyingSessionsAsync", _ => new[] { Busy() } as IReadOnlyList<PTSession>);
         Fail(await s.Checkout("m1", Rq(), default), "PT_MEMBER_SCHEDULE_CONFLICT");
     }
+
+    // A PT can learn with another PT; a Yoga Instructor can buy a PT package; nobody buys their own package.
+    [Fact] public async Task UTCID14() { var (s, r) = Setup(); var x = await s.Checkout("pt2", Rq(), default); Assert.True(x.IsSuccess, x.ErrorMessage); Assert.Equal("pt2", Assert.Single(r.Added.OfType<PTPurchase>()).MemberUserId); }
+    [Fact] public async Task UTCID15() { var (s, r) = Setup(); var x = await s.Checkout("y1", Rq(), default); Assert.True(x.IsSuccess, x.ErrorMessage); Assert.Equal("y1", Assert.Single(r.Added.OfType<PTPurchase>()).MemberUserId); }
+    [Fact] public async Task UTCID16() { var (s, r) = Setup(); Fail(await s.Checkout("pt1", Rq(), default), "PT_NOT_FOUND"); Assert.Empty(r.Added.OfType<PTPurchase>()); }
+    [Fact] public async Task UTCID17() { var (s, r) = Setup(); Fail(await s.Checkout("st1", Rq(), default), "PT_FORBIDDEN"); Assert.Empty(r.Added.OfType<PTPurchase>()); }
 }

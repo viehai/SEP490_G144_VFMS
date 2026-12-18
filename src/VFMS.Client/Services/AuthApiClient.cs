@@ -15,6 +15,12 @@ public sealed class AuthApiClient(HttpClient http) : IDisposable
     public Task<RegisterResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default) =>
         PostAsync<RegisterRequest, RegisterResponse>("api/auth/register", request, cancellationToken);
 
+    public Task<PasswordResetResponse> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default) =>
+        PostAsync<ForgotPasswordRequest, PasswordResetResponse>("api/auth/forgot-password", request, cancellationToken);
+
+    public Task<PasswordResetResponse> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default) =>
+        PostAsync<ResetPasswordRequest, PasswordResetResponse>("api/auth/reset-password", request, cancellationToken);
+
     public Task<SetupPasswordResponse> SetupPasswordAsync(SetupPasswordRequest request, CancellationToken cancellationToken = default) =>
         PostAsync<SetupPasswordRequest, SetupPasswordResponse>("api/auth/setup-password", request, cancellationToken);
 
@@ -87,6 +93,14 @@ public sealed class AuthApiClient(HttpClient http) : IDisposable
                     "AUTH_INVALID_REFRESH_TOKEN" => "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại. (MSG-11)",
                     "AUTH_INVALID_SETUP_TOKEN" => "Liên kết thiết lập mật khẩu không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
                     "AUTH_INVALID_SETUP_REQUEST" => "Vui lòng kiểm tra lại liên kết và yêu cầu độ mạnh mật khẩu.",
+                    "AUTH_INVALID_EMAIL" => "Địa chỉ email không hợp lệ.",
+                    "AUTH_INVALID_RESET_TOKEN" => "Liên kết đặt lại mật khẩu không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
+                    "AUTH_INVALID_RESET_REQUEST" => "Vui lòng kiểm tra lại mật khẩu mới và mật khẩu xác nhận.",
+                    "AUTH_PASSWORD_UNCHANGED" => "Mật khẩu mới phải khác mật khẩu hiện tại.",
+                    "AUTH_RECOVERY_UNAVAILABLE" => "Tạm thời chưa thể gửi email khôi phục. Vui lòng thử lại sau.",
+                    "AUTH_RECOVERY_RATE_LIMITED" => response.Headers.RetryAfter?.Delta is { } delay
+                        ? $"Bạn đã thử quá nhiều lần. Vui lòng thử lại sau {Math.Max(1, Math.Ceiling(delay.TotalMinutes))} phút."
+                        : "Bạn đã thử quá nhiều lần. Vui lòng đợi rồi thử lại.",
                     "PAYMENT_UNAVAILABLE" => "VietQR hiện chưa khả dụng. Bạn có thể chọn thanh toán tại quầy.",
                     _ when (int)response.StatusCode >= 500 => "Hệ thống tạm thời chưa sẵn sàng. Vui lòng thử lại sau.",
                     _ => root.TryGetProperty("errorMessage", out var detail) ? detail.GetString() ?? message

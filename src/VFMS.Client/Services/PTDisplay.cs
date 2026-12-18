@@ -45,6 +45,7 @@ internal static class PTDisplay
         "Paid" => "Đã thanh toán",
         "AwaitingConfirmation" => "Chờ xác nhận chuyển khoản",
         "RefundPending" => "Chờ lễ tân xử lý",
+        "TransferResolved" => "Đã xử lý",
         "Scheduled" => "Đã lên lịch",
         "AwaitingAttendance" => "Chờ PT điểm danh",
         "Completed" => "Hoàn thành",

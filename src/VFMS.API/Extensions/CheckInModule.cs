@@ -29,6 +29,7 @@ public static class CheckInModule
         services.AddScoped<IFaceProfileService, FaceProfileService>();
         services.AddScoped<IMemberQrService, MemberQrService>();
         services.AddScoped<ICheckInService, CheckInService>();
+        services.AddScoped<TrainerGymAccessService>();
         var peakThreshold = configuration.GetValue("CheckIn:PeakOccupancyThreshold", ActiveCheckInService.DefaultPeakThreshold);
         services.AddScoped<IActiveCheckInService>(sp => new ActiveCheckInService(
             sp.GetRequiredService<ICheckInRepository>(), sp.GetRequiredService<TimeProvider>(), peakThreshold));

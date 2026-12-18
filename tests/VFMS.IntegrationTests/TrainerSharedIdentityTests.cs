@@ -7,7 +7,7 @@ namespace VFMS.IntegrationTests;
 
 public class TrainerSharedIdentityTests
 {
-    [SqlTrainerFact]
+    [Fact]
     public async Task Hiring_guest_linked_to_existing_account_preserves_physical_survey()
     {
         await using var fixture = new TrainerTestDatabase();
@@ -15,24 +15,31 @@ public class TrainerSharedIdentityTests
         var db = fixture.Db;
         var user = new ApplicationUser
         {
-            UserId = "existing-applicant", GymId = await db.Gyms.Select(g => g.Id).SingleAsync(),
-            FullName = "Existing customer", Email = TrainerTestDatabase.Request.Email,
+            UserId = "existing-applicant",
+            GymId = await db.Gyms.Select(g => g.Id).SingleAsync(),
+            FullName = "Existing customer",
+            Email = TrainerTestDatabase.Request.Email,
             PhoneNumber = TrainerTestDatabase.Request.PhoneNumber,
             AccountStatus = AccountStatus.Active,
             PhysicalProfile = new PhysicalProfile
             {
-                MemberUserId = "existing-applicant", Gender = "Other", WeightKg = 65,
-                HealthConditions = "Existing survey", AiConsentGrantedAt = new DateTime(2026, 1, 1)
+                MemberUserId = "existing-applicant",
+                Gender = "Other",
+                WeightKg = 65,
+                HealthConditions = "Existing survey",
+                AiConsentGrantedAt = new DateTime(2026, 1, 1)
             }
         };
         db.Add(user);
         db.Add(new ApplicationUserRole
         {
-            UserId = user.UserId, Role = new ApplicationRole { RoleName = "Customer" }
+            UserId = user.UserId,
+            Role = new ApplicationRole { RoleName = "Customer" }
         });
         await db.SaveChangesAsync();
         TrainerTestDatabase.Success(await fixture.Service.Submit(TrainerTestDatabase.Request, null, default));
         var id = await db.TrainerApplications.Select(a => a.Id).SingleAsync();
+        TrainerTestDatabase.Success(await fixture.Service.Review(id, new("Interview", null), "manager", default));
         TrainerTestDatabase.Success(await fixture.Service.Review(id, new("Interview", "Interview complete"), "manager", default));
         db.ChangeTracker.Clear();
         TrainerTestDatabase.Success(await fixture.Service.Review(id, new("Hire", "Verified", "Junior", user.UserId), "manager", default));
@@ -44,7 +51,7 @@ public class TrainerSharedIdentityTests
         Assert.Equal(user.UserId, await db.TrainerProfiles.Select(p => p.PTUserId).SingleAsync());
     }
 
-    [SqlTrainerFact]
+    [Fact]
     public async Task Public_trainer_reads_account_avatar_and_shared_gender_and_upload_updates_account()
     {
         await using var fixture = new TrainerTestDatabase();

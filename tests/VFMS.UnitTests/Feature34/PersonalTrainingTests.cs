@@ -32,7 +32,10 @@ internal static class PtKit
 
     public static Package Pkg(int id, TrainerLevel level, int sessions = 3) => new()
     {
-        Id = id, Name = "PT pack", Price = 1_000_000, PackageStatus = PackageStatus.Active,
+        Id = id,
+        Name = "PT pack",
+        Price = 1_000_000,
+        PackageStatus = PackageStatus.Active,
         Components = [new PackageComponent { Id = id, ComponentType = ComponentType.PT, SessionCount = sessions, ApplicableTrainerLevel = level, MinFreezeDaysPerRequest = 3, MaxFreezeDaysPerRequest = 14 }]
     };
 
@@ -56,14 +59,16 @@ public sealed class PublishTests
 
     [Fact] public async Task UTCID01() { var (s, r) = Setup(); Ok(await s.Publish("pt1", new([I(DayOfWeek.Monday, 6), I(DayOfWeek.Wednesday, 7)]), default)); Assert.Equal(2, r.Added.OfType<PTAvailability>().Count()); }
 
-    [Fact] public async Task UTCID02()
+    [Fact]
+    public async Task UTCID02()
     {
         var old = Old(); var (s, r) = Setup(old);
         Ok(await s.Publish("pt1", new([]), default));
         Assert.All(old, x => Assert.True(x.IsDeleted)); Assert.Empty(r.Added.OfType<PTAvailability>());
     }
 
-    [Fact] public async Task UTCID03()
+    [Fact]
+    public async Task UTCID03()
     {
         var old = Old(); var (s, r) = Setup(old);
         Ok(await s.Publish("pt1", new([I(DayOfWeek.Monday, 6), I(DayOfWeek.Wednesday, 7)]), default));
@@ -86,7 +91,7 @@ public sealed class BookingSlotsTests
     private static (PersonalTrainingService S, Stub<IPersonalTrainingRepository> R) Setup(bool slots = true)
     {
         var (s, r, _) = PtKit.Build();
-        PtKit.Users(r, ("pt1", "PT"), ("m1", "Member"));
+        PtKit.Users(r, ("pt1", "PT"), ("m1", "Member"), ("pt2", "PT"));
         r.Returns("GetPTProfileAsync", new TrainerProfile { PTUserId = "pt1", Level = TrainerLevel.Junior, AcceptingNewMembers = true });
         r.On("GetPTPackageAsync", a => (int)a[0]! switch { 1 => PtKit.Pkg(1, TrainerLevel.Junior), 2 => PtKit.Pkg(2, TrainerLevel.Senior), _ => null });
         r.Returns("GetPublishedSlotsAsync", slots ? PtKit.Slots(PtKit.Slot(1, DayOfWeek.Monday, 6), PtKit.Slot(2, DayOfWeek.Wednesday, 6), PtKit.Slot(3, DayOfWeek.Friday, 6)) : PtKit.Slots());
@@ -100,23 +105,26 @@ public sealed class BookingSlotsTests
     [Fact] public async Task UTCID01() { var (s, _) = Setup(); var d = Ok(await s.BookingSlots("m1", Rq(), default)); Assert.Equal(3, d.Length); Assert.All(d, x => Assert.Null(x.BlockedReason)); }
     [Fact] public async Task UTCID02() { var (s, _) = Setup(slots: false); Assert.Empty(Ok(await s.BookingSlots("m1", Rq(), default))); }
 
-    [Fact] public async Task UTCID03()
+    [Fact]
+    public async Task UTCID03()
     {
         var (s, r) = Setup(); r.Returns("GetOccupyingSessionsAsync", new[] { Busy(PTSessionStatus.CheckoutHold) } as IReadOnlyList<PTSession>);
         Assert.Equal("Đang giữ chỗ", Ok(await s.BookingSlots("m1", Rq(), default)).Single(x => x.TemplateId == 2).BlockedReason);
     }
 
-    [Fact] public async Task UTCID04()
+    [Fact]
+    public async Task UTCID04()
     {
         var (s, r) = Setup(); r.Returns("GetOccupyingSessionsAsync", new[] { Busy(PTSessionStatus.Scheduled) } as IReadOnlyList<PTSession>);
         Assert.Equal("Đã có người đặt", Ok(await s.BookingSlots("m1", Rq(), default)).Single(x => x.TemplateId == 2).BlockedReason);
     }
 
-    [Fact] public async Task UTCID05()
+    [Fact]
+    public async Task UTCID05()
     {
         var (s, r) = Setup();
         r.Returns("GetYogaSessionsAsync", new[] { new YogaClassSchedule { ScheduledDate = Wed, StartTime = new TimeOnly(6, 0), EndTime = new TimeOnly(7, 0) } } as IReadOnlyList<YogaClassSchedule>);
-        Assert.Equal("Trùng lịch PT hoặc Yoga", Ok(await s.BookingSlots("m1", Rq(), default)).Single(x => x.TemplateId == 2).BlockedReason);
+        Assert.Equal("Trùng lịch PT/Yoga của bạn", Ok(await s.BookingSlots("m1", Rq(), default)).Single(x => x.TemplateId == 2).BlockedReason);
     }
 
     [Fact] public async Task UTCID06() { var (s, _) = Setup(); Fail(await s.BookingSlots("m1", Rq(PtKit.Today), default), "PT_VALIDATION"); }
@@ -125,4 +133,8 @@ public sealed class BookingSlotsTests
     [Fact] public async Task UTCID09() { var (s, _) = Setup(); Fail(await s.BookingSlots("m1", Rq(trainer: "unknown"), default), "PT_NOT_FOUND"); }
     [Fact] public async Task UTCID10() { var (s, _) = Setup(); Fail(await s.BookingSlots("m1", Rq(pkg: 2), default), "PT_VALIDATION"); }
     [Fact] public async Task UTCID11() { var (s, _) = Setup(); Fail(await s.BookingSlots("m1", Rq(pkg: 99), default), "PT_VALIDATION"); }
+
+    // A PT can learn with another PT, so a PT may view the slots of a different PT.
+    [Fact] public async Task UTCID12() { var (s, _) = Setup(); Assert.Equal(3, Ok(await s.BookingSlots("pt2", Rq(), default)).Length); }
 }
+

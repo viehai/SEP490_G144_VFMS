@@ -397,6 +397,34 @@
     border-radius: 4px;
 }
 
+.auth-login-options {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 22px;
+}
+.auth-login-options .auth-remember { margin: 0; }
+.auth-login-options a {
+    color: #9F3030;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.auth-shell.recovery-shell {
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    min-height: 100svh;
+    padding: 24px 16px;
+    background: #F2EFEC;
+}
+.recovery-shell .auth-card { width: min(100%, 480px); background: #fff; }
+.recovery-shell .auth-title { font-family: Georgia, serif; text-transform: none; }
+.recovery-shell .auth-input { background: #FAF8F7; }
+
 /* ---- Primary Submit Button ------------------------------- */
 .auth-submit {
     width: 100%;

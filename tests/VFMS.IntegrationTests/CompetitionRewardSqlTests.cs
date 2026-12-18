@@ -9,7 +9,7 @@ namespace VFMS.IntegrationTests;
 
 public sealed class CompetitionRewardSqlTests
 {
-    [SqlTrainerFact]
+    [Fact]
     public async Task WholeRankingIsAtomicAndConcurrentConfirmationGrantsEachPrizeOnlyOnce()
     {
         await using var database = new TrainerTestDatabase();

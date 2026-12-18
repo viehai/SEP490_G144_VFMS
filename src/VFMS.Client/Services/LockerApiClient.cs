@@ -98,8 +98,8 @@ public sealed class LockerApiClient(VfmsApiClient api)
         api.PutAsync<LockerPolicy[]>($"{Root}/manager/pricing", request, ct);
     public Task<LockerCatalogZone> AddZoneAsync(LockerZoneRequest request, CancellationToken ct = default) =>
         api.PostAsync<LockerCatalogZone>($"{Root}/manager/zones", request, ct);
-    public Task<int> DeleteZoneAsync(int zoneId, CancellationToken ct = default) =>
-        api.DeleteAsync<int>($"{Root}/manager/zones/{zoneId}", ct);
+    public Task<int> DeactivateZoneAsync(int zoneId, CancellationToken ct = default) =>
+        api.PostAsync<int>($"{Root}/manager/zones/{zoneId}/deactivate", null, ct);
     public Task<LockerSlot> AddLockerAsync(LockerCreateRequest request, CancellationToken ct = default) =>
         api.PostAsync<LockerSlot>($"{Root}/manager/lockers", request, ct);
     public Task<LockerSlot> DeactivateLockerAsync(int lockerId, CancellationToken ct = default) =>

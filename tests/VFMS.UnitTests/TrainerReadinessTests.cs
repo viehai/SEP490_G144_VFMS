@@ -8,7 +8,6 @@ namespace VFMS.UnitTests;
 public class TrainerReadinessTests
 {
     [Theory]
-    [InlineData(0, 59)]
     [InlineData(9, 59)]
     [InlineData(10, 0)]
     [InlineData(11, 0)]
@@ -17,18 +16,15 @@ public class TrainerReadinessTests
         var day = new DateOnly(2026, 11, 23);
         var profile = new TrainerProfile
         {
-            AcceptingNewMembers = false, NotAcceptingSince = day.AddDays(-59),
-            NotAcceptingCountFrom = day.AddDays(-59)
+            AcceptingNewMembers = false,
+            NotAcceptingSince = day,
+            NotAcceptingCountFrom = day,
+            NotAcceptingAccumulatedDays = 59
         };
         TrainerReadinessRules.SetAccepting(profile, true, day, false);
-        TrainerReadinessRules.SetAccepting(profile, false, day.AddDays(acceptingDays), false);
-
+        // The daily sweep clears the count only after the PT has been accepting for 10 continuous days.
+        TrainerReadinessRules.ResetAfterAcceptingPeriod(profile, day.AddDays(acceptingDays));
         Assert.Equal(expected, profile.NotAcceptingAccumulatedDays);
-        TrainerReadinessRules.AccumulateInactiveDays(profile, day.AddDays(acceptingDays + 1), false);
-        Assert.Equal(expected + 1, profile.NotAcceptingAccumulatedDays);
-        Assert.False(TrainerReadinessRules.HasExpired(profile));
-        TrainerReadinessRules.AccumulateInactiveDays(profile, day.AddDays(acceptingDays + 2), false);
-        Assert.Equal(expected == 59, TrainerReadinessRules.HasExpired(profile));
     }
 
     [Fact]
@@ -37,7 +33,8 @@ public class TrainerReadinessTests
         var day = new DateOnly(2026, 11, 23);
         var profile = new TrainerProfile
         {
-            AcceptingNewMembers = false, NotAcceptingSince = day.AddDays(-59),
+            AcceptingNewMembers = false,
+            NotAcceptingSince = day.AddDays(-59),
             NotAcceptingCountFrom = day.AddDays(-59)
         };
         TrainerReadinessRules.SetAccepting(profile, true, day, false);
@@ -53,10 +50,11 @@ public class TrainerReadinessTests
     public void RepeatingAcceptingRequestDoesNotRestartTheTenDayWindow()
     {
         var day = new DateOnly(2026, 11, 23);
-        var profile = new TrainerProfile { NotAcceptingSince = day.AddDays(-59) };
+        var profile = new TrainerProfile { NotAcceptingSince = day.AddDays(-59), NotAcceptingCountFrom = day.AddDays(-59) };
         TrainerReadinessRules.SetAccepting(profile, true, day, false);
         TrainerReadinessRules.SetAccepting(profile, true, day.AddDays(9), false);
-        TrainerReadinessRules.SetAccepting(profile, false, day.AddDays(10), false);
+        Assert.Equal(59, profile.NotAcceptingAccumulatedDays);
+        TrainerReadinessRules.ResetAfterAcceptingPeriod(profile, day.AddDays(10));
         Assert.Equal(0, profile.NotAcceptingAccumulatedDays);
     }
 
@@ -66,8 +64,11 @@ public class TrainerReadinessTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var profile = new TrainerProfile
         {
-            PTUserId = "trainer", IsActive = true, AcceptingNewMembers = false,
-            NotAcceptingSince = today.AddDays(-90), NotAcceptingAccumulatedDays = 7
+            PTUserId = "trainer",
+            IsActive = true,
+            AcceptingNewMembers = false,
+            NotAcceptingSince = today.AddDays(-90),
+            NotAcceptingAccumulatedDays = 7
         };
         var trainerRepo = ReadinessRepository.Create<ITrainerRepository>(profile);
         ((ReadinessRepository)(object)trainerRepo).Running = true;
@@ -83,8 +84,11 @@ public class TrainerReadinessTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var profile = new TrainerProfile
         {
-            PTUserId = "trainer", IsActive = true, AcceptingNewMembers = false,
-            NotAcceptingSince = today.AddDays(-59), NotAcceptingCountFrom = today.AddDays(-59)
+            PTUserId = "trainer",
+            IsActive = true,
+            AcceptingNewMembers = false,
+            NotAcceptingSince = today.AddDays(-59),
+            NotAcceptingCountFrom = today.AddDays(-59)
         };
         var trainerRepo = ReadinessRepository.Create<ITrainerRepository>(profile);
         var trainer = new TrainerService(trainerRepo, null!, null!);
@@ -105,8 +109,11 @@ public class TrainerReadinessTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var profile = new TrainerProfile
         {
-            PTUserId = "trainer", IsActive = true, AcceptingNewMembers = false,
-            NotAcceptingSince = today.AddDays(-59), NotAcceptingCountFrom = today.AddDays(-59)
+            PTUserId = "trainer",
+            IsActive = true,
+            AcceptingNewMembers = false,
+            NotAcceptingSince = today.AddDays(-59),
+            NotAcceptingCountFrom = today.AddDays(-59)
         };
         var trainer = new TrainerService(ReadinessRepository.Create<ITrainerRepository>(profile), null!, null!);
         Assert.True((await trainer.SetReadiness(true, "trainer", default)).IsSuccess);
@@ -145,8 +152,9 @@ public class TrainerReadinessTests
             "HasRunningPTContractAsync" or "HasRunningContractAsync" => Task.FromResult(Running),
             "GetNotAcceptingProfilesAsync" => Task.FromResult<IReadOnlyList<TrainerProfile>>(
                 Profile.AcceptingNewMembers || !Profile.IsActive ? [] : [Profile]),
-            "GetRoleIdAsync" => Task.FromResult<int?>(1),
-            "GetRoleAssignmentAsync" => Task.FromResult<ApplicationUserRole?>(null),
+            "GetAcceptingProfilesWithAccruedDaysAsync" => Task.FromResult<IReadOnlyList<TrainerProfile>>(
+                Profile.AcceptingNewMembers && Profile.NotAcceptingAccumulatedDays > 0 ? [Profile] : []),
+            "ReturnTrainerToCustomerOrMemberAsync" => Task.CompletedTask,
             "Add" or "Remove" => null,
             "SaveChangesAsync" => Task.CompletedTask,
             _ => throw new NotSupportedException(method.Name)

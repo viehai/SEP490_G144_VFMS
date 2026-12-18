@@ -9,7 +9,6 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
@@ -26,10 +25,10 @@ using VFMS.Infrastructure.Repositories;
 namespace VFMS.IntegrationTests;
 
 /// <summary>
-/// Module 6 – Competitions (UC-56..UC-62) against an isolated SQLite database.
+/// Module 6 – Competitions (UC-56..UC-62) against an isolated SQL Server database.
 /// The API is hosted in-process with the same controller and validation pipeline.
 /// </summary>
-public sealed class CompetitionApiTests
+public sealed class CompetitionApiTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>
 {
     /// <summary>Unique per test run so seeded emails and names remain distinct.</summary>
     private static readonly string RunId = Guid.NewGuid().ToString("N")[..8];
@@ -394,15 +393,12 @@ public sealed class CompetitionApiTests
 
     // ── Helpers ──────────────────────────────────────────────────
 
-    private static async Task<WebApplication> StartAsync()
+    private async Task<WebApplication> StartAsync()
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
-        var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        builder.Services.AddSingleton(connection);
-        var dbOptions = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(connection).Options;
-        builder.Services.AddScoped<VfmsDbContext>(_ => new SqliteTestContext(dbOptions));
+        await testDb.ResetAsync();
+        builder.Services.AddScoped(_ => testDb.Context());
         builder.Services.AddControllers().AddApplicationPart(typeof(CompetitionsController).Assembly);
         builder.Services.AddFluentValidationAutoValidation();
         builder.Services.AddValidatorsFromAssemblyContaining<CompetitionRequestValidator>();
@@ -425,7 +421,6 @@ public sealed class CompetitionApiTests
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-            await db.Database.EnsureCreatedAsync();
             db.ApplicationRoles.AddRange(
                 new ApplicationRole { RoleName = "Member" },
                 new ApplicationRole { RoleName = "Staff" },

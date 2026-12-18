@@ -141,9 +141,12 @@ public sealed class MembershipPlanApiClient(HttpClient http, AuthSession session
     }
 
     public Task<PagedResponse<MembershipTransactionSummaryResponse>> ListTransactionsAsync(
-        int page, int pageSize = 10, CancellationToken cancellationToken = default) =>
+        int page, int pageSize = 10, CancellationToken cancellationToken = default, MembershipTransactionFilter? filter = null) =>
         SendAsync<PagedResponse<MembershipTransactionSummaryResponse>>(HttpMethod.Get,
-            FormattableString.Invariant($"{TransactionsPath}?page={page}&pageSize={pageSize}"), cancellationToken);
+            FormattableString.Invariant($"{TransactionsPath}?page={page}&pageSize={pageSize}") +
+            (string.IsNullOrEmpty(filter?.Category) ? "" : "&category=" + Uri.EscapeDataString(filter.Category)) +
+            (filter?.From is { } from ? "&from=" + from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "") +
+            (filter?.To is { } to ? "&to=" + to.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : ""), cancellationToken);
 
     public Task<MembershipTransactionDetailResponse> GetTransactionAsync(int orderId, CancellationToken cancellationToken = default) =>
         SendAsync<MembershipTransactionDetailResponse>(HttpMethod.Get,
@@ -283,7 +286,13 @@ public sealed class MembershipPlanApiClient(HttpClient http, AuthSession session
             $"{StaffPurchasesPath}/{Uri.EscapeDataString(orderNumber)}/confirm-cash", cancellationToken,
             JsonContent.Create(request), ReadPurchaseAsync);
 
-    public Task<PagedResponse<StaffPackageOrderResponse>> ListStaffOrdersAsync(
+    public Task<ResolveTransferResponse> ResolveTransferAsync(string orderNumber, int reviewId,
+        ResolveTransferRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<ResolveTransferResponse>(HttpMethod.Post,
+            $"{StaffPurchasesPath}/{Uri.EscapeDataString(orderNumber)}/transfers/{reviewId}/resolve",
+            cancellationToken, JsonContent.Create(request));
+
+    public Task<StaffPackageOrderPage> ListStaffOrdersAsync(
         StaffPackageOrderQuery query, CancellationToken cancellationToken = default)
     {
         var path = FormattableString.Invariant($"{StaffPurchasesPath}?page={query.Page}&pageSize={query.PageSize}");
@@ -291,6 +300,7 @@ public sealed class MembershipPlanApiClient(HttpClient http, AuthSession session
         {
             ("search", query.Search), ("status", query.Status), ("serviceType", query.ServiceType),
             ("method", query.Method), ("paymentStatus", query.PaymentStatus),
+            ("reviewStatus", query.ReviewStatus),
             ("from", query.From?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)),
             ("to", query.To?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
         };
@@ -298,7 +308,7 @@ public sealed class MembershipPlanApiClient(HttpClient http, AuthSession session
             if (!string.IsNullOrWhiteSpace(value))
                 path += $"&{name}={Uri.EscapeDataString(value.Trim())}";
 
-        return SendAsync<PagedResponse<StaffPackageOrderResponse>>(HttpMethod.Get, path, cancellationToken);
+        return SendAsync<StaffPackageOrderPage>(HttpMethod.Get, path, cancellationToken);
     }
 
     private static readonly JsonSerializerOptions PurchaseJsonOptions = new(JsonSerializerDefaults.Web);

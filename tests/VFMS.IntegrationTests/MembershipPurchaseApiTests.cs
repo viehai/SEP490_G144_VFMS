@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -31,14 +30,13 @@ using VFMS.Infrastructure.Workers;
 
 namespace VFMS.IntegrationTests;
 
-public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
+public sealed partial class MembershipPurchaseApiTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
     private const string Route = "/api/membership-purchases";
     private const string WebhookRoute = "/api/v1/commerce/payment/webhook/sepay";
     private const string Secret = "uc12-test-signing-secret";
     private const string BankAccount = "123456789";
     private static int _nextPhone;
-    private readonly SqliteConnection _connection = new("Data Source=:memory:;Foreign Keys=True");
     private readonly TestClock _clock = new();
     private WebApplication _app = null!;
     private int _basic;
@@ -48,23 +46,16 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
     private int _inactive;
     private DateOnly Today => DateOnly.FromDateTime(_clock.Now.ToOffset(TimeSpan.FromHours(7)).DateTime);
 
-    public Task InitializeAsync() => StartApplicationAsync();
-
-    private async Task StartApplicationAsync(string? sqlServer = null)
+    public async Task InitializeAsync()
     {
-        if (sqlServer is null) await _connection.OpenAsync();
+        await testDb.ResetAsync();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
         builder.Services.AddControllers().AddApplicationPart(typeof(MembershipPurchasesController).Assembly);
         builder.Services.AddFluentValidationAutoValidation();
         builder.Services.AddValidatorsFromAssemblyContaining<MembershipPurchaseRequestValidator>();
-        if (sqlServer is null)
-        {
-            var dbOptions = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).AddInterceptors(UniqueTestPhoneInterceptor.Instance).Options;
-            builder.Services.AddScoped<VfmsDbContext>(_ => new TestContext(dbOptions));
-        }
-        else
-            builder.Services.AddDbContext<VfmsDbContext>(options => options.UseSqlServer(sqlServer));
+        builder.Services.AddDbContext<VfmsDbContext>(options => options.UseSqlServer(testDb.ConnectionString)
+            .AddInterceptors(UniqueTestPhoneInterceptor.Instance));
         builder.Services.AddSingleton<TimeProvider>(_clock);
         builder.Configuration["MembershipPayments:BankId"] = "MB";
         builder.Configuration["MembershipPayments:AccountNumber"] = BankAccount;
@@ -75,6 +66,8 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         builder.Services.AddSystemAdministrationModule();
         builder.Services.AddSingleton<MapsterMapper.IMapper>(new MapsterMapper.Mapper());
         builder.Services.AddPersonalTrainingModule();
+        builder.Services.AddScoped<IYogaBookingRepository, VFMS.Infrastructure.Repositories.YogaBookingRepository>();
+        builder.Services.AddScoped<IYogaBookingService, VFMS.Application.Services.YogaBookingService>();
         builder.Services.AddCheckInModule(builder.Configuration, builder.Environment);
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddLockerModule();
@@ -107,24 +100,23 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
 
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
-        await db.Database.EnsureCreatedAsync();
         var gym = new Gym { GymName = "VFMS" };
         var otherGym = new Gym { GymName = "Other gym" };
-        var roles = new[] { "Customer", "Member", "Staff", "Manager", "PT" }
+        var roles = new[] { "Customer", "Member", "Staff", "Manager", "PT", "YogaInstructor" }
             .ToDictionary(role => role, role => new ApplicationRole { RoleName = role });
         db.ApplicationUsers.AddRange(
             User("buyer", gym, roles["Customer"], roles["PT"]), User("member", gym, roles["Member"]),
             User("gift", gym, roles["Customer"]), User("locked", gym, roles["Customer"], status: AccountStatus.Locked),
             User("staff", gym, roles["Staff"]), User("other-staff", otherGym, roles["Staff"]),
-            User("manager", gym, roles["Manager"]));
+            User("manager", gym, roles["Manager"]), User("pt-trainer", gym, roles["PT"]), User("yoga-trainer", gym, roles["YogaInstructor"]));
         var basic = Plan("Basic", 500_000m, PackageStatus.Active);
         var combo = Plan("Combo", 800_000m, PackageStatus.Active);
         combo.Components.Add(new PackageComponent { ComponentType = ComponentType.YOGA, DurationMonths = 1 });
         var inactive = Plan("Inactive", 200_000m, PackageStatus.Inactive);
         db.Packages.AddRange(basic, combo, inactive);
-        // Trainer Roles as the AddTrainerRoles migration seeds them; EnsureCreated does not run migrations.
+        // Recreate the trainer roles on the clean schema with the roles seeded above.
         var ptTrainer = new TrainerRole { RoleName = TrainerRole.PT, Role = roles["PT"] };
-        var yogaTrainer = new TrainerRole { RoleName = TrainerRole.Yoga, Role = new ApplicationRole { RoleName = "YogaInstructor" } };
+        var yogaTrainer = new TrainerRole { RoleName = TrainerRole.Yoga, Role = roles["YogaInstructor"] };
         db.TrainerRoles.AddRange(ptTrainer, yogaTrainer);
         await db.SaveChangesAsync();
         (_basic, _combo, _inactive) = (basic.Id, combo.Id, inactive.Id);
@@ -134,7 +126,6 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _app.DisposeAsync();
-        await _connection.DisposeAsync();
     }
 
     [Theory]
@@ -149,6 +140,26 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         using var client = Client(user, role);
         using var response = await client.PostAsJsonAsync(Route, Purchase([new(_basic)]));
         Assert.Equal(expected, response.StatusCode);
+    }
+
+    // This route sells yoga and gym plans: a PT trainer learns yoga only. A Yoga Instructor trains with a PT through the PT checkout, so no plan sold here is theirs.
+    [Fact]
+    public async Task TrainersBuyOnlyThePlansOfTheOtherTrade()
+    {
+        var yoga = await SeedYogaPlanAsync();
+        await SeedYogaClassAsync("yoga-trainer", _clock.Now.UtcDateTime.AddDays(3), instructorTeaches: false);
+        using var pt = Client("pt-trainer", "PT");
+        using var yogaTrainer = Client("yoga-trainer", "YogaInstructor");
+        async Task Expect(HttpClient client, int plan, HttpStatusCode expected)
+        {
+            using var response = await client.PostAsJsonAsync(Route, Purchase([new(plan)]));
+            Assert.True(expected == response.StatusCode, $"plan {plan}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        }
+        await Expect(pt, yoga, HttpStatusCode.Created);
+        await Expect(pt, _basic, HttpStatusCode.Forbidden);
+        await Expect(pt, _combo, HttpStatusCode.Forbidden);
+        await Expect(yogaTrainer, yoga, HttpStatusCode.Forbidden);
+        await Expect(yogaTrainer, _basic, HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -347,10 +358,7 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
         await db.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER test_reject_membership BEFORE INSERT ON MemberMemberships
-            BEGIN
-                SELECT RAISE(ABORT, 'test provisioning failure');
-            END;
+            ALTER TABLE dbo.MemberMemberships WITH NOCHECK ADD CONSTRAINT CK_TestWriteFailure CHECK (1 = 0);
             """);
 
         Assert.Equal(HttpStatusCode.InternalServerError, (await NotifyAsync(purchase, id: 35)).StatusCode);
@@ -360,7 +368,7 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         Assert.Empty(await db.Invoices.ToListAsync());
         Assert.Equal(["Customer", "PT"], await RolesAsync(db, "buyer"));
 
-        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER test_reject_membership");
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE dbo.MemberMemberships DROP CONSTRAINT CK_TestWriteFailure");
         Assert.Equal(HttpStatusCode.OK, (await NotifyAsync(purchase, id: 35)).StatusCode);
         Assert.Equal(3, await db.MemberMemberships.CountAsync());
     }
@@ -683,13 +691,4 @@ public sealed partial class MembershipPurchaseApiTests : IAsyncLifetime
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class TestContext(DbContextOptions<VfmsDbContext> options) : VfmsDbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            base.OnModelCreating(modelBuilder);
-            modelBuilder.Entity<FaceData>().Property(face => face.FaceNetEmbedding).HasColumnType("BLOB");
-            modelBuilder.Entity<Voucher>().Property(voucher => voucher.Code).UseCollation("NOCASE");
-        }
-    }
 }

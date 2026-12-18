@@ -8,6 +8,7 @@
 @inject VfmsApiClient Api
 @inject ToastService Toast
 @inject NavigationManager Nav
+@inject RealtimeUpdates Realtime
 @inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Auth
 @implements IDisposable
 
@@ -67,7 +68,13 @@
     private string? _error;
     private readonly CancellationTokenSource _lifetime = new();
 
-    protected override Task OnInitializedAsync() => LoadPage(1);
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.NotificationsChanged += OnNotificationsChanged;
+        await Realtime.EnsureConnectedAsync();
+        await LoadPage(1);
+    }
+    private void OnNotificationsChanged() => _ = InvokeAsync(() => LoadPage(_page));
     private void SetDropdownSaving(bool saving) => _dropdownSaving = saving;
     private Task Reload() => LoadPageCore(_page);
     private Task SetCategory(string? category)
@@ -112,5 +119,10 @@
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _saving = false; }
     }
-    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+    public void Dispose()
+    {
+        Realtime.NotificationsChanged -= OnNotificationsChanged;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
 }

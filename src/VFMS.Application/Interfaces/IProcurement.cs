@@ -12,6 +12,8 @@ public interface IPurchaseProposalRepository : IAuditedRepository
         string? proposedByUserId, PurchaseProposalStatus? status, bool excludeDrafts, string? search,
         int page, int pageSize, CancellationToken cancellationToken = default);
     Task<PurchaseProposal?> GetAsync(int id, CancellationToken cancellationToken = default);
+    /// <summary>Inside a transaction: locks the proposal row while it is still in <paramref name="expected"/> status; false when someone changed it first.</summary>
+    Task<bool> LockAsync(int proposalId, PurchaseProposalStatus expected, CancellationToken cancellationToken = default);
     /// <summary>Proposals per status, for one Staff member's own proposals or (excluding drafts) for the Manager.</summary>
     Task<IReadOnlyDictionary<PurchaseProposalStatus, int>> CountByStatusAsync(
         string? proposedByUserId, bool excludeDrafts, CancellationToken cancellationToken = default);

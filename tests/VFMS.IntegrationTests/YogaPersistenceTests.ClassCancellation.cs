@@ -12,7 +12,7 @@ public sealed partial class YogaPersistenceTests
     [Fact]
     public async Task MemberSeesTheReasonForAClassTheManagerCancelled()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         await SeedYogaMembersAsync(db, "b1", "b2");
         var classId = await CreatePublishedClassAsync(db, max: 3);
         var bookings = Bookings(db);

@@ -8,12 +8,47 @@ using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
 using VFMS.Infrastructure.Data;
 using VFMS.Application.Interfaces;
+using VFMS.Application.Services;
 
 namespace VFMS.IntegrationTests;
 
 public sealed partial class MembershipPurchaseApiTests
 {
     private static readonly object LockerHandover = new { termsAccepted = true, identityVerified = true };
+
+    [Fact]
+    public async Task TimelyLockerTransferRestoresReleasedDiscountOnlyOnTheRentalFee()
+    {
+        var (lockerId, policyId) = await PrepareLocker();
+        await SeedCheckoutVoucherAsync();
+        using var member = Client("member", "Member");
+        var order = await CreateLockerCheckout(member, "/api/lockers/rentals", new { lockerId, policyId });
+        var number = order.GetProperty("orderNumber").GetString();
+        using var selected = await member.PostAsJsonAsync($"/api/lockers/orders/{number}/payment",
+            new { paymentMethod = "VietQR", voucherCode = "SAVE20" });
+        var checkout = await selected.Content.ReadFromJsonAsync<JsonElement>();
+        var deadline = new DateTimeOffset(checkout.GetProperty("expiresAt").GetDateTime());
+        _clock.Now = deadline.AddMinutes(6);
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ILockerService>().Expire(default);
+            var db = scope.ServiceProvider.GetRequiredService<VfmsDbContext>();
+            Assert.Equal(VoucherRedemptionStatus.Released, (await db.VoucherRedemptions.SingleAsync()).RedemptionStatus);
+        }
+        var code = checkout.GetProperty("vietQr").GetProperty("transferContent").GetString()!;
+        using var callback = await NotifyTransferAsync(code, 300_000, 141107, deadline.AddMinutes(-1));
+        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+        await using var verify = _app.Services.CreateAsyncScope();
+        var data = verify.ServiceProvider.GetRequiredService<VfmsDbContext>();
+        var voucher = await data.VoucherRedemptions.SingleAsync();
+        Assert.Equal(VoucherRedemptionStatus.Confirmed, voucher.RedemptionStatus);
+        Assert.Equal(50_000, voucher.DiscountAmount);
+        var rental = await data.Orders.Include(o => o.PaymentTransaction).SingleAsync(o => o.OrderNumber == number);
+        Assert.Equal(rental.Id, voucher.OrderId);
+        Assert.Equal(OrderStatus.Paid, rental.OrderStatus);
+        Assert.Equal(300_000, rental.PaymentTransaction!.AmountReceived);
+        Assert.False(await data.TransferReviews.AnyAsync());
+    }
 
     [Theory]
     [InlineData("no-worker", true)]
@@ -143,9 +178,10 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
         if (!latePayment)
         {
-            // GBR-106: the key is collected by closing time on the second calendar day after payment.
-            var paidDate = DateOnly.FromDateTime(transfer.ToOffset(TimeSpan.FromHours(7)).DateTime);
-            var pickupBy = new DateTimeOffset(paidDate.AddDays(2).ToDateTime(new TimeOnly(22, 0)), TimeSpan.FromHours(7));
+            // GBR-106: the key is collected within 48 hours of payment, during opening hours (06:00-22:00 here).
+            var pickupBy = new DateTimeOffset(LockerService.KeyPickupDeadline(
+                new DateTime(transfer.UtcDateTime.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, DateTimeKind.Utc), new Gym { OpenTime = new(6, 0), CloseTime = new(22, 0) }), TimeSpan.Zero);
+            Assert.True(pickupBy <= transfer.AddHours(48) && pickupBy > transfer.AddHours(24));
             var rental = await member.GetFromJsonAsync<JsonElement>("/api/lockers/my-rental");
             Assert.Equal("PendingHandover", rental.GetProperty("status").GetString());
             Assert.Equal(pickupBy.UtcDateTime, rental.GetProperty("collectBy").GetDateTime());
@@ -164,6 +200,7 @@ public sealed partial class MembershipPurchaseApiTests
         }
         var grid = await member.GetFromJsonAsync<JsonElement>("/api/lockers");
         Assert.Equal("Available", Assert.Single(grid.EnumerateArray()).GetProperty("status").GetString());
+        // Both an unfulfilled transfer and an uncollected key leave the full paid amount for front-desk review.
         var pending = Assert.Single((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
         Assert.Equal(amount, pending.GetProperty("amount").GetDecimal());
         var automatic = Assert.Single((await member.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/mine")).EnumerateArray());
@@ -177,6 +214,37 @@ public sealed partial class MembershipPurchaseApiTests
         using var replay = await NotifyTransferAsync(transferContent, amount, 911, transfer);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Single((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
+
+        var row = Assert.Single((await StaffOrdersAsync(staff, "?serviceType=LOCKER&reviewStatus=Pending")).Items);
+        var review = Assert.Single(row.Transfers);
+        Assert.Equal(latePayment ? "LateTransfer" : "KeyNotCollected", review.Reason);
+        using var closed = await staff.PostAsJsonAsync(ResolveUrl(row.OrderNumber, review.Id),
+            new ResolveTransferRequest(true, ReviewNote));
+        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        var after = Assert.Single((await StaffOrdersAsync(staff, "?reviewStatus=Resolved")).Items);
+        Assert.Equal((row.Status, row.PaymentStatus, row.InvoiceNumber), (after.Status, after.PaymentStatus, after.InvoiceNumber));
+        Assert.Empty((await staff.GetFromJsonAsync<JsonElement>("/api/checkout-refunds/pending")).EnumerateArray());
+        var latest = await member.GetFromJsonAsync<JsonElement>($"/api/lockers/orders/{row.OrderNumber}");
+        Assert.Equal("TransferResolved", latest.GetProperty("status").GetString());
+    }
+
+    // GBR-106: 48 hours count from the confirmation; a confirmation processed after paid + 48h must not cancel and refund at once.
+    [Fact]
+    public async Task LockerPaymentConfirmedLongAfterTheTransferStillGetsTheFullKeyPickupWindow()
+    {
+        var (lockerId, policyId) = await PrepareLocker();
+        using var member = Client("member", "Member");
+        var checkout = await CreateOnlineLockerCheckout(member, new { lockerId, policyId });
+        var transfer = new DateTimeOffset(checkout.GetProperty("expiresAt").GetDateTime()).AddMinutes(-14);
+        var amount = checkout.GetProperty("amountDue").GetDecimal();
+        var content = checkout.GetProperty("vietQr").GetProperty("transferContent").GetString()!;
+        _clock.Now = transfer.AddDays(3);
+        using var paid = await NotifyTransferAsync(content, amount, 912, transfer);
+        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+        var rental = await member.GetFromJsonAsync<JsonElement>("/api/lockers/my-rental");
+        Assert.Equal("PendingHandover", rental.GetProperty("status").GetString());
+        var collectBy = rental.GetProperty("collectBy").GetDateTime();
+        Assert.True(collectBy > _clock.Now.UtcDateTime && collectBy <= _clock.Now.UtcDateTime.AddHours(48));
     }
 
     [Fact]
@@ -222,7 +290,7 @@ public sealed partial class MembershipPurchaseApiTests
     }
 
     [Fact]
-    public async Task LockerRentalRequiresAnActiveGymMembership()
+    public async Task LockerRentalDoesNotRequireAGymMembership()
     {
         var (lockerId, policyId) = await PrepareLocker();
         await using (var scope = _app.Services.CreateAsyncScope())
@@ -233,9 +301,7 @@ public sealed partial class MembershipPurchaseApiTests
             await db.SaveChangesAsync();
         }
         using var member = Client("member", "Member");
-        using var response = await member.PostAsJsonAsync("/api/lockers/rentals", new { lockerId, policyId });
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Contains("LOCKER_MEMBERSHIP_REQUIRED", await response.Content.ReadAsStringAsync());
+        await CreateLockerCheckout(member, "/api/lockers/rentals", new { lockerId, policyId });
     }
 
     [Theory]
@@ -530,7 +596,9 @@ public sealed partial class MembershipPurchaseApiTests
         using var terminated = await staff.PostAsJsonAsync($"{path}/terminate",
             new
             {
-                lockerEmpty = true, lockSafe = true, settlementOrderNumber = winning.GetProperty("orderNumber").GetString(),
+                lockerEmpty = true,
+                lockSafe = true,
+                settlementOrderNumber = winning.GetProperty("orderNumber").GetString(),
                 refundMethod = "Cash"
             });
         Assert.True(terminated.IsSuccessStatusCode, await terminated.Content.ReadAsStringAsync());
@@ -551,10 +619,11 @@ public sealed partial class MembershipPurchaseApiTests
         Assert.True(handover.IsSuccessStatusCode, await handover.Content.ReadAsStringAsync());
         var expiry = new DateTimeOffset((await handover.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("expiresAt").GetDateTime());
 
-        async Task RunJob()
+        // Daily notices run as their own job (LockerWorker runs it once per local day).
+        async Task RunDailyJob()
         {
             await using var scope = _app.Services.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<ILockerService>().Expire(CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<ILockerService>().RunDailyNotices(CancellationToken.None);
         }
         async Task<int> Notices(string title)
         {
@@ -563,19 +632,19 @@ public sealed partial class MembershipPurchaseApiTests
         }
 
         _clock.Now = expiry.AddDays(-7).AddMinutes(-1);
-        await RunJob();
+        await RunDailyJob();
         Assert.Equal(0, await Notices("Tủ sắp hết hạn"));
         _clock.Now = expiry.AddDays(-7).AddMinutes(1);
-        await RunJob();
-        await RunJob();
+        await RunDailyJob();
+        await RunDailyJob();
         Assert.Equal(1, await Notices("Tủ sắp hết hạn"));
 
         _clock.Now = expiry.AddDays(4).AddMinutes(-1);
-        await RunJob();
+        await RunDailyJob();
         Assert.Equal(0, await Notices("Thông báo quá hạn thuê tủ"));
         _clock.Now = expiry.AddDays(4).AddMinutes(1);
-        await RunJob();
-        await RunJob();
+        await RunDailyJob();
+        await RunDailyJob();
         Assert.Equal(1, await Notices("Thông báo quá hạn thuê tủ"));
         var rental = await member.GetFromJsonAsync<JsonElement>("/api/lockers/my-rental");
         Assert.NotEqual(JsonValueKind.Null, rental.GetProperty("reminderSentAt").ValueKind);
@@ -610,13 +679,20 @@ public sealed partial class MembershipPurchaseApiTests
         using var member = Client("member", "Member");
         using var prices = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", new
         {
-            dailyFee = 20_000, keyDeposit = 100_000, oneMonth = 200_000, threeMonths = 550_000, sixMonths = 1_000_000,
-            twelveMonths = 1_900_000, overdueDailyFee = 10_000
+            dailyFee = 20_000,
+            keyDeposit = 100_000,
+            oneMonth = 200_000,
+            threeMonths = 550_000,
+            sixMonths = 1_000_000,
+            twelveMonths = 1_900_000,
+            overdueDailyFee = 10_000
         });
         var tiers = await prices.Content.ReadFromJsonAsync<JsonElement>();
         var policyId = Assert.Single(tiers.EnumerateArray(), t => t.GetProperty("type").GetString() == "Daily").GetProperty("id").GetInt32();
         var checkout = await CreateLockerCheckout(staff, "/api/lockers/staff/rentals",
             new { memberId = "member", lockerId, policyId, paymentMethod = "Cash" });
+        Assert.Equal(_clock.Now.UtcDateTime.AddMinutes(15), checkout.GetProperty("expiresAt").GetDateTime());
+        Assert.Equal(_clock.Now.UtcDateTime.AddMinutes(15), checkout.GetProperty("holdExpiresAt").GetDateTime());
         var id = checkout.GetProperty("rentalId").GetInt32();
         var path = $"/api/lockers/staff/rentals/{id}";
         using var handover = await staff.PostAsJsonAsync($"{path}/handover",
@@ -629,7 +705,7 @@ public sealed partial class MembershipPurchaseApiTests
         _clock.Now = closing.AddMinutes(1);
         using var early = await staff.PostAsJsonAsync($"{path}/clearance", inventory);
         Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
-        _clock.Now = nextOpening;
+        _clock.Now = closing.AddHours(24).AddMinutes(1);   // Daily: cleared 24 hours after closing (UC 5.5)
         using var requested = await staff.PostAsJsonAsync($"{path}/clearance", inventory);
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await requested.Content.ReadAsStringAsync());
         using var verified = await manager.PostAsync($"/api/lockers/manager/clearances/{await requested.Content.ReadFromJsonAsync<int>()}/verify", null);
@@ -648,29 +724,39 @@ public sealed partial class MembershipPurchaseApiTests
         using var manager = Client("manager", "Manager");
         using var staff = Client("staff", "Staff");
         using var member = Client("member", "Member");
-        using var forbidden = await staff.PostAsJsonAsync("/api/lockers/manager/zones", new { name = "B", floor = 2 });
+        using var forbidden = await staff.PostAsJsonAsync("/api/lockers/manager/zones", new { floor = 2, lockerCount = 1 });
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
 
-        using var zoneResponse = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { name = "B", floor = 2 });
+        using var zoneResponse = await manager.PostAsJsonAsync("/api/lockers/manager/zones", new { floor = 2, lockerCount = 1 });
         Assert.Equal(HttpStatusCode.Created, zoneResponse.StatusCode);
         var zoneId = (await zoneResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
-        using var added = await manager.PostAsJsonAsync("/api/lockers/manager/lockers", new { zoneId, number = "B01" });
+        // Numbers are generated: the next locker of zone B is B02, never typed by the manager.
+        using var added = await manager.PostAsJsonAsync("/api/lockers/manager/lockers", new { zoneId });
         Assert.Equal(HttpStatusCode.Created, added.StatusCode);
-        var newId = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
-        // MSG-48: the number is unique within the gym, in any zone.
-        using var duplicate = await manager.PostAsJsonAsync("/api/lockers/manager/lockers", new { zoneId, number = "A01" });
-        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
-        Assert.Contains("LOCKER_NUMBER_DUPLICATE", await duplicate.Content.ReadAsStringAsync());
+        var addedLocker = await added.Content.ReadFromJsonAsync<JsonElement>();
+        var newId = addedLocker.GetProperty("id").GetInt32();
+        Assert.Equal("B02", addedLocker.GetProperty("number").GetString());
 
         // MSG-07: every amount is a whole VND amount greater than 0.
         var prices = new
         {
-            dailyFee = 20_000, keyDeposit = 100_000, oneMonth = 200_000, threeMonths = 550_000, sixMonths = 1_000_000,
-            twelveMonths = 1_900_000, overdueDailyFee = 10_000
+            dailyFee = 20_000,
+            keyDeposit = 100_000,
+            oneMonth = 200_000,
+            threeMonths = 550_000,
+            sixMonths = 1_000_000,
+            twelveMonths = 1_900_000,
+            overdueDailyFee = 10_000
         };
         using var invalid = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", new
         {
-            prices.dailyFee, keyDeposit = 0, prices.oneMonth, prices.threeMonths, prices.sixMonths, prices.twelveMonths, prices.overdueDailyFee
+            prices.dailyFee,
+            keyDeposit = 0,
+            prices.oneMonth,
+            prices.threeMonths,
+            prices.sixMonths,
+            prices.twelveMonths,
+            prices.overdueDailyFee
         });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var saved = await manager.PutAsJsonAsync("/api/lockers/manager/pricing", prices);

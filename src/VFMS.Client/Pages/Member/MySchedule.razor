@@ -1,0 +1,103 @@
+@page "/my-schedule"
+@layout PublicLayout
+@attribute [Authorize(Roles = "Customer,Member")]
+@using Microsoft.AspNetCore.Authorization
+@using VFMS.Client.Components.Operations
+@using VFMS.Client.Components.PersonalTraining
+@using VFMS.Client.Components.Trainers
+@using VFMS.Contracts.PersonalTraining
+@using static VFMS.Client.Services.PTDisplay
+@inject PersonalTrainingApiClient Api
+
+<PageTitle>Lịch tập của tôi | Victor Fitness</PageTitle>
+
+<section class="mx-auto max-w-7xl px-5 pb-16 pt-28 trainer-page trainer-stack" aria-labelledby="my-schedule-title">
+    <header class="trainer-stack">
+        <h1 id="my-schedule-title">Lịch tập của tôi</h1>
+        <p class="trainer-muted">Các buổi PT và lớp Yoga bạn đã đăng ký, từ thứ Hai đến Chủ nhật.</p>
+        <div class="trainer-row">
+            <a class="trainer-link" href="/my-pt-packages">Gói PT của tôi</a>
+            <a class="trainer-link" href="/yoga/my-bookings">Lớp Yoga của tôi</a>
+        </div>
+    </header>
+    <section class="trainer-panel trainer-stack">
+        <div class="trainer-row trainer-between">
+            <p role="status">@Date(_monday) – @Date(_monday.AddDays(6))</p>
+            <div class="trainer-row" role="group" aria-label="Chuyển tuần lịch tập">
+                <button type="button" class="trainer-button" disabled="@(_loading || _monday.DayNumber < 7)"
+                        @onclick="() => LoadAsync(_monday.AddDays(-7))">← Tuần trước</button>
+                <button type="button" class="trainer-button" disabled="@(_loading || _monday == CurrentMonday)"
+                        @onclick="() => LoadAsync(CurrentMonday)">Tuần này</button>
+                <button type="button" class="trainer-button" disabled="@(_loading || _monday.DayNumber > DateOnly.MaxValue.DayNumber - 13)"
+                        @onclick="() => LoadAsync(_monday.AddDays(7))">Tuần sau →</button>
+            </div>
+        </div>
+        <TrainerFeedback Error="@_error" />
+        @if (_loading)
+        {
+            <p role="status">Đang tải lịch tập…</p>
+        }
+        else if (_error is not null)
+        {
+            <button type="button" class="trainer-button" @onclick="() => LoadAsync(_monday)">Tải lại</button>
+        }
+        else
+        {
+            <p class="pt-legend" aria-label="Loại buổi tập">
+                <span><i class="pt-legend-swatch" data-tone="blue"></i>PT</span>
+                <span><i class="pt-legend-swatch" data-tone="green"></i>Yoga</span>
+            </p>
+            <PTWeeklyGrid Slots="_slots" WeekMonday="_monday" Label="Lịch tập PT và Yoga của tôi">
+                <SlotContent Context="slot">
+                    @{ var session = _sessions[slot.TemplateId]; }
+                    <div class="pt-calendar-slot pt-teaching-slot">
+                        <span class="pt-status-pill" data-tone="@(session.ServiceType == "PT" ? "blue" : "green")">@session.ServiceType</span>
+                        <strong>@session.Title</strong>
+                        <span>@Time(session.StartTime) – @Time(session.EndTime)</span>
+                        <span>HLV: @session.TrainerName</span>
+                        <span>@session.Location</span>
+                        <span class="pt-status-pill" data-tone="@StatusTone(session.Status)">@SessionStatus(session)</span>
+                        <a class="trainer-link" href="@DetailLink(session)">Chi tiết buổi tập</a>
+                    </div>
+                </SlotContent>
+            </PTWeeklyGrid>
+        }
+    </section>
+</section>
+
+@code {
+    private static DateOnly CurrentMonday => Today.AddDays(-DayIndex(Today.DayOfWeek));
+    private DateOnly _monday = CurrentMonday;
+    private MemberTrainingSlot[] _sessions = [];
+    private PTWeeklySlot[] _slots = [];
+    private bool _loading;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync(_monday);
+
+    private async Task LoadAsync(DateOnly monday)
+    {
+        _monday = monday;
+        _loading = true;
+        _error = null;
+        try
+        {
+            _sessions = await Api.MemberScheduleAsync(monday);
+            _slots = _sessions.Select((s, index) => new PTWeeklySlot(index, s.Date.DayOfWeek, s.StartTime, s.EndTime)).ToArray();
+        }
+        catch (AuthApiException ex) { _error = ex.Message; }
+        finally { _loading = false; }
+    }
+
+    private static string DetailLink(MemberTrainingSlot session) => session.ServiceType == "PT"
+        ? $"/my-pt-packages?contract={session.ParentId}" : $"/yoga/classes/{session.ParentId}";
+
+    private static string SessionStatus(MemberTrainingSlot session) => session.ServiceType == "Yoga"
+        ? session.Status switch { "Scheduled" => "Đã đặt", "Ongoing" => "Đang diễn ra", "Completed" => "Hoàn thành", _ => session.Status }
+        : session.Status switch
+        {
+            "CancellationPending" => "Chờ hội viên xác nhận hủy",
+            "CancellationRequested" => "Chờ PT duyệt hủy",
+            _ => Status(session.Status)
+        };
+}

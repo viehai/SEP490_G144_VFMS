@@ -22,14 +22,7 @@
         <p class="mt-2 text-sm text-vfms-text-secondary">Tạo báo cáo theo ngày, tuần hoặc tháng. Mỗi lần tạo là một bản chụp số liệu tại thời điểm đó.</p>
     </header>
 
-    @if (_notice is not null)
-    {
-        <p role="status" class="rounded-[10px] border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">@_notice</p>
-    }
-    @if (_error is not null)
-    {
-        <p role="alert" class="rounded-[10px] border border-red-300 bg-red-50 p-4 text-sm text-red-900">@_error</p>
-    }
+    <PopupAlerts Notice="@_notice" Error="@_error" />
 
     <section class="rounded-[12px] border border-vfms-border bg-vfms-surface p-5 sm:p-6 shadow-sm" aria-labelledby="generate-title">
         <h2 id="generate-title" class="text-base font-bold text-vfms-text">Tạo báo cáo</h2>
@@ -52,16 +45,10 @@
                 <button type="submit" class="@PrimaryButton">@(_working ? "Đang tạo..." : "Tạo báo cáo")</button>
             </fieldset>
         </EditForm>
-        @if (_confirmNew)
-        {
-            <div role="alert" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-                <p>Báo cáo cho kỳ này đã tồn tại. Bạn muốn tạo một bản chụp số liệu mới?</p>
-                <div class="flex gap-2">
-                    <button type="button" class="@Button" disabled="@_working" @onclick="() => GenerateAsync(true)">Tạo bản mới</button>
-                    <button type="button" class="@Button" disabled="@_working" @onclick="() => _confirmNew = false">Hủy</button>
-                </div>
-            </div>
-        }
+        <ConfirmDialog Open="_confirmNew" Danger="false" Title="Kỳ này đã có báo cáo"
+                       Message="Báo cáo cũ vẫn được giữ trong lịch sử. Bạn muốn tạo thêm một bản chụp số liệu mới cho kỳ này?"
+                       ConfirmText="Tạo bản mới" CancelText="Hủy" Busy="_working"
+                       OnConfirm="() => GenerateAsync(true)" OnCancel="() => _confirmNew = false" />
     </section>
 
     @if (_selected is { } report)
@@ -123,7 +110,7 @@
                 }
                 else if (_trendError is not null)
                 {
-                    <p role="alert" class="mt-4 text-sm text-red-700">@_trendError</p>
+                    <PopupAlerts Error="@_trendError" />
                 }
                 else if (TrendBars() is { Count: > 0 } emptyBars && emptyBars.All(b => b.Height == 0))
                 {
@@ -379,7 +366,7 @@
     private sealed class GenerateModel
     {
         public string PeriodType { get; set; } = "Day";
-        public DateOnly? Date { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+        public DateOnly? Date { get; set; } = DateOnly.FromDateTime(DateTime.Today).AddDays(-1); // the last day that has ended
     }
 
     private sealed class FilterModel

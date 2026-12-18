@@ -27,12 +27,17 @@ public static class TrainerReadinessRules
         }
         else
         {
-            if (profile.AcceptingSince is { } since && today.DayNumber - since.DayNumber >= AcceptingResetDays)
-                profile.NotAcceptingAccumulatedDays = 0;
             profile.NotAcceptingCountFrom = today;
         }
         profile.AcceptingNewMembers = accepting;
         profile.ReadinessSince = today;
+    }
+
+    /// <summary>GBR-104: accumulated 'Not Accepting' days reset only after the PT has stayed accepting for 10 consecutive days.</summary>
+    public static void ResetAfterAcceptingPeriod(TrainerProfile profile, DateOnly today)
+    {
+        if (profile.AcceptingNewMembers && profile.AcceptingSince is { } since && today.DayNumber - since.DayNumber >= AcceptingResetDays)
+            profile.NotAcceptingAccumulatedDays = 0;
     }
 
     public static bool HasExpired(TrainerProfile profile) =>

@@ -65,6 +65,9 @@ project.lock.json
 project.fragment.lock.json
 artifacts/
 
+# Local screenshots and review exports
+/outputs/
+
 # Tye
 .tye/
 

@@ -1,25 +1,19 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using VFMS.Domain.Entities;
 using VFMS.Domain.Enums;
-using VFMS.Infrastructure.Data;
 using VFMS.Infrastructure.Repositories;
 
 namespace VFMS.IntegrationTests;
 
-/// <summary>UC-70 facility counts against a real SQLite database.</summary>
-public sealed class GymDetailsRepositoryTests : IAsyncLifetime
+/// <summary>UC-70 facility counts against a real SQL Server database.</summary>
+public sealed class GymDetailsRepositoryTests(SqlServerTestDatabase testDb) : IClassFixture<SqlServerTestDatabase>, IAsyncLifetime
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
-    private DbContextOptions<VfmsDbContext> _options = null!;
     private int _gymId;
 
     public async Task InitializeAsync()
     {
-        await _connection.OpenAsync();
-        _options = new DbContextOptionsBuilder<VfmsDbContext>().UseSqlite(_connection).Options;
-        await using var db = new SqliteTestContext(_options);
-        await db.Database.EnsureCreatedAsync();
+        await testDb.ResetAsync();
+        await using var db = testDb.Context();
 
         var gym = new Gym { GymName = "Victor Fitness" };
         var other = new Gym { GymName = "Other gym" };
@@ -45,7 +39,7 @@ public sealed class GymDetailsRepositoryTests : IAsyncLifetime
         _gymId = gym.Id;
     }
 
-    public async Task DisposeAsync() => await _connection.DisposeAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private static Equipment Machine(Gym gym, CatalogCategory? category, string name, EquipmentStatus status) =>
         new() { Gym = gym, CatalogCategory = category, EquipmentName = name, EquipmentStatus = status };
@@ -53,7 +47,7 @@ public sealed class GymDetailsRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task EquipmentIsCountedPerCategoryWithoutRetiredOrOtherGyms()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var areas = await new GymDetailsRepository(db).GetEquipmentAreasAsync(_gymId);
 
         Assert.Equal(
@@ -65,7 +59,7 @@ public sealed class GymDetailsRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task OnlyActiveStudiosOfTheGymInFloorOrder()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var studios = await new GymDetailsRepository(db).GetActiveStudiosAsync(_gymId);
 
         Assert.Equal(["Bamboo", "Lotus"], studios.Select(s => s.StudioName).ToArray());
@@ -74,7 +68,7 @@ public sealed class GymDetailsRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task LockerZonesOfTheGymInFloorAndNameOrder()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var zones = await new GymDetailsRepository(db).GetLockerZonesAsync(_gymId);
 
         Assert.Equal(["A", "B"], zones.Select(z => z.ZoneName).ToArray());
@@ -83,7 +77,7 @@ public sealed class GymDetailsRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task DefaultGymIsTheFirstOne()
     {
-        await using var db = new SqliteTestContext(_options);
+        await using var db = testDb.Context();
         var gym = await new GymDetailsRepository(db).GetDefaultGymAsync();
 
         Assert.Equal(_gymId, gym!.Id);
